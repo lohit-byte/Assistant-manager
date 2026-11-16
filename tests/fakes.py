@@ -35,6 +35,7 @@ class FakeDB:
     TABLES = (
         "guilds", "users", "aliases", "warnings", "war_settings", "wars",
         "maze_schedules", "player_ping_settings", "teams", "team_captains", "team_players", "war_logs",
+        "war_pings",
     )
 
     def __init__(self):

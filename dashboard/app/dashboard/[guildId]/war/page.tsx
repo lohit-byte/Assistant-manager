@@ -4,14 +4,14 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSPr
 import { useRouter, useSearchParams } from 'next/navigation'
 import { ChevronDown, RefreshCw, Trash2 } from 'lucide-react'
 import { useGuild } from '@/components/guild-shell'
-import { WarRowActionsCell, WarRowDrawer } from '@/components/war-row-actions'
+import { WarAliasPingButton, WarRowActionsCell, WarRowDrawer } from '@/components/war-row-actions'
 import {
   Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState,
   Field, PageHeader, Spinner, TextInput, type Tone,
 } from '@/components/ui'
 import {
   addWarning, deleteWarning, getWar, getWarSettings, listAliases, listTeamPlayers,
-  listWarnings, listWarLogs, saveWarSettings, saveWarTeamRole, updateWar,
+  listWarnings, listWarLogs, saveWarSettings, saveWarTeamRole, sendWarPing, updateWar,
 } from '@/lib/data'
 import {
   addToMissingBlockReason, computeAttendance, type AttendanceRow, type AttendanceStatus,
@@ -150,6 +150,8 @@ export default function WarPage() {
   // The one open row drawer (by player key, never rendered) and its in-progress warning.
   const [drawer, setDrawer] = useState<{ key: string; warn: boolean } | null>(null)
   const [drawerReason, setDrawerReason] = useState('')
+  // The one row whose warning ping is in flight (by player key, never rendered).
+  const [pinging, setPinging] = useState<string | null>(null)
   const nudged = useRef(false)
   const [teamRole, setTeamRole] = useState('')
   const [warningId, setWarningId] = useState('')
@@ -444,6 +446,36 @@ export default function WarPage() {
     }
   }
 
+  /* Warning ping from beside the alias: record the warning, queue the bot's @mention. */
+  const pingFromRow = async (row: AttendanceRow) => {
+    if (!channelId || row.discordId === null) return
+    const key = rowKey(row)
+    setPinging(key)
+    try {
+      await sendWarPing(
+        createClient(),
+        guildId,
+        {
+          channelId,
+          discordId: row.discordId,
+          aliasName: row.alias,
+          attacks: row.attacks,
+          required: row.required,
+        },
+        null,
+      )
+      setWarnings(await listWarnings(createClient(), guildId))
+      toast.success(
+        `${row.alias} will be pinged.`,
+        'The bot posts an @mention in this war channel within about 20 seconds.',
+      )
+    } catch (e) {
+      setFeedback({ tone: 'red', text: 'Could not send the warning ping.' })
+    } finally {
+      setPinging(null)
+    }
+  }
+
   const removeWarning = async (id: number) => {
     setBusy(`warn-${id}`)
     try {
@@ -692,7 +724,18 @@ export default function WarPage() {
                                   <Fragment key={key}>
                                     <tr className="h-10 border-b border-white/[0.05] hover:bg-white/[0.02]">
                                       <td className="w-full max-w-0 truncate py-2 pl-5 pr-2 text-[13px] text-slate-200">
-                                        {label}
+                                        <span className="flex w-full min-w-0 items-center gap-1.5">
+                                          <span className="min-w-0 truncate">{label}</span>
+                                          {isStaff &&
+                                          row.discordId !== null &&
+                                          (row.status === 'partial' || row.status === 'none') ? (
+                                            <WarAliasPingButton
+                                              alias={row.alias}
+                                              busy={pinging === key}
+                                              onClick={() => void pingFromRow(row)}
+                                            />
+                                          ) : null}
+                                        </span>
                                       </td>
                                       <td className="whitespace-nowrap px-2 py-2 text-right">
                                         <span className="data-mono text-[12.5px] text-slate-300">

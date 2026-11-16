@@ -45,8 +45,13 @@ DECLARE
 BEGIN
   FOREACH t IN ARRAY ARRAY[
     'aliases', 'warnings', 'war_settings', 'wars', 'maze_schedules',
-    'maze_pings', 'player_ping_settings', 'teams'
+    'maze_pings', 'war_pings', 'player_ping_settings', 'teams'
   ] LOOP
+    -- A table introduced by a newer migration (e.g. war_pings) may not exist on
+    -- an older database; skip it instead of aborting the whole policy block.
+    IF to_regclass(format('public.%I', t)) IS NULL THEN
+      CONTINUE;
+    END IF;
     EXECUTE format('DROP POLICY IF EXISTS %I ON %I', t || '_authenticated', t);
     EXECUTE format('DROP POLICY IF EXISTS %I ON %I', t || '_read', t);
     EXECUTE format('DROP POLICY IF EXISTS %I ON %I', t || '_write_active', t);

@@ -136,6 +136,22 @@ CREATE TABLE maze_pings (
 );
 CREATE INDEX maze_pings_pending_idx ON maze_pings (created_at);
 
+-- 9e. WAR PINGS (dashboard "send warning ping" requests; the bot drains the queue and
+-- posts one warning in the team war channel that mentions only that player).
+CREATE TABLE war_pings (
+    id BIGSERIAL PRIMARY KEY,
+    guild_id BIGINT NOT NULL REFERENCES guilds(guild_id) ON DELETE CASCADE,
+    channel_id BIGINT NOT NULL,
+    discord_id BIGINT NOT NULL REFERENCES users(discord_id) ON DELETE CASCADE,
+    alias_name TEXT,
+    attacks INTEGER,
+    required INTEGER,
+    reason TEXT,
+    requested_by BIGINT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+CREATE INDEX war_pings_created_idx ON war_pings (created_at);
+
 -- 8. PLAYER PING PREFERENCES (players choose channel @here, DM alerts, or off)
 CREATE TABLE player_ping_settings (
     guild_id BIGINT REFERENCES guilds(guild_id) ON DELETE CASCADE,
@@ -200,6 +216,24 @@ CREATE TABLE IF NOT EXISTS maze_pings (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS maze_pings_pending_idx ON maze_pings (created_at);
+
+-- MIGRATION 2026-11 (war warnings): the dashboard's "send warning ping" queue.
+-- Same lifecycle as maze_pings: the dashboard inserts a row, the bot posts the
+-- warning in the team war channel and deletes the row.
+CREATE TABLE IF NOT EXISTS war_pings (
+    id BIGSERIAL PRIMARY KEY,
+    guild_id BIGINT NOT NULL REFERENCES guilds(guild_id) ON DELETE CASCADE,
+    channel_id BIGINT NOT NULL,
+    discord_id BIGINT NOT NULL REFERENCES users(discord_id) ON DELETE CASCADE,
+    alias_name TEXT,
+    attacks INTEGER,
+    required INTEGER,
+    reason TEXT,
+    requested_by BIGINT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS war_pings_created_idx ON war_pings (created_at);
+
 ALTER TABLE player_ping_settings ADD COLUMN IF NOT EXISTS maze_alert_mode TEXT DEFAULT 'here';
 UPDATE player_ping_settings
    SET maze_alert_mode = 'off'
@@ -342,6 +376,11 @@ CREATE POLICY maze_settings_authenticated ON maze_settings
 ALTER TABLE maze_pings ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS maze_pings_authenticated ON maze_pings;
 CREATE POLICY maze_pings_authenticated ON maze_pings
+    FOR ALL TO authenticated USING (true) WITH CHECK (true);
+
+ALTER TABLE war_pings ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS war_pings_authenticated ON war_pings;
+CREATE POLICY war_pings_authenticated ON war_pings
     FOR ALL TO authenticated USING (true) WITH CHECK (true);
 
 ALTER TABLE maze_events ENABLE ROW LEVEL SECURITY;

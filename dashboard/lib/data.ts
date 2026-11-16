@@ -938,6 +938,43 @@ export async function addWarning(
   throwIfError(error, 'Could not add warning')
 }
 
+export interface WarPingTarget {
+  channelId: string
+  discordId: Id
+  aliasName: string
+  attacks: number
+  required: number
+}
+
+/**
+ * Warning ping: record the warning, then queue a war-channel @mention for the bot to post.
+ * Both rows are written from one click so the dashboard and the Discord warning list agree.
+ */
+export async function sendWarPing(
+  supabase: SupabaseClient,
+  guildId: string,
+  target: WarPingTarget,
+  requestedBy: string | null,
+): Promise<void> {
+  const discordId = String(target.discordId).replace(/\D/g, '')
+  const reason = `Warning ping — ${target.attacks}/${target.required} attacks reported`
+
+  // Same warning row the drawer's "Warn player" records; only the messaging differs.
+  await addWarning(supabase, guildId, discordId, reason, requestedBy)
+
+  const { error } = await supabase.from('war_pings').insert({
+    guild_id: guildId,
+    channel_id: target.channelId,
+    discord_id: discordId,
+    alias_name: target.aliasName,
+    attacks: target.attacks,
+    required: target.required,
+    reason,
+    requested_by: requestedBy,
+  })
+  throwIfError(error, 'Could not send the warning ping')
+}
+
 export async function deleteWarning(
   supabase: SupabaseClient,
   guildId: string,

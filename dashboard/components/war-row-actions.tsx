@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, type KeyboardEvent } from 'react'
-import { AlertTriangle, Plus, Trash2, X } from 'lucide-react'
+import { AlertTriangle, BellRing, Loader2, Plus, Trash2, X } from 'lucide-react'
 import { Button, TextInput } from '@/components/ui'
 
 /**
@@ -31,6 +31,40 @@ export interface WarRowActionsCellProps {
 
 const TAP =
   'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-transparent text-slate-500 transition-colors hover:border-white/[0.14] hover:text-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 disabled:cursor-not-allowed disabled:opacity-50'
+
+/** The compact bell that sits beside an alias: warning ping, staff-only. */
+const PING_TAP =
+  'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-sm border border-transparent text-slate-500 transition-colors hover:border-white/[0.14] hover:text-warn-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 disabled:cursor-not-allowed disabled:opacity-50'
+
+export interface WarAliasPingButtonProps {
+  /** Display alias, used in the accessible name. */
+  alias: string
+  busy?: boolean
+  onClick: () => void
+}
+
+/**
+ * Presentational bell rendered immediately after the alias label in the Attendance table.
+ * The page owns the request: this only exposes the click and the busy state.
+ */
+export function WarAliasPingButton({ alias, busy = false, onClick }: WarAliasPingButtonProps) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={busy}
+      aria-label={`Send warning ping to ${alias}`}
+      title="Send warning ping"
+      className={PING_TAP}
+    >
+      {busy ? (
+        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+      ) : (
+        <BellRing className="h-3.5 w-3.5" aria-hidden />
+      )}
+    </button>
+  )
+}
 
 /** The actions `<td>`: the `+` that opens the drawer, and the bin when the player is listed. */
 export function WarRowActionsCell({

@@ -30,6 +30,8 @@ PLAN_NAMES = {
 DEFENCE = ("defence", "defense")
 PHASE = timedelta(hours=24)
 WAR = timedelta(hours=48)
+# How often the bot drains dashboard "send warning ping" requests (`war_pings`).
+WARNING_PING_POLL = 20
 # A report counts only when it is the whole plain message. Anything longer is chat: the
 # bot asks for a clean message instead of logging an attack nobody can verify.
 DONE_PLAIN_RE = re.compile(
@@ -184,6 +186,26 @@ def _short(text, limit):
     """Clip user-provided text to an embed-field-safe length."""
     text = str(text or "").strip() or "No reason"
     return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
+def warning_ping_content(row, war_end):
+    """The one-player warning the dashboard's "send warning ping" action posts.
+
+    Kept pure so the exact wording is testable offline: the player's mention,
+    their alias and progress, and the war's end as a Discord relative
+    timestamp. Nothing else is mentioned (no @here, no team role).
+    """
+    # Never let a crafted alias inject a second mention into a warning.
+    alias = _short(discord.utils.escape_mentions(row.get("alias_name") or "unknown"), 100)
+    attacks = int(row.get("attacks") or 0)
+    required = row.get("required")
+    progress = f"{attacks}/{int(required)}" if required else str(attacks)
+    stamp = int(war_end.timestamp()) if war_end else None
+    tail = f"<t:{stamp}:R> left" if stamp else "The war is ending"
+    return (
+        f"⚠️ <@{int(row['discord_id'])}> — **{alias}** has {progress} attacks "
+        f"logged. {tail} — complete your attacks!"
+    )
 
 
 MENTION_RE = re.compile(r"<@!?(\d+)>")
@@ -397,6 +419,7 @@ class WarTracker(commands.Cog):
         self.locks = defaultdict(asyncio.Lock)
         self.board_locks = defaultdict(asyncio.Lock)
         self.board_updated = {}
+        self._warning_ping_task = None
         # discord.py >= 2.6 needs a running event loop to build a ui.View, so
         # the persistent view is created lazily from the async command paths
         # (cog __init__ runs on the event loop in production, but tests build
@@ -423,10 +446,14 @@ class WarTracker(commands.Cog):
     async def cog_load(self):
         self.register_persistent_views()
         self.bot.loop.create_task(self.restore_events())
+        self._warning_ping_task = asyncio.create_task(self._warning_ping_loop())
 
     def cog_unload(self):
         for t in [*self.status_tasks.values(), *self.ping_tasks.values()]:
             t.cancel()
+        if self._warning_ping_task:
+            self._warning_ping_task.cancel()
+            self._warning_ping_task = None
 
     async def restore_events(self):
         await self.bot.wait_until_ready()
@@ -769,6 +796,94 @@ class WarTracker(commands.Cog):
         except (discord.HTTPException, AttributeError, TypeError) as e:
             print(f"War announcement failed in {getattr(channel, 'id', '?')}: {e}")
             return False
+
+    async def _warning_ping_loop(self):
+        """Drain dashboard "send warning ping" requests for every server's wars."""
+        await self.bot.wait_until_ready()
+        while True:
+            try:
+                await self._drain_warning_pings()
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                print(f"War warning ping drain failed: {e}")
+            await asyncio.sleep(WARNING_PING_POLL)
+
+    async def _drain_warning_pings(self):
+        """Send the oldest queued warnings (up to 5), then delete every row read.
+
+        Same lifecycle as the maze "ping now" queue: the dashboard inserts a
+        ``war_pings`` row, the bot posts it and drops the row. A row is always
+        deleted, even when nothing could be sent, so one stale warning can never
+        block the queue.
+        """
+        try:
+            res = await asyncio.to_thread(
+                lambda: supabase.table("war_pings").select("*")
+                .order("created_at").limit(5).execute()
+            )
+        except Exception as e:
+            print(f"War warning ping queue lookup failed: {e}")
+            return
+        for row in res.data or []:
+            try:
+                await self._send_warning_ping(row)
+            except Exception as e:
+                print(f"War warning ping failed: {e}")
+            ping_id = row.get("id")
+            try:
+                await asyncio.to_thread(
+                    lambda ping_id=ping_id: supabase.table("war_pings")
+                    .delete().eq("id", ping_id).execute()
+                )
+            except Exception as e:
+                print(f"War warning ping cleanup failed: {e}")
+
+    async def _send_warning_ping(self, row):
+        """Post one queued warning in its war channel; False when skipped.
+
+        Skipped without a message (but the queue row is still deleted) when the
+        channel is gone, the server has no active plan or the channel has no
+        active war. Only the named player is mentioned: the team role and
+        @here stay quiet, so a warning never pings the whole team.
+        """
+        try:
+            channel_id = int(row.get("channel_id"))
+        except (TypeError, ValueError):
+            print(f"War warning ping skipped: bad channel_id {row.get('channel_id')!r}")
+            return False
+        try:
+            discord_id = int(row.get("discord_id"))
+        except (TypeError, ValueError):
+            print(f"War warning ping skipped: bad discord_id {row.get('discord_id')!r}")
+            return False
+        try:
+            guild_id = int(row.get("guild_id"))
+        except (TypeError, ValueError):
+            print(f"War warning ping skipped: bad guild_id {row.get('guild_id')!r}")
+            return False
+
+        channel = self.bot.get_channel(channel_id)
+        if channel is None:
+            print(f"War warning ping skipped: channel {channel_id} not found")
+            return False
+        if not await asyncio.to_thread(check_premium_status, guild_id):
+            print(f"War warning ping skipped: server {guild_id} has no active plan")
+            return False
+        war = await get_war(channel_id)
+        if not war or not war.get("is_active"):
+            print(f"War warning ping skipped: no active war in channel {channel_id}")
+            return False
+        start = to_utc(war.get("war_start"))
+        if not start:
+            print(f"War warning ping skipped: no war start in channel {channel_id}")
+            return False
+
+        content = warning_ping_content(row, start + WAR)
+        # A warning names one player only: no team-role or @here ping goes out.
+        war = {**war, "team_role_id": None}
+        return await self._send_ping(
+            channel, content, war=war, allow_users=True, channel_ping=False)
 
     async def set_team_role(self, ctx, value):
         """Set the role pinged by war announcements in this channel."""
