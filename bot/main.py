@@ -6,7 +6,13 @@ import traceback
 from datetime import datetime, timedelta, timezone
 from dotenv import load_dotenv
 
-from database import supabase, get_or_create_guild, check_premium_status
+from database import (
+    supabase,
+    get_or_create_guild,
+    check_premium_status,
+    get_staff_role_ids,
+    replace_guild_members,
+)
 
 load_dotenv()
 TOKEN = os.getenv("DISCORD_TOKEN")
@@ -14,8 +20,23 @@ TOKEN = os.getenv("DISCORD_TOKEN")
 if not TOKEN:
     raise RuntimeError("DISCORD_TOKEN missing from .env")
 
-# Your Discord ID - Developer Bypass
-DEVELOPER_ID = 704623764008075284
+
+def _id_set(*names: str) -> set[int]:
+    """Parse one or more comma-separated Discord-id env vars into a set."""
+    ids: set[int] = set()
+    for name in names:
+        for part in (os.getenv(name) or "").replace(" ", "").split(","):
+            if part.isdigit():
+                ids.add(int(part))
+    return ids
+
+
+# Operator/developer accounts: they bypass the premium gate and may run !force.
+# Server-side only (.env), never shipped to the dashboard bundle. Unset = nobody
+# is a developer, which fails closed instead of shipping one id in the source.
+DEVELOPER_IDS = _id_set("DEVELOPER_IDS", "DEVELOPER_ID")
+# Back-compat alias for tooling/tests; 0 means "not configured".
+DEVELOPER_ID = min(DEVELOPER_IDS) if DEVELOPER_IDS else 0
 
 # Paid plan -> (stored plan id, team limit, paid days). Elite is unlimited via the
 # 1,000,000 sentinel shared with the dashboard's lib/plans.ts.
@@ -57,6 +78,82 @@ class MonsterBot(commands.Bot):
 bot = MonsterBot()
 bot.remove_command("help")
 
+# ------------------------------------------------- dashboard member sync
+# The dashboard talks to Postgres as the signed-in user, so the database must
+# know which servers that user belongs to. ``guild_members`` is that list; the
+# bot mirrors it from Discord (the dashboard's /api/guild/sync route also records
+# the caller, so access works before the first bot sync). Staff = Administrator /
+# Manage Server / the configured leader, co-lead or staff role.
+_member_sigs: dict[int, tuple] = {}
+MEMBER_SYNC_SECONDS = 300
+
+
+def _member_rows(guild, staff_role_ids: set) -> list[dict]:
+    rows = []
+    for member in guild.members:
+        permissions = member.guild_permissions
+        is_staff = bool(
+            member.id == guild.owner_id
+            or permissions.administrator
+            or permissions.manage_guild
+            or any(role.id in staff_role_ids for role in member.roles)
+        )
+        rows.append({"guild_id": guild.id, "discord_id": member.id, "is_staff": is_staff})
+    return rows
+
+
+async def sync_guild_members(guild, force: bool = False) -> None:
+    """Mirror one guild's Discord membership into ``guild_members``.
+
+    Failures are logged, never raised: a dashboard-auth table must not take the
+    bot down, and the next periodic pass retries. The signature check keeps the
+    five-minute loop from writing the same rows forever.
+    """
+    try:
+        role_ids = await asyncio.to_thread(get_staff_role_ids, guild.id)
+        rows = await asyncio.to_thread(_member_rows, guild, role_ids)
+        signature = tuple((row["discord_id"], row["is_staff"]) for row in rows)
+        if not force and _member_sigs.get(guild.id) == signature:
+            return
+        await asyncio.to_thread(replace_guild_members, guild.id, rows)
+        _member_sigs[guild.id] = signature
+    except Exception as e:
+        print(f"❌ Could not sync dashboard members for guild {guild.id}: {e}")
+
+
+async def _member_sync_loop() -> None:
+    await bot.wait_until_ready()
+    while not bot.is_closed():
+        for guild in list(bot.guilds):
+            await sync_guild_members(guild)
+        await asyncio.sleep(MEMBER_SYNC_SECONDS)
+
+
+@bot.event
+async def on_member_join(member):
+    await sync_guild_members(member.guild)
+
+
+@bot.event
+async def on_member_remove(member):
+    await sync_guild_members(member.guild)
+
+
+@bot.event
+async def on_member_update(before, after):
+    if (
+        before.roles != after.roles
+        or before.guild_permissions.value != after.guild_permissions.value
+    ):
+        await sync_guild_members(after.guild)
+
+
+@bot.event
+async def on_guild_role_update(before, after):
+    # A renamed/deleted role can drop or add staff access; re-check the guild.
+    await sync_guild_members(after.guild)
+
+
 @bot.event
 async def on_ready():
     if getattr(bot, "_ready_once", False):
@@ -78,6 +175,10 @@ async def on_ready():
             await asyncio.to_thread(get_or_create_guild, g.id)
         except Exception as e:
             print(f"❌ Could not initialise guild {g.id}: {e}")
+        await sync_guild_members(g, force=True)
+
+    # Role changes made from the dashboard are picked up within one interval.
+    bot.loop.create_task(_member_sync_loop())
 
     print("🚀 Bot is ready.")
 
@@ -87,6 +188,7 @@ async def on_guild_join(guild):
         await asyncio.to_thread(get_or_create_guild, guild.id)
     except Exception as e:
         print(f"❌ Could not initialise guild {guild.id}: {e}")
+    await sync_guild_members(guild, force=True)
 
 @bot.event
 async def on_command_error(ctx, error):
@@ -110,7 +212,7 @@ async def on_command_error(ctx, error):
 @bot.check
 async def premium_gate(ctx):
     # Bypass all checks for the Developer
-    if ctx.author.id == DEVELOPER_ID:
+    if ctx.author.id in DEVELOPER_IDS:
         return True
 
     # Help must stay reachable when a trial expires so people can find support.
@@ -156,7 +258,7 @@ async def premium_gate(ctx):
 @bot.command(name="force")
 @commands.guild_only()
 async def force_command(ctx, action: str = None, tier: str = None):
-    if ctx.author.id != DEVELOPER_ID:
+    if ctx.author.id not in DEVELOPER_IDS:
         return await ctx.send("❌ You do not have permission to run this developer command.")
 
     if action and action.lower() == "premium":

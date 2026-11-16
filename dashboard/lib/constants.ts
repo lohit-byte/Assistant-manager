@@ -44,9 +44,6 @@ export const MAZE_WINDOW_PERCENTS = ['10%', '20%', '30%', '40%', '50%']
 
 export const MAZE_DURATION_HOURS = MAZE_DURATION_DAYS * 24
 
-/** Discord ids of the platform owner: only they may edit the shared maze calendar. */
-export const PLATFORM_ADMIN_IDS = ['704623764008075284']
-
 export const PLAN_META: Record<
   string,
   { label: string; tone: 'green' | 'purple' | 'red' | 'slate'; description: string }

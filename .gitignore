@@ -14,3 +14,15 @@ venv/
 
 # graphify knowledge graph output
 graphify-out/
+
+# Local-only archive of AI process artefacts (threat models, plans, design dumps)
+.local/
+
+# Logs and build/cache output
+*.log
+dashboard/dashboard.log
+dashboard/tsconfig.tsbuildinfo
+dashboard/.shots/
+
+# OS cruft
+.DS_Store

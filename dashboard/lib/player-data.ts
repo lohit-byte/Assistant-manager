@@ -19,7 +19,7 @@ export async function isPlayerAdmin(supabase: SupabaseClient): Promise<boolean> 
 /* ------------------------------------------------------------------- maze */
 
 /**
- * The maze calendar is shared with the team product (`supabase-push-3.sql`):
+ * The maze calendar is shared with the team product (`shared/schema.sql`):
  * one platform event feeds team channel pings and Player Pass DMs.
  * Columns: event_start, event_end, maze_type, status, source, note.
  */

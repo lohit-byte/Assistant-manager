@@ -1,7 +1,7 @@
 -- ============================================================================
 -- Player modes: islands events/schedules, player passes, player subscriptions.
 -- Shares the platform `maze_events` calendar with the team product. Safe to run
--- repeatedly. Run after `shared/schema.sql` / `supabase-push-3.sql`.
+-- repeatedly. Run after `shared/schema.sql`.
 -- ============================================================================
 
 CREATE TABLE IF NOT EXISTS player_admins (
@@ -10,8 +10,8 @@ CREATE TABLE IF NOT EXISTS player_admins (
 );
 
 -- The maze calendar is NOT created here: `maze_events` is the shared platform
--- calendar owned by the team product (see `shared/schema.sql` and
--- `supabase-push-3.sql`). One confirmed event feeds both the team channel pings
+-- calendar owned by the team product (see `shared/schema.sql`). One
+-- confirmed event feeds both the team channel pings
 -- and the Player Pass DMs, so this migration only adds the player-owned tables.
 -- Player pages treat `status = 'confirmed'` as "published" and derive the
 -- discount moments from `event_start` + the shared window table.

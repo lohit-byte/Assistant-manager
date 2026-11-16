@@ -3,6 +3,7 @@
 Run with:  /data/data/com.termux/files/usr/bin/python3 -m pytest tests -q
 """
 
+import asyncio
 import json
 import os
 import re
@@ -46,6 +47,7 @@ from cogs.war import (
     phase_at,
     progress_bar,
 )
+from maze_timing import DiscountWindow
 
 GUILD = 100
 CHANNEL = 10
@@ -65,10 +67,13 @@ def seed_alias(db, discord_id, name, guild=GUILD):
 
 
 def seed_war(db, **overrides):
+    # An active war is seeded in its attack phase: 30 h into the 48 h war keeps
+    # ``phase_at()`` at "attack" no matter when the suite is run.
+    now = datetime.now(timezone.utc)
     row = {
         "channel_id": CHANNEL,
         "guild_id": GUILD,
-        "war_start": "2026-01-01T00:00:00+00:00",
+        "war_start": (now - timedelta(hours=30)).isoformat(),
         "phase": "attack",
         "missing_list": [{"name": "sam"}, {"name": "bob"}],
         "absent_list": [],
@@ -366,16 +371,43 @@ def test_alias_list(clean_db):
 # ------------------------------------------------------------------- maze
 
 
-def test_maze_ping_survives_uncached_bot_member(clean_db):
-    db = clean_db
-    db.seed("maze_schedules", {"guild_id": GUILD, "event_end": "2099-01-01T00:00:00+00:00",
-                               "ping_enabled_global": True})
-    guild = FakeGuild(GUILD, me=None)  # bot member not cached
-    channel = guild.add_channel(FakeChannel(CHANNEL, guild=guild))
+def _seed_maze_event(db, start=None, end=None, event_id=1, **overrides):
+    """Seed the shared maze event the cog reads from ``maze_events``."""
+    if start is None:
+        start = datetime.now(timezone.utc) + timedelta(hours=1)
+    if end is None:
+        end = start + timedelta(days=7)
+    row = {
+        "id": event_id,
+        "event_start": start.isoformat(),
+        "event_end": end.isoformat(),
+        "maze_type": "7d",
+        "status": "confirmed",
+        "source": "report",
+    }
+    row.update(overrides)
+    db.seed("maze_events", row)
+    return row
 
-    run(MazeTracker(FakeBot()).ping_discount_at_time(GUILD, channel, "20%", 0))
 
-    assert channel.messages, "maze ping should still be sent without @everyone"
+def _seed_maze_subscription(db, **overrides):
+    """Seed this server's ``maze_schedules`` subscription row."""
+    row = {
+        "guild_id": GUILD,
+        "channel_id": CHANNEL,
+        "ping_enabled_global": True,
+        "ping_mention": "here",
+        "ping_role_id": None,
+        "sent_pings": [],
+    }
+    row.update(overrides)
+    db.seed("maze_schedules", row)
+    return row
+
+
+def _discount_window(percent="20%", start=None):
+    start = start or datetime.now(timezone.utc)
+    return DiscountWindow(percent, start, start + timedelta(hours=8))
 
 
 def _maze_bot():
@@ -386,79 +418,103 @@ def _maze_bot():
     return bot, guild, channel
 
 
+def test_maze_ping_survives_uncached_bot_member(clean_db):
+    db = clean_db
+    event = _seed_maze_event(db)
+    _seed_maze_subscription(db)
+    guild = FakeGuild(GUILD, me=None)  # bot member not cached
+    channel = guild.add_channel(FakeChannel(CHANNEL, guild=guild))
+
+    run(MazeTracker(FakeBot())._fire(GUILD, channel, _discount_window(), 0, event))
+
+    assert channel.messages, "maze ping should still be sent without @everyone"
+    assert all("@here" not in (content or "") for content, _embed in channel.messages)
+
+
 def test_maze_restore_uses_guild_channel_fallback(clean_db):
     db = clean_db
     db.one("guilds", guild_id=GUILD)["maze_channel_id"] = CHANNEL
-    db.seed("maze_schedules", {"guild_id": GUILD, "channel_id": None,
-                               "event_start": "2026-01-01T00:00:00+00:00",
-                               "event_end": "2099-01-01T00:00:00+00:00",
-                               "maze_type": "7d", "ping_enabled_global": True})
-    bot, _guild, channel = _maze_bot()
+    _seed_maze_event(db)
+    _seed_maze_subscription(db, channel_id=None)
+    bot, _guild, _channel = _maze_bot()
     tracker = MazeTracker(bot)
 
     async def scenario():
-        await tracker.restore_schedules()
+        await tracker.sync()
         assert tracker.timers.get(GUILD), "schedule should be restored"
-        assert tracker.schedule_signatures.get(GUILD) is not None
-        for task in tracker.timers[GUILD]:
-            task.cancel()
+        assert tracker.signatures.get(GUILD) is not None
+        tracker._cancel(GUILD)
 
     run(scenario())
 
 
 def test_maze_sync_reschedules_after_dashboard_edit(clean_db):
     db = clean_db
-    db.seed("maze_schedules", {"guild_id": GUILD, "channel_id": CHANNEL,
-                               "event_start": "2026-01-01T00:00:00+00:00",
-                               "event_end": "2099-01-01T00:00:00+00:00",
-                               "maze_type": "7d", "ping_enabled_global": True})
+    _seed_maze_event(db)
+    _seed_maze_subscription(db)
     bot, _guild, _channel = _maze_bot()
     tracker = MazeTracker(bot)
 
     async def scenario():
-        await tracker.restore_schedules()
-        first = tracker.schedule_signatures[GUILD]
+        await tracker.sync()
+        first_signature = tracker.signatures[GUILD]
+        first_timers = tracker.timers[GUILD]
         # unchanged row -> timers are left alone
-        await tracker.restore_schedules()
-        assert tracker.schedule_signatures[GUILD] == first
+        await tracker.sync()
+        assert tracker.signatures[GUILD] == first_signature
+        assert tracker.timers[GUILD] is first_timers
         # dashboard edit -> new signature and fresh timers
-        db.one("maze_schedules", guild_id=GUILD)["event_end"] = "2099-02-01T00:00:00+00:00"
-        await tracker.restore_schedules()
-        assert tracker.schedule_signatures[GUILD] != first
-        for task in tracker.timers[GUILD]:
-            task.cancel()
+        start = datetime.now(timezone.utc) + timedelta(hours=3)
+        db.one("maze_events", id=1)["event_start"] = start.isoformat()
+        await tracker.sync()
+        assert tracker.signatures[GUILD] != first_signature
+        assert tracker.timers[GUILD] is not first_timers
+        assert tracker.timers[GUILD]
+        tracker._cancel(GUILD)
 
     run(scenario())
 
 
 def test_maze_unknown_channel_row_is_cancelled(clean_db):
     db = clean_db
-    db.seed("maze_schedules", {"guild_id": GUILD, "channel_id": 999,
-                               "event_end": "2099-01-01T00:00:00+00:00"})
+    _seed_maze_event(db)
+    _seed_maze_subscription(db, channel_id=999)
     bot, _guild, _channel = _maze_bot()
     tracker = MazeTracker(bot)
-    tracker.timers[GUILD] = []
-    tracker.schedule_signatures[GUILD] = ("old",)
 
-    run(tracker.restore_schedules())
+    async def scenario():
+        tracker.timers[GUILD] = [asyncio.create_task(asyncio.sleep(60))]
+        tracker.signatures[GUILD] = ("old",)
+        await tracker.sync()
+        assert GUILD not in tracker.timers
+        assert tracker.signatures.get(GUILD) is not None
 
-    assert GUILD not in tracker.timers
+    run(scenario())
 
 
 def test_maze_custom_schedule_is_used(clean_db):
-    assert MazeTracker._normalise_schedule([[1, 30, "10%"]]) == [(1, 30, "10%")]
-    assert MazeTracker._normalise_schedule("nope") is None
-    assert MazeTracker._normalise_schedule([[1, 2]]) is None
+    db = clean_db
+    bot, _guild, _channel = _maze_bot()
+    tracker = MazeTracker(bot)
+    db.seed("maze_settings", {"id": 1, "windows": [[1, 2, "10%"]]})
+    assert run(tracker._fetch_windows()) == ((1, 2, "10%"),)
+
+    # An impossible edited ladder is ignored so the built-in one is used.
+    db.one("maze_settings", id=1)["windows"] = [[2, 1, "10%"]]
+    assert run(tracker._fetch_windows()) is None
 
 
 def test_maze_stale_timer_does_not_ping_after_reschedule(clean_db):
     db = clean_db
-    db.seed("maze_schedules", {"guild_id": GUILD, "event_end": "2099-01-01T00:00:00+00:00",
-                               "ping_enabled_global": True})
+    now = datetime.now(timezone.utc)
+    event = _seed_maze_event(db, start=now + timedelta(hours=2))
+    _seed_maze_subscription(db)
+    stale_event = {"id": event["id"],
+                   "event_start": (now + timedelta(hours=1)).isoformat()}
     _bot, _guild, channel = _maze_bot()
-    stale_end = datetime(2099, 2, 1, tzinfo=timezone.utc)
 
-    run(MazeTracker(FakeBot()).ping_discount_at_time(GUILD, channel, "20%", 0, stale_end))
+    run(MazeTracker(FakeBot())._fire(
+        GUILD, channel, _discount_window(start=now + timedelta(hours=2)), 0, stale_event))
 
     assert channel.messages == []
 
@@ -523,13 +579,13 @@ def test_maze_start_schedules_and_signature(clean_db):
 
     run(call(MazeTracker.maze_group, tracker, ctx, "start", "7d", arg2="6d12h"))
 
-    row = db.one("maze_schedules", guild_id=GUILD)
-    assert row is not None and row["event_end"]
-    assert tracker.schedule_signatures.get(GUILD) is not None
+    event = db.one("maze_events", status="confirmed")
+    assert event is not None and event["event_end"]
+    assert db.one("maze_schedules", guild_id=GUILD) is not None
+    assert tracker.signatures.get(GUILD) is not None
 
     async def cleanup():
-        for task in tracker.timers.get(GUILD, []):
-            task.cancel()
+        tracker._cancel(GUILD)
 
     run(cleanup())
 
@@ -616,15 +672,14 @@ def test_maze_old_date_rolls_into_the_future(clean_db):
 
     run(call(MazeTracker.maze_group, tracker, ctx, "start", "7d", arg2="01/01/2020"))
 
-    row = db.one("maze_schedules", guild_id=GUILD)
-    end = datetime.fromisoformat(row["event_end"].replace("Z", "+00:00"))
+    event = db.one("maze_events", status="confirmed")
+    end = datetime.fromisoformat(event["event_end"].replace("Z", "+00:00"))
     if end.tzinfo is None:
         end = end.replace(tzinfo=timezone.utc)
     assert end > datetime.now(timezone.utc)
 
     async def cleanup():
-        for task in tracker.timers.get(GUILD, []):
-            task.cancel()
+        tracker._cancel(GUILD)
 
     run(cleanup())
 
@@ -685,13 +740,12 @@ def test_maze_ping_uses_here_and_dms_opt_ins(clean_db):
     member = FakeMember(200, "Sam", administrator=False, guild=guild)
     guild.members.append(member)
     db.seed("users", {"discord_id": 200})
-    db.seed("maze_schedules", {"guild_id": GUILD, "event_end": "2099-01-01T00:00:00+00:00",
-                               "ping_enabled_global": True, "ping_mention": "here"})
+    event = _seed_maze_event(db)
+    _seed_maze_subscription(db, ping_mention="here")
     db.seed("player_ping_settings", {"guild_id": GUILD, "discord_id": 200,
                                      "maze_alert_mode": "dm", "maze_pings_enabled": True})
-    db.one("guilds", guild_id=GUILD)["maze_channel_id"] = CHANNEL
 
-    run(MazeTracker(bot).ping_discount_at_time(GUILD, channel, "20%", 0))
+    run(MazeTracker(bot)._fire(GUILD, channel, _discount_window(), 0, event))
 
     assert any("@here" in (content or "") for content in channel.texts())
     assert member.dms, "a DM-alert player should get a DM"
@@ -724,18 +778,18 @@ def test_maze_set_ping_role(clean_db):
 
 def test_maze_status_shows_ping_details(clean_db):
     db = clean_db
-    db.seed("maze_schedules", {"guild_id": GUILD, "event_start": "2026-01-01T00:00:00+00:00",
-                               "event_end": "2099-01-01T00:00:00+00:00",
-                               "maze_type": "7d", "ping_enabled_global": True,
-                               "ping_mention": "here"})
+    _seed_maze_event(db, status="confirmed")
+    _seed_maze_subscription(db, ping_mention="here")
     ctx = make_ctx(channel_id=CHANNEL)
 
     run(call(MazeTracker.maze_group, MazeTracker(FakeBot()), ctx, "status"))
 
     embed = next(e for _c, e in ctx.sent if e is not None)
-    field_names = [field.name for field in embed.fields]
-    assert "Ping mention" in field_names
-    assert "Next discounts" in field_names
+    fields = {field.name: field.value for field in embed.fields}
+    assert "Discounts" in fields
+    assert "This server" in fields
+    assert "@here" in fields["This server"]
+    assert "Alerts: on" in fields["This server"]
 
 
 # --------------------------------------------------- feature: war timeline
@@ -1495,7 +1549,7 @@ def test_attacks_done_message_writes_a_war_log(clean_db):
         CHANNEL, "sam", 6, "self")
     assert log["guild_id"] == GUILD
     assert log["discord_id"] == 900
-    assert log["war_start"] == "2026-01-01T00:00:00+00:00"
+    assert log["war_start"] == db.one("wars", channel_id=CHANNEL)["war_start"]
 
 
 def test_attack_button_records_one_attack(clean_db):
@@ -1652,7 +1706,8 @@ def test_undo_reaction_writes_a_negative_log(clean_db):
 def test_war_board_message_carries_the_attack_view(clean_db):
     db = clean_db
     now = datetime.now(timezone.utc)
-    seed_war(db, war_start=(now - timedelta(hours=1)).isoformat(), phase="defence")
+    # The ✅ I attacked button is only attached during the attack phase.
+    seed_war(db, war_start=(now - timedelta(hours=30)).isoformat(), phase="attack")
     ctx = make_ctx(channel_id=CHANNEL)
     tracker = war_cog()
 
@@ -2330,8 +2385,7 @@ def test_expired_server_does_not_log_attacks_from_the_button(clean_db):
 
 def test_maze_ping_accepts_a_space_before_the_percent(clean_db):
     db = clean_db
-    db.seed("maze_schedules", {"guild_id": GUILD, "event_end": "2099-01-01T00:00:00+00:00",
-                               "ping_enabled_global": True, "ping_mention": "none"})
+    _seed_maze_subscription(db, ping_mention="none")
     bot, _guild, channel = _maze_bot()
     ctx = make_ctx(channel_id=CHANNEL)
     ctx.channel = channel
@@ -2340,7 +2394,8 @@ def test_maze_ping_accepts_a_space_before_the_percent(clean_db):
     run(call(MazeTracker.maze_group, MazeTracker(bot), ctx, "ping", "20", arg2=" %"))
 
     embed = ctx.sent[-1][1]
-    assert embed is not None and "20% Discount" in (embed.description or "")
+    assert embed is not None and "20% of move costs is live right now!" in (
+        embed.description or "")
 
 
 # ----------------------------------------- audit fixes: security and sending
@@ -2430,7 +2485,9 @@ def test_attack_button_prefers_the_alias_already_tracked(clean_db):
     run(war_cog()._handle_attack_press(interaction))
 
     counts = db.one("wars", channel_id=CHANNEL)["attack_counts"]
-    assert counts == {"sam": 3}
+    # The ✅ button logs the whole requirement for the alias the war already
+    # tracks ("sam"), never for the player's other alias ("aaa").
+    assert counts == {"sam": 6}
 
 
 def test_war_check_includes_absent_players_when_absence_is_not_exempt(clean_db):
@@ -2491,12 +2548,11 @@ def test_maze_pings_stop_for_an_expired_server(clean_db):
     db.reset()
     db.seed("guilds", {"guild_id": GUILD, "premium_status": "expired",
                        "trial_ends_at": "2020-01-01T00:00:00+00:00"})
-    seed = {"guild_id": GUILD, "event_end": "2099-01-01T00:00:00+00:00",
-            "ping_enabled_global": True, "ping_mention": "here"}
-    db.seed("maze_schedules", seed)
+    event = _seed_maze_event(db)
+    _seed_maze_subscription(db, ping_mention="here")
     bot, _guild, channel = _maze_bot()
 
-    run(MazeTracker(bot).ping_discount_at_time(GUILD, channel, "20%", 0))
+    run(MazeTracker(bot)._fire(GUILD, channel, _discount_window(), 0, event))
 
     assert channel.messages == []
 
@@ -2556,32 +2612,27 @@ def test_help_subcommand_bypasses_the_expired_trial_gate(clean_db):
 
 
 def test_maze_restart_does_not_repeat_a_recent_discount(clean_db):
-    from cogs.maze import _discount_key
-
     db = clean_db
-    end = datetime(2099, 1, 1, tzinfo=timezone.utc)
-    key = _discount_key("20%", end)
-    db.seed("maze_schedules", {"guild_id": GUILD, "event_end": end.isoformat(),
-                               "ping_enabled_global": True, "ping_mention": "here",
-                               "sent_pings": [key]})
+    window = _discount_window()
+    key = window.key()
+    event = _seed_maze_event(db)
+    _seed_maze_subscription(db, sent_pings=[key])
     bot, _guild, channel = _maze_bot()
 
-    run(MazeTracker(bot).ping_discount_at_time(GUILD, channel, "20%", 0, end, key))
+    run(MazeTracker(bot)._fire(GUILD, channel, window, 0, event))
 
     assert channel.messages == []
 
 
 def test_maze_ping_records_the_discount_for_restart_dedupe(clean_db):
-    from cogs.maze import _discount_key
-
     db = clean_db
-    end = datetime(2099, 1, 1, tzinfo=timezone.utc)
-    key = _discount_key("20%", end)
-    db.seed("maze_schedules", {"guild_id": GUILD, "event_end": end.isoformat(),
-                               "ping_enabled_global": True, "ping_mention": "none"})
+    window = _discount_window()
+    key = window.key()
+    event = _seed_maze_event(db)
+    _seed_maze_subscription(db, ping_mention="none")
     bot, _guild, channel = _maze_bot()
 
-    run(MazeTracker(bot).ping_discount_at_time(GUILD, channel, "20%", 0, end, key))
+    run(MazeTracker(bot)._fire(GUILD, channel, window, 0, event))
 
     assert channel.messages
     assert key in db.one("maze_schedules", guild_id=GUILD)["sent_pings"]
@@ -3062,6 +3113,8 @@ def test_attack_announcement_lists_missing_aliases(clean_db):
 
 
 def test_concurrent_board_posts_create_only_one_board(clean_db):
+    from cogs import war as war_module
+
     db = clean_db
     now = datetime.now(timezone.utc)
     seed_war(db, war_start=(now - timedelta(hours=1)).isoformat(),

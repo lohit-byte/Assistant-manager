@@ -152,6 +152,34 @@ CREATE TABLE war_pings (
 );
 CREATE INDEX war_pings_created_idx ON war_pings (created_at);
 
+-- 8b. GUILD MEMBERS (who may read a server's dashboard rows)
+-- One row per (server, Discord user). Filled by the bot with the service role
+-- (it knows who is in a server) and by the dashboard's /api/guild/sync route for
+-- the caller. The browser never writes this table; the RLS helpers read it.
+CREATE TABLE guild_members (
+    guild_id BIGINT NOT NULL REFERENCES guilds(guild_id) ON DELETE CASCADE,
+    discord_id BIGINT NOT NULL,
+    is_staff BOOLEAN NOT NULL DEFAULT FALSE, -- Administrator / Manage Server / configured staff role
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    PRIMARY KEY (guild_id, discord_id)
+);
+CREATE INDEX guild_members_discord_idx ON guild_members (discord_id);
+
+-- 8c. PROCESSED ORDERS (payment webhook idempotency)
+-- One row per provider order/transaction id. The payment webhooks insert here
+-- with the service role before granting anything, so a captured delivery that is
+-- re-sent after another order cannot extend a subscription a second time.
+CREATE TABLE processed_orders (
+    provider TEXT NOT NULL,        -- 'cashfree' | 'paddle'
+    order_id TEXT NOT NULL,
+    guild_id BIGINT,
+    discord_id BIGINT,
+    amount NUMERIC,
+    currency TEXT,
+    processed_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    PRIMARY KEY (provider, order_id)
+);
+
 -- 8. PLAYER PING PREFERENCES (players choose channel @here, DM alerts, or off)
 CREATE TABLE player_ping_settings (
     guild_id BIGINT REFERENCES guilds(guild_id) ON DELETE CASCADE,
@@ -299,99 +327,37 @@ CREATE TABLE IF NOT EXISTS war_logs (
 CREATE INDEX IF NOT EXISTS war_logs_channel_idx ON war_logs (channel_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS war_logs_guild_idx ON war_logs (guild_id, created_at DESC);
 
--- Security: the Python bot uses the service role key (bypasses RLS). The dashboard reads
--- and writes with the anon key, so the dashboard-facing tables need permissive RLS policies
--- for signed-in users (the same trust model the existing dashboard tables use: staff and
--- captain scoping is enforced by the UI, not by Postgres). Tighten these if the project ever
--- moves permission checks server-side.
-ALTER TABLE teams ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS teams_authenticated ON teams;
-CREATE POLICY teams_authenticated ON teams
-    FOR ALL TO authenticated USING (true) WITH CHECK (true);
-
-ALTER TABLE team_captains ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS team_captains_authenticated ON team_captains;
-CREATE POLICY team_captains_authenticated ON team_captains
-    FOR ALL TO authenticated USING (true) WITH CHECK (true);
-
-ALTER TABLE team_players ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS team_players_authenticated ON team_players;
-CREATE POLICY team_players_authenticated ON team_players
-    FOR ALL TO authenticated USING (true) WITH CHECK (true);
-
-ALTER TABLE war_logs ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS war_logs_read ON war_logs;
-CREATE POLICY war_logs_read ON war_logs
-    FOR SELECT TO authenticated USING (true);
-
 -- ----------------------------------------------------------------------------
--- MIGRATION 2026-11 (security): RLS for the core dashboard tables.
--- The bot uses the service-role key (bypasses RLS); the dashboard uses the anon
--- key with a signed-in Supabase user, so these policies keep authenticated access
--- exactly as before while denying anonymous PostgREST writes. A signed-in user
--- can still reach any guild row (the UI scopes them), which is the documented
--- trust model; move dashboard writes behind a server route to tighten it.
--- Idempotent, safe to re-run.
+-- SECURITY (RLS) IS NOT DEFINED IN THIS FILE.
+--
+-- The dashboard tables are created with RLS *enabled and no policies*, which is
+-- deny-all for the browser: a project that stops after this file is locked, not
+-- open. The policies themselves live in one place — `shared/migrations/` applied
+-- in filename order. `2026-11-17-tenant-rls.sql` is the current policy set:
+-- tenant-scoped reads/writes via `guild_members`, operator-only shared maze
+-- writes, and `processed_orders` for webhook idempotency.
+--
+-- Enabling RLS here (with no policy) means the old permissive `USING (true)`
+-- blocks can never be reintroduced by skipping a migration.
 -- ----------------------------------------------------------------------------
 ALTER TABLE guilds ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS guilds_authenticated ON guilds;
-CREATE POLICY guilds_authenticated ON guilds
-    FOR ALL TO authenticated USING (true) WITH CHECK (true);
-
 ALTER TABLE users ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS users_authenticated ON users;
-CREATE POLICY users_authenticated ON users
-    FOR ALL TO authenticated USING (true) WITH CHECK (true);
-
 ALTER TABLE aliases ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS aliases_authenticated ON aliases;
-CREATE POLICY aliases_authenticated ON aliases
-    FOR ALL TO authenticated USING (true) WITH CHECK (true);
-
 ALTER TABLE warnings ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS warnings_authenticated ON warnings;
-CREATE POLICY warnings_authenticated ON warnings
-    FOR ALL TO authenticated USING (true) WITH CHECK (true);
-
 ALTER TABLE war_settings ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS war_settings_authenticated ON war_settings;
-CREATE POLICY war_settings_authenticated ON war_settings
-    FOR ALL TO authenticated USING (true) WITH CHECK (true);
-
 ALTER TABLE wars ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS wars_authenticated ON wars;
-CREATE POLICY wars_authenticated ON wars
-    FOR ALL TO authenticated USING (true) WITH CHECK (true);
-
 ALTER TABLE maze_schedules ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS maze_schedules_authenticated ON maze_schedules;
-CREATE POLICY maze_schedules_authenticated ON maze_schedules
-    FOR ALL TO authenticated USING (true) WITH CHECK (true);
-
 ALTER TABLE maze_settings ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS maze_settings_authenticated ON maze_settings;
-CREATE POLICY maze_settings_authenticated ON maze_settings
-    FOR ALL TO authenticated USING (true) WITH CHECK (true);
-
-ALTER TABLE maze_pings ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS maze_pings_authenticated ON maze_pings;
-CREATE POLICY maze_pings_authenticated ON maze_pings
-    FOR ALL TO authenticated USING (true) WITH CHECK (true);
-
-ALTER TABLE war_pings ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS war_pings_authenticated ON war_pings;
-CREATE POLICY war_pings_authenticated ON war_pings
-    FOR ALL TO authenticated USING (true) WITH CHECK (true);
-
 ALTER TABLE maze_events ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS maze_events_authenticated ON maze_events;
-CREATE POLICY maze_events_authenticated ON maze_events
-    FOR ALL TO authenticated USING (true) WITH CHECK (true);
-
+ALTER TABLE maze_pings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE war_pings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE player_ping_settings ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS player_ping_settings_authenticated ON player_ping_settings;
-CREATE POLICY player_ping_settings_authenticated ON player_ping_settings
-    FOR ALL TO authenticated USING (true) WITH CHECK (true);
+ALTER TABLE teams ENABLE ROW LEVEL SECURITY;
+ALTER TABLE team_captains ENABLE ROW LEVEL SECURITY;
+ALTER TABLE team_players ENABLE ROW LEVEL SECURITY;
+ALTER TABLE war_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE guild_members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE processed_orders ENABLE ROW LEVEL SECURITY;
 
 -- The legacy single-team channel column (guilds.war_channel_id) is no
 -- longer used by the bot; teams own the war channel now. maze_channel_id and the
@@ -418,10 +384,7 @@ UPDATE guilds
    SET max_teams = 1000000
  WHERE plan = 'elite_yearly' AND (max_teams IS NULL OR max_teams < 1000000);
 
--- Subscription columns are written only by the service role (webhooks, bot, SQL editor).
--- The dashboard keeps saving its server-config columns from the browser.
-REVOKE UPDATE ON public.guilds FROM authenticated, anon;
-REVOKE INSERT, DELETE ON public.guilds FROM authenticated, anon;
-GRANT UPDATE (war_channel_id, maze_channel_id, absence_channel_id,
-              leader_role_id, colead_role_id, staff_role_id, member_role_id)
-  ON public.guilds TO authenticated;
+-- Subscription columns are written only by the service role (webhooks, bot, SQL
+-- editor); the dashboard keeps saving its server-config columns from the browser.
+-- Both the column-level grants and the RLS policies live in
+-- shared/migrations/2026-11-17-tenant-rls.sql (single source of truth).

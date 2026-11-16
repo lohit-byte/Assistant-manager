@@ -37,6 +37,7 @@ import {
   X,
 } from 'lucide-react'
 import { createClient, signOutToHome } from '@/lib/supabase/client'
+import { syncGuildMembership } from '@/lib/guild-sync'
 import { canManageGuild, DiscordApiError, discordIdFromSession, fetchDiscordGuilds, type DiscordGuild } from '@/lib/discord'
 import { BOT_INVITE_URL, DISCORD_GUILD_ICON, PLAN_META, SUPPORT_EMAIL, TRIAL_DAYS } from '@/lib/constants'
 import { getGuild, isAliasMember, listTeamCaptains, listTeams } from '@/lib/data'
@@ -197,6 +198,13 @@ export default function GuildShell({
           session.user.email ||
           'Account',
       )
+
+      // Postgres (RLS) has to know which servers this user belongs to before any
+      // guild-scoped row can be read. Best effort: the bot syncs the same table in
+      // the background, so a failure here only falls back to that.
+      if (session.provider_token) {
+        await syncGuildMembership(session.provider_token)
+      }
 
       // Load the guild row first: without it there is no dashboard at all, so the
       // "bot not added" state must win before we reason about Discord permissions.

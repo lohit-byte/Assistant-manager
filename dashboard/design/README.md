@@ -20,18 +20,12 @@ Measured against the deployed site (<https://drlohithealth.com>) on 10 Nov 2026:
 | Raster images | 0 (hero board is live HTML/CSS) |
 | `mono-label` contrast | 7.4:1 |
 
-## Overview proposal — `overview-proposal.html`
+## Overview proposal — archived locally
 
-A static mockup of the inner overview screen composed on the same system the landing page uses:
-the 48-hour war clock as the page spine, attack pips from the hero board, ruled mono rows for maze
-windows, accent reserved for live / next / primary action. Desktop and mobile renders in `assets/`.
-
-```sh
-open overview-proposal.html      # macOS
-xdg-open overview-proposal.html  # Linux
-```
-
-It is a mockup: fonts load from Google Fonts, and all data is sample data.
+The static overview mockup (`overview-proposal.html`) and its desktop/mobile renders were AI
+design artefacts, not app assets, so they are no longer tracked in git. They are kept on disk
+for reference in `.local/archive/design/` (git-ignored). The shipped result of the proposal is
+described under "Status" below; `DESIGN.md` remains the source of truth for the system.
 
 ## Status — implemented (10 Nov 2026)
 

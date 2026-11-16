@@ -43,13 +43,13 @@ import {
   saveMazeSchedule,
   saveMazeWindows,
 } from '@/lib/data'
+import { isPlayerAdmin } from '@/lib/player-data'
 import { createClient } from '@/lib/supabase/client'
 import {
   MAZE_DURATION_DAYS,
   MAZE_DURATION_HOURS,
   MAZE_WINDOW_PERCENTS,
   MAZE_WINDOWS,
-  PLATFORM_ADMIN_IDS,
   type MazeWindow,
 } from '@/lib/constants'
 import { discordIdFromSession } from '@/lib/discord'
@@ -206,6 +206,7 @@ export default function MazePage() {
   const [windowDraft, setWindowDraft] = useState<MazeWindow[]>(MAZE_WINDOWS)
   const [pingPercent, setPingPercent] = useState('20%')
   const [discordId, setDiscordId] = useState<string | null>(null)
+  const [isPlatformAdmin, setIsPlatformAdmin] = useState(false)
 
   const [channelId, setChannelId] = useState('')
   const [enabled, setEnabled] = useState(true)
@@ -226,12 +227,13 @@ export default function MazePage() {
       setError(null)
       const supabase = createClient()
       try {
-        const [active, all, row, ladder, session] = await Promise.all([
+        const [active, all, row, ladder, session, admin] = await Promise.all([
           getActiveMazeEvent(supabase),
           listMazeEvents(supabase),
           getMazeSchedule(supabase, guildId),
           getMazeSettings(supabase),
           supabase.auth.getSession(),
+          isPlayerAdmin(supabase),
         ])
         setEvent(active)
         setEvents(all)
@@ -239,6 +241,7 @@ export default function MazePage() {
         setSavedWindows(ladder.windows)
         setWindowDraft(ladder.windows ?? MAZE_WINDOWS)
         setDiscordId(discordIdFromSession(session.data.session?.user))
+        setIsPlatformAdmin(admin)
         setChannelId(row?.channel_id ? String(row.channel_id) : '')
         setEnabled(row?.ping_enabled_global ?? true)
         setMention(
@@ -262,7 +265,6 @@ export default function MazePage() {
     void load()
   }, [load])
 
-  const isPlatformAdmin = Boolean(discordId && PLATFORM_ADMIN_IDS.includes(discordId))
   const eventStart = toDate(event?.event_start)
   const eventEnd = toDate(event?.event_end)
   const ladder = savedWindows ?? MAZE_WINDOWS
@@ -578,14 +580,22 @@ export default function MazePage() {
               ) : null}
 
               <div className="mx-auto w-full max-w-sm">
-                <Button onClick={confirmStart} loading={busy === 'confirm'} className="w-full">
-                  <Check className="h-4 w-4" />
-                  Confirm for every server
-                </Button>
+                {isPlatformAdmin ? (
+                  <Button onClick={confirmStart} loading={busy === 'confirm'} className="w-full">
+                    <Check className="h-4 w-4" />
+                    Confirm for every server
+                  </Button>
+                ) : (
+                  <p className="text-center text-[11.5px] leading-4 text-slate-500">
+                    The shared maze start is set by the platform owner. Ask them to correct it,
+                    or use <span className="data-mono text-slate-400">!maze cal</span>.
+                  </p>
+                )}
               </div>
             </CardBody>
           </Card>
 
+          {isPlatformAdmin ? (
           <Card>
             <CardHeader
               title="Discount schedule"
@@ -730,6 +740,7 @@ export default function MazePage() {
               </div>
             </CardBody>
           </Card>
+          ) : null}
 
           {isPlatformAdmin ? (
             <Card>

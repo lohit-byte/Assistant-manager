@@ -118,53 +118,68 @@ war/maze pings fail silently; re-invite with that URL after granting the two int
 
 ## 🚀 Deploying this version
 
-1. **Supabase:** open `shared/schema.sql` and run everything from the
-   `MIGRATIONS for existing databases` heading to the end of the file in the SQL editor
-   (paste the whole block in one go). It adds the missing columns, creates `teams`,
-   `team_captains` and `war_logs`, installs the idempotent RLS policies, and (2026-12 block)
-   adds `guilds.plan`, makes Elite unlimited and locks the subscription columns to the
-   service role. Safe to re-run.
-   The `CREATE TABLE` statements earlier in the file are the fresh-install schema and are
-   not part of this migration.
-2. **Player Pass migration:** run `shared/migrations/2026-11-16-player-modes.sql` in the same SQL
-   editor (safe to re-run). It creates the player tables (`island_events`, `island_schedules`,
-   `player_passes`, `maze_subscriptions`, `island_subscriptions`, `player_admins`), the
-   `current_discord_id()` / `is_player_admin()` functions and the player RLS policies. The maze
-   calendar (`maze_events`) is the shared platform calendar from step 1 — one confirmed event
-   drives both the team channel pings and the Player Pass DMs. Then run `supabase-push-5.sql` once
-   to let anonymous visitors read confirmed maze events for the public preview pages. The live
-   project already has the player tables; push 5 is the only new SQL.
-3. **Bot:** redeploy. The bot keeps working without the
-   migration, but captain checks, the attack log and Player Pass DMs need the new tables.
+1. **Supabase:** the single SQL source of truth is `shared/schema.sql` (fresh install) plus
+   every file in `shared/migrations/`, applied in filename/date order after it. Run them in the
+   SQL editor in order; all of them are idempotent and safe to re-run. The schema file creates
+   the base tables (`guilds`, `teams`, `team_captains`, `war_logs`, …) and the idempotent
+   column/RLS blocks. The migrations then add, in filename order: guild roles/channels, the
+   premium write locks, the Player Pass tables and policies, the race-condition fix and war
+   warning pings, and they end with
+   `shared/migrations/2026-11-17-tenant-rls.sql`, which replaces the coarse policies with
+   tenant-scoped RLS.
+2. **Player Pass migration detail:** `shared/migrations/2026-11-16-player-modes.sql` creates the
+   player tables (`island_events`, `island_schedules`, `player_passes`, `maze_subscriptions`,
+   `island_subscriptions`, `player_admins`), the `current_discord_id()` / `is_player_admin()`
+   functions and the player policies. The maze calendar (`maze_events`) is the shared platform
+   calendar — one confirmed event drives both the team channel pings and the Player Pass DMs.
+   The final `2026-11-17-tenant-rls.sql` migration adds the tenant-scoped RLS: a `guild_members`
+   table (kept in sync by the bot) maps Discord identities to the guilds they belong to, and
+   `processed_orders` gives Paddle webhooks idempotency. Anonymous visitors can read confirmed
+   maze events for the public preview pages.
+3. **Bot:** redeploy and set the operator ids in `.env` (nothing is hardcoded in the
+   source any more): `DEVELOPER_IDS` — comma-separated Discord ids that bypass the
+   premium gate and may run `!force` — plus optional `MAZE_ADMIN_IDS` for accounts
+   allowed to edit the shared maze calendar and discount ladder (unset falls back to
+   `DEVELOPER_IDS`). On startup the bot fills `guild_members` from Discord so tenant
+   RLS knows who belongs to each server; it re-syncs every five minutes and on
+   member/role changes. The bot keeps working without the migration, but captain
+   checks, the attack log and Player Pass DMs need the new tables.
 4. **Dashboard:** redeploy (Vercel) with the env vars from `dashboard/.env.example`
    (`NEXT_PUBLIC_SUPABASE_*`, `SUPABASE_SERVICE_ROLE_KEY`, and — for Player Pass checkout —
    `PADDLE_*`). Then open **Overview → Setup**, add each team (or import the channels the bot
    already tracks), assign captains, and save.
-5. **Player Pass operator:** insert one row into `player_admins` with your Discord user id (the
-   live project already has the owner id `704623764008075284`), then publish a maze or island
-   event from `/player/admin`. The maze discount ladder itself is shared with the team calendar
-   (`maze_settings` row 1, edited from the server maze page or `!maze windows set`); the player
-   pages and DMs follow whatever ladder is stored there.
+5. **Player Pass operator:** insert one row into `player_admins` with the operator's Discord user
+   id (taken from server-side config/env, not hardcoded in the repo), then publish a maze or
+   island event from `/player/admin`. The maze discount ladder itself is shared with the team
+   calendar (`maze_settings` row 1, edited from the server maze page or `!maze windows set`);
+   the player pages and DMs follow whatever ladder is stored there.
 
 **Security model:** the bot talks to Supabase with the service-role key (it bypasses RLS);
-the dashboard uses the anon key with a signed-in Supabase user. Every dashboard table now has
-RLS enabled with an `authenticated` policy, so anonymous PostgREST calls cannot read or write
-it (including `guilds.premium_status`). Subscription columns (`premium_status`, `plan`,
-`max_teams`, `premium_ends_at`, `trial_ends_at`, `last_order_id`, `last_renewal_ping`,
-`is_blacklisted`) are writable only by the service role; signed-in users keep UPDATE on the
-server-config columns and cannot INSERT/DELETE guild rows. Player tables are keyed by the
-immutable Discord identity (`auth.identities.identity_data->>'sub'`), and Player Pass rows are
-written only by the service role (Paddle webhook + trial bootstrap). Staff/captain *scoping* is
-still enforced by the UI and by the bot's service-role code, not by Postgres — a signed-in user
-who crafts API calls can still edit another guild's channels/roles. If that trust model needs
-tightening, move dashboard writes behind a server route that verifies Discord permissions
-before using the service role.
+the dashboard uses the anon key with a signed-in Supabase user. Every dashboard table has RLS
+enabled with an `authenticated` policy, so anonymous PostgREST calls cannot read or write it
+(including `guilds.premium_status`). The tenant-scoped policies installed by
+`2026-11-17-tenant-rls.sql` restrict signed-in reads and writes to the guilds listed for that
+identity in `guild_members`, which the bot keeps in sync (and `/api/guild/sync` records on
+first dashboard load), so a signed-in user can no longer reach another guild's rows by crafting
+API calls — including update/delete by a bare row id. Within that guild, writes additionally
+require the identity to be guild staff (Administrator, Manage Server, or the configured
+leader/co-lead/staff role) **and** the server's plan to be active; reads also cover captains.
+The shared maze calendar and discount ladder are writable only by platform operators
+(`player_admins`), so staff of one server can no longer change every server's schedule.
+Subscription columns (`premium_status`, `plan`, `max_teams`, `premium_ends_at`, `trial_ends_at`,
+`last_order_id`, `last_renewal_ping`, `is_blacklisted`) are writable only by the service role;
+signed-in users keep UPDATE on the server-config columns and cannot INSERT/DELETE guild rows.
+Player tables are keyed by the immutable Discord identity
+(`auth.identities.identity_data->>'sub'`), and Player Pass rows are written only by the service
+role (Paddle webhook + trial bootstrap); `processed_orders` makes the payment webhooks
+replay-safe and the Cashfree handler also enforces a timestamp window and a plan-price match.
+Per-team *captain* write scope and the premium read-only UI are still enforced by the UI and the
+bot's service-role code.
 
-**Known follow-ups:** the shared `maze_events` calendar still uses the legacy "any signed-in
-user may write" policy while player DMs make a forged confirmed event more visible — a
-staff-checked RPC/server route for calendar writes is the next hardening step. The trial lock is
-a UI gate — the bot re-checks the pass before every DM, but RLS does not yet enforce pass-active
-on subscription writes.
+**Known follow-ups:** finer-grained staff/captain enforcement inside a guild would move
+dashboard writes behind a server route that verifies Discord permissions before using the
+service role. The trial lock is a UI gate — the bot re-checks the pass before every DM, but RLS
+does not yet enforce pass-active on subscription writes.
 
 ## 🧪 Tests
 The bot tests run fully offline — no Discord/Supabase keys and no network

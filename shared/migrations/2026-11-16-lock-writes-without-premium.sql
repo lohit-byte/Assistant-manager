@@ -1,5 +1,8 @@
 -- Migration: dashboard is view-only unless the server has an active plan
 -- Date: 2026-11-16
+-- SUPERSEDED BY 2026-11-17-tenant-rls.sql, which drops every policy this file
+-- creates and replaces it with a tenant-scoped one (plan activity AND caller is
+-- guild staff). Kept so an existing project can be replayed in order.
 -- Safe to run repeatedly. Run once in the Supabase SQL editor.
 --
 -- Why: the dashboard writes straight from the browser with the anon key, so

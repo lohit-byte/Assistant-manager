@@ -74,7 +74,7 @@ async def premium_gate(ctx):
 Facts a plan must record:
 
 - `@bot.check` runs for **every command of every cog** before the callback, so a new `!progressive` command is premium-gated for free — no per-cog code.
-- `DEVELOPER_ID = 704623764008075284` (main.py:17) bypasses all gate checks (main.py:104–105). The `!force premium` developer command is the companion (main.py:138–164) and explicitly re-creates the guild row first (main.py:146–148) — a comment worth copying if a new mode ever writes guild rows directly.
+- `DEVELOPER_IDS` (main.py: parsed from the `DEVELOPER_IDS` env var) bypasses all gate checks (main.py:104–105). The `!force premium` developer command is the companion (main.py:138–164) and explicitly re-creates the guild row first (main.py:146–148) — a comment worth copying if a new mode ever writes guild rows directly.
 - **Help stays reachable while expired**, including per-cog help pages. The bypass list is a hardcoded tuple `("war", "race", "maze")` at **main.py:113**, checked against `ctx.message.content.split()[1] == "help"`. A new cog that implements `!progressive help` **must be added to this tuple**, or that page dies with the trial.
 - The guild row may not exist yet when the gate runs; `check_premium_status` → `get_or_create_guild` creates it (database.py:45–56, 58–59).
 - A DB outage is not swallowed: it prints and sends a user-facing "try again" message, returning `False` (main.py:123–133). The comment explains discord.py only routes `CommandError` to `on_command_error`.

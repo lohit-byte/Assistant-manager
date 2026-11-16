@@ -35,13 +35,21 @@ from maze_timing import (
     windows_to_fire,
 )
 
-# The platform owner may edit the shared calendar.  Same account that bypasses
-# the premium gate in main.py; MAZE_ADMIN_IDS overrides it with a CSV list.
-PLATFORM_ADMIN_IDS = {
-    int(part)
-    for part in (os.getenv("MAZE_ADMIN_IDS") or "704623764008075284").replace(" ", "").split(",")
-    if part.isdigit()
-}
+def _id_set(*names: str) -> set[int]:
+    """Parse one or more comma-separated Discord-id env vars into a set."""
+    ids: set[int] = set()
+    for name in names:
+        for part in (os.getenv(name) or "").replace(" ", "").split(","):
+            if part.isdigit():
+                ids.add(int(part))
+    return ids
+
+
+# Accounts that may edit the shared (platform-wide) maze calendar. Server-side
+# .env only: MAZE_ADMIN_IDS, falling back to the operator list from main.py.
+# Nothing is shipped in the dashboard bundle; an empty list locks the command
+# (fails closed) instead of shipping one id in the source code.
+PLATFORM_ADMIN_IDS = _id_set("MAZE_ADMIN_IDS", "DEVELOPER_IDS", "DEVELOPER_ID")
 
 USAGE = (
     "Usage: `!maze help`, `!maze status`, `!maze alerts`, "
@@ -637,8 +645,8 @@ class MazeTracker(commands.Cog):
                     "schedule for every server\n"
                     "`!maze start 7d 05/11` — set the start date instead\n"
                     "`!maze stop` — turn this server's alerts off\n"
-                    "`!maze windows` — the discount schedule (staff can edit it)\n"
-                    "`!maze windows set 0-5:50 5-13:20 24-36:10 ...` — change it for every server\n"
+                    "`!maze windows` — the discount schedule (platform owner can edit it)\n"
+                    "`!maze windows set ...` — change it for every server (platform owner)\n"
                     "`!maze windows reset` — back to the built-in schedule\n"
                     "`!maze set ping here|everyone|role @role|none`\n"
                     "`!maze ping 20%` — manual discount ping"
@@ -688,8 +696,13 @@ class MazeTracker(commands.Cog):
             )
             return await ctx.send(embed=embed)
 
-        if not await is_staff_member(ctx.author):
-            return await ctx.send("❌ You must be an Admin or Staff to edit the maze schedule.")
+        # The ladder is platform-wide: staff of one server must not change the
+        # discount schedule every other server's pings follow.
+        if ctx.author.id not in PLATFORM_ADMIN_IDS:
+            return await ctx.send(
+                "❌ The discount schedule is shared by every server; only the platform "
+                "owner can change it."
+            )
 
         if action in ("reset", "default", "clear"):
             return await self._save_windows(ctx, None)

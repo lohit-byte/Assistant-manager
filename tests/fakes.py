@@ -25,16 +25,27 @@ class _Resp:
         self.data = data
 
 
-def _matches(row, filters, in_filters=()):
+def _matches(row, filters, in_filters=(), neq_filters=(), range_filters=()):
     if not all(str(row.get(col)) == str(val) for col, val in filters):
         return False
+    if not all(str(row.get(col)) != str(val) for col, val in neq_filters):
+        return False
+    for col, op, val in range_filters:
+        value = row.get(col)
+        if value is None:
+            return False
+        if op == ">=" and not str(value) >= str(val):
+            return False
+        if op == "<=" and not str(value) <= str(val):
+            return False
     return all(str(row.get(col)) in {str(v) for v in vals} for col, vals in in_filters)
 
 
 class FakeDB:
     TABLES = (
         "guilds", "users", "aliases", "warnings", "war_settings", "wars",
-        "maze_schedules", "player_ping_settings", "teams", "team_captains", "team_players", "war_logs",
+        "maze_events", "maze_schedules", "maze_settings", "maze_pings",
+        "player_ping_settings", "teams", "team_captains", "team_players", "war_logs",
         "war_pings",
     )
 
@@ -78,6 +89,8 @@ class _Query:
         self.ignore_duplicates = False
         self.filters = []
         self._in_filters = []
+        self._neq_filters = []
+        self._range_filters = []
         self._order = None
         self._desc = False
         self._limit = None
@@ -117,6 +130,18 @@ class _Query:
         self._in_filters.append((col, list(values)))
         return self
 
+    def neq(self, col, val):
+        self._neq_filters.append((col, val))
+        return self
+
+    def gte(self, col, val):
+        self._range_filters.append((col, ">=", val))
+        return self
+
+    def lte(self, col, val):
+        self._range_filters.append((col, "<=", val))
+        return self
+
     def order(self, col, desc=False):
         self._order = col
         self._desc = desc
@@ -148,7 +173,11 @@ class _Query:
     def execute(self):
         rows = self.db.rows(self.name)
         self.db.calls.append((self.name, self.op, self.payload))
-        matched = [r for r in rows if _matches(r, self.filters, self._in_filters)]
+        matched = [
+            r for r in rows
+            if _matches(r, self.filters, self._in_filters,
+                        self._neq_filters, self._range_filters)
+        ]
 
         if self.op == "select":
             res = matched

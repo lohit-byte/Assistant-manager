@@ -2,43 +2,107 @@ import { NextResponse } from 'next/server'
 import { Cashfree } from 'cashfree-pg'
 import { PRICING_PLANS } from '@/lib/pricing'
 import { CASHFREE_PLAN_CODE } from '@/lib/plans'
+import { getDiscordUserId } from '@/lib/discord'
+import { createClient, createServiceClient } from '@/lib/supabase/server'
+import { callerKey, rateLimit } from '@/lib/rate-limit'
 
+export const runtime = 'nodejs'
+
+const ORDERS_PER_MINUTE = 5
+
+/**
+ * Create a Cashfree order for one server's plan.
+ *
+ * Only a signed-in staff member of that server may create an order for it: the
+ * browser is never trusted with "which guild am I paying for". Order ids are
+ * generated here, so the webhook can derive the guild and plan from provider-
+ * verified data alone.
+ */
 export async function POST(request: Request) {
   try {
     const appId = process.env.CASHFREE_APP_ID
     const secret = process.env.CASHFREE_SECRET_KEY
-    
+
     if (!appId || !secret) {
       console.error('Missing CASHFREE_APP_ID or CASHFREE_SECRET_KEY')
-      return NextResponse.json({ error: 'Server is missing Cashfree keys' }, { status: 500 })
+      return NextResponse.json({ error: 'Payments are not configured yet.' }, { status: 503 })
     }
-    
+
+    let body: { guildId?: unknown; planId?: unknown; currency?: unknown }
+    try {
+      body = (await request.json()) as typeof body
+    } catch {
+      return NextResponse.json({ error: 'Invalid request.' }, { status: 400 })
+    }
+
+    const guildId = String(body.guildId ?? '')
+    const plan = PRICING_PLANS.find((item) => item.id === body.planId)
+    if (!plan || !/^\d+$/.test(guildId)) {
+      return NextResponse.json({ error: 'Invalid request.' }, { status: 400 })
+    }
+
+    // 1. The caller must be signed in.
+    const supabase = createClient()
+    const {
+      data: { user },
+    } = await supabase.auth.getUser()
+    const discordId = getDiscordUserId(user)
+    if (!discordId) {
+      return NextResponse.json({ error: 'Sign in with Discord first.' }, { status: 401 })
+    }
+
+    // 2. Abuse limit per account (best effort; see lib/rate-limit.ts).
+    const limit = rateLimit(`cashfree-order:${callerKey(request, discordId)}`, ORDERS_PER_MINUTE, 60_000)
+    if (!limit.ok) {
+      return NextResponse.json(
+        { error: 'Too many checkout attempts. Please wait a minute.' },
+        { status: 429, headers: { 'Retry-After': String(limit.retryAfterSeconds) } },
+      )
+    }
+
+    // 3. The caller must be staff of the guild they are paying for. The bot keeps
+    //    guild_members in sync from Discord; /api/guild/sync records the caller.
+    const service = createServiceClient()
+    const { data: member, error: memberError } = await service
+      .from('guild_members')
+      .select('is_staff')
+      .eq('guild_id', guildId)
+      .eq('discord_id', discordId)
+      .maybeSingle()
+
+    if (memberError) {
+      console.error('Could not check guild staff for checkout:', memberError.message)
+      return NextResponse.json({ error: 'Could not verify server access. Try again.' }, { status: 500 })
+    }
+    if (!member?.is_staff) {
+      return NextResponse.json(
+        { error: 'You need the Manage Server permission in that server to upgrade it.' },
+        { status: 403 },
+      )
+    }
+
     Cashfree.XClientId = appId
     Cashfree.XClientSecret = secret
     Cashfree.XEnvironment = Cashfree.Environment.PRODUCTION // Ensures live mode
 
-    const { guildId, planId, currency } = await request.json()
-    const plan = PRICING_PLANS.find((p) => p.id === planId)
-    
-    if (!plan || !/^\d+$/.test(String(guildId))) {
-      return NextResponse.json({ error: 'Invalid request' }, { status: 400 })
-    }
-    
-    const cur = currency === 'USD' ? 'USD' : 'INR'
+    const currency = body.currency === 'USD' ? 'USD' : 'INR'
     const orderId = `g${guildId}_${CASHFREE_PLAN_CODE[plan.id]}_${Date.now().toString(36)}`
     const origin = new URL(request.url).origin
 
     const response = await Cashfree.PGCreateOrder('2023-08-01', {
-      order_amount: plan.price[cur], 
-      order_currency: cur,
+      order_amount: plan.price[currency],
+      order_currency: currency,
       order_id: orderId,
       customer_details: { customer_id: `g${guildId}`, customer_phone: '9999999999' },
       order_meta: { return_url: `${origin}/dashboard/${guildId}/billing?order_id={order_id}` },
     })
+
     return NextResponse.json({ payment_session_id: response.data.payment_session_id })
-  } catch (error: any) {
-    const detail = error.response?.data
-    console.error('Cashfree Error:', detail || error.message)
-    return NextResponse.json({ error: detail?.message || 'Could not create order' }, { status: 500 })
+  } catch (error) {
+    // Provider error details stay in the server log; the client gets a generic
+    // message so internals (and Cashfree's own wording) are not exposed.
+    const detail = (error as { response?: { data?: unknown } })?.response?.data
+    console.error('Cashfree order failed:', detail || (error instanceof Error ? error.message : error))
+    return NextResponse.json({ error: 'Could not start the payment. Please try again.' }, { status: 502 })
   }
 }

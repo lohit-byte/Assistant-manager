@@ -4,6 +4,7 @@ import { buildSubscriptionUpsert, planFromPaddleItems } from '@/lib/plans'
 import { upsertGuildSubscription } from '@/lib/subscription'
 import { createServiceClient } from '@/lib/supabase/server'
 import { passExpiry, paddlePlanFromCustomData } from '@/lib/paddle'
+import { claimOrder, releaseOrder } from '@/lib/orders'
 
 export const runtime = 'nodejs'
 
@@ -154,21 +155,31 @@ async function activateGuildSubscription(
 
   const supabase = createServiceClient()
 
-  // Paddle retries webhooks, so make delivery idempotent.
-  const { data: existing } = await supabase
-    .from('guilds')
-    .select('premium_ends_at, last_order_id')
-    .eq('guild_id', guildId)
-    .maybeSingle()
+  // Claim the transaction id before granting anything: Paddle retries deliveries
+  // and a captured one can be re-sent, which must not extend the plan twice.
+  const claimed = await claimOrder(supabase, {
+    provider: 'paddle',
+    orderId: transaction.id,
+    guildId,
+  })
+  if (!claimed) return
 
-  if (existing?.last_order_id === transaction.id) {
-    return
+  try {
+    const { data: existing } = await supabase
+      .from('guilds')
+      .select('premium_ends_at, last_order_id')
+      .eq('guild_id', guildId)
+      .maybeSingle()
+
+    const update = buildSubscriptionUpsert(existing ?? null, planId, transaction.id)
+    await upsertGuildSubscription(supabase, guildId, update)
+
+    console.log(
+      `✅ Paddle Payment Success: upgraded guild ${guildId} (${planId}) until ${update.premium_ends_at}`,
+    )
+  } catch (error) {
+    // Let Paddle's retry grant the paid order instead of losing it.
+    await releaseOrder(supabase, 'paddle', transaction.id)
+    throw error
   }
-
-  const update = buildSubscriptionUpsert(existing ?? null, planId, transaction.id)
-  await upsertGuildSubscription(supabase, guildId, update)
-
-  console.log(
-    `✅ Paddle Payment Success: upgraded guild ${guildId} (${planId}) until ${update.premium_ends_at}`,
-  )
 }
