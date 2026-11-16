@@ -9,6 +9,7 @@ import { Alert, Spinner, buttonClass } from '@/components/ui'
 import { beginDiscordSignIn } from '@/lib/auth-actions'
 import { canManageGuild, DiscordApiError, fetchDiscordGuilds } from '@/lib/discord'
 import { createClient } from '@/lib/supabase/client'
+import { syncGuildMembership } from '@/lib/guild-sync'
 
 type Check = 'checking' | 'staff' | 'player' | 'unknown'
 
@@ -50,6 +51,11 @@ export default function ChoosePage() {
       }
 
       try {
+        // RLS scopes `guilds` to the caller's servers, so record this login's
+        // Discord memberships first or a first-time staff member would look like
+        // a player and be sent to the Player Hub.
+        await syncGuildMembership(providerToken)
+
         const guilds = await fetchDiscordGuilds(providerToken)
         const manageableIds = guilds.filter(canManageGuild).map((guild) => guild.id)
         if (manageableIds.length === 0) {

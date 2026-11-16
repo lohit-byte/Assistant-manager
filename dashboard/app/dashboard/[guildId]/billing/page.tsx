@@ -166,7 +166,9 @@ function BillingContent() {
         const data = await res.json()
         if (data.error) throw new Error(data.error)
 
-        const cashfree = await loadCashfree({ mode: 'production' })
+        const cashfree = await loadCashfree({
+          mode: process.env.NEXT_PUBLIC_CASHFREE_ENV === 'sandbox' ? 'sandbox' : 'production',
+        })
 
         cashfree.checkout({
           paymentSessionId: data.payment_session_id,

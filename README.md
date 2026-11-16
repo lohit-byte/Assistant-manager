@@ -144,10 +144,13 @@ war/maze pings fail silently; re-invite with that URL after granting the two int
    RLS knows who belongs to each server; it re-syncs every five minutes and on
    member/role changes. The bot keeps working without the migration, but captain
    checks, the attack log and Player Pass DMs need the new tables.
-4. **Dashboard:** redeploy (Vercel) with the env vars from `dashboard/.env.example`
-   (`NEXT_PUBLIC_SUPABASE_*`, `SUPABASE_SERVICE_ROLE_KEY`, and — for Player Pass checkout —
-   `PADDLE_*`). Then open **Overview → Setup**, add each team (or import the channels the bot
-   already tracks), assign captains, and save.
+4. **Dashboard:** redeploy (Vercel) with the env vars from `dashboard/.env.example`:
+   `NEXT_PUBLIC_SUPABASE_*`, `SUPABASE_SERVICE_ROLE_KEY`, `CASHFREE_*` (server plans, INR) and
+   `PADDLE_*` + `NEXT_PUBLIC_PADDLE_*` (server plans, USD, and Player Pass checkout). The
+   Cashfree and Paddle server/client pairs must point at the same environment (both
+   production or both sandbox); team Paddle price ids are production ids in
+   `dashboard/lib/pricing.ts`. Then open **Overview → Setup**, add each team (or import the
+   channels the bot already tracks), assign captains, and save.
 5. **Player Pass operator:** insert one row into `player_admins` with the operator's Discord user
    id (taken from server-side config/env, not hardcoded in the repo), then publish a maze or
    island event from `/player/admin`. The maze discount ladder itself is shared with the team

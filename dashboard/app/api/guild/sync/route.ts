@@ -118,10 +118,23 @@ export async function POST(request: Request) {
     )
     const rows = candidateRows.filter((row) => known.has(row.guild_id))
 
-    if (rows.length > 0) {
+    // `/users/@me/guilds` only exposes Administrator/Manage Server, while the bot
+    // also treats the configured leader/co-lead/staff roles as staff. Never let
+    // this route *downgrade* a row the bot marked as staff: member rows are
+    // inserted with `ignoreDuplicates`, so an existing is_staff = true survives.
+    const staffRows = rows.filter((row) => row.is_staff)
+    const memberRows = rows.filter((row) => !row.is_staff)
+
+    if (staffRows.length > 0) {
       const { error } = await service
         .from('guild_members')
-        .upsert(rows, { onConflict: 'guild_id,discord_id' })
+        .upsert(staffRows, { onConflict: 'guild_id,discord_id' })
+      if (error) throw new Error(error.message)
+    }
+    if (memberRows.length > 0) {
+      const { error } = await service
+        .from('guild_members')
+        .upsert(memberRows, { onConflict: 'guild_id,discord_id', ignoreDuplicates: true })
       if (error) throw new Error(error.message)
     }
 

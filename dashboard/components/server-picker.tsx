@@ -16,6 +16,7 @@ import {
   Sun,
 } from 'lucide-react'
 import { createClient, signOutToHome } from '@/lib/supabase/client'
+import { syncGuildMembership } from '@/lib/guild-sync'
 import { canManageGuild, DiscordApiError, discordIdFromSession, fetchDiscordGuilds, type DiscordGuild } from '@/lib/discord'
 import { BOT_INVITE_URL, DISCORD_GUILD_ICON, PLAN_META, SUPPORT_EMAIL } from '@/lib/constants'
 import { Wordmark } from '@/components/brand'
@@ -78,6 +79,10 @@ export default function ServerPicker() {
         })
         return
       }
+
+      // Same reason as /choose: `guilds` and `aliases` are RLS-scoped to the
+      // caller's servers, so sync the membership rows for this login first.
+      await syncGuildMembership(session.provider_token)
 
       const guilds = (await fetchDiscordGuilds(session.provider_token))
         .sort((a, b) => a.name.localeCompare(b.name))

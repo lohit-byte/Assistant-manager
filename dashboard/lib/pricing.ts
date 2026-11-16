@@ -21,6 +21,9 @@ export const CURRENCY_META: Record<Currency, { symbol: string; label: string; lo
   INR: { symbol: '₹', label: 'INR', locale: 'en-IN' },
 }
 
+// `paddlePriceId` values below are Paddle *production* price ids: the webhook maps
+// the paid price back to a plan, so sandbox testing needs sandbox price ids here
+// (and a sandbox NEXT_PUBLIC_PADDLE_ENV) or a sandbox payment will not upgrade.
 export const PRICING_PLANS: PricingPlan[] = [
   {
     id: 'starter_monthly',

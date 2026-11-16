@@ -83,7 +83,11 @@ export async function POST(request: Request) {
 
     Cashfree.XClientId = appId
     Cashfree.XClientSecret = secret
-    Cashfree.XEnvironment = Cashfree.Environment.PRODUCTION // Ensures live mode
+    // Production by default; CASHFREE_ENV=sandbox makes test keys usable.
+    Cashfree.XEnvironment =
+      process.env.CASHFREE_ENV === 'sandbox'
+        ? Cashfree.Environment.SANDBOX
+        : Cashfree.Environment.PRODUCTION
 
     const currency = body.currency === 'USD' ? 'USD' : 'INR'
     const orderId = `g${guildId}_${CASHFREE_PLAN_CODE[plan.id]}_${Date.now().toString(36)}`
