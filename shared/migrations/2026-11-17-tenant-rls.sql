@@ -293,12 +293,19 @@ BEGIN
     RAISE NOTICE 'tenant RLS: skipping missing table %', tbl;
     RETURN;
   END IF;
-  IF check_sql IS NULL THEN
+
+  -- Postgres clause rules: INSERT accepts only WITH CHECK, SELECT/DELETE only
+  -- USING, UPDATE/ALL accept both. `using_sql` is the expression for commands
+  -- with a single clause (so an INSERT call passes its CHECK expression there).
+  IF upper(cmd) = 'INSERT' THEN
+    EXECUTE format('CREATE POLICY %I ON public.%I FOR %s TO %s WITH CHECK (%s)',
+                   pol, tbl, cmd, role_list, COALESCE(check_sql, using_sql));
+  ELSIF upper(cmd) IN ('SELECT', 'DELETE') THEN
     EXECUTE format('CREATE POLICY %I ON public.%I FOR %s TO %s USING (%s)',
                    pol, tbl, cmd, role_list, using_sql);
   ELSE
     EXECUTE format('CREATE POLICY %I ON public.%I FOR %s TO %s USING (%s) WITH CHECK (%s)',
-                   pol, tbl, cmd, role_list, using_sql, check_sql);
+                   pol, tbl, cmd, role_list, using_sql, COALESCE(check_sql, using_sql));
   END IF;
 END $$;
 
