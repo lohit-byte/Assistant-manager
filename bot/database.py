@@ -82,7 +82,7 @@ def replace_guild_members(guild_id: int, rows: list[dict]) -> None:
 
     ``rows`` are ``{"discord_id": int, "is_staff": bool}`` pairs built by the bot
     from its Discord cache. The database does the upsert-and-prune in one
-    ``sync_guild_members`` RPC (see shared/migrations/2026-11-17-tenant-rls.sql),
+    ``mla_sync_guild_members`` RPC (see shared/migrations/2026-11-17-tenant-rls.sql),
     so a member who left loses dashboard access on the next sync. Called with the
     service role; the browser can never write this table.
     """
@@ -92,7 +92,7 @@ def replace_guild_members(guild_id: int, rows: list[dict]) -> None:
         if row.get("discord_id") is not None
     ]
     supabase.rpc(
-        "sync_guild_members",
+        "mla_sync_guild_members",
         {"p_guild_id": int(guild_id), "p_rows": payload},
     ).execute()
 
