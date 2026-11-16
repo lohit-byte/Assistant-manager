@@ -161,7 +161,9 @@ export default function WarPage() {
   useEffect(() => {
     const fetchChannels = async () => {
       const supabase = createClient()
-      const { data } = await supabase.from('wars').select('channel_id').eq('guild_id', guildId).eq('is_active', true)
+      // Every war row, not just live ones: a finished war's channel must stay reachable so its
+      // final board and missing list remain visible until the next war starts.
+      const { data } = await supabase.from('wars').select('channel_id').eq('guild_id', guildId)
       if (data) {
         const uniqueIds = Array.from(new Set(data.map(d => String(d.channel_id))))
         setAvailableChannels(uniqueIds)
@@ -550,7 +552,7 @@ export default function WarPage() {
         {/* Main column: the board, then the report tables. min-w-0 keeps the rating
             table's min-content from widening the grid track on a phone. */}
         <div className="min-w-0 space-y-4">
-          {!channelId ? (
+          {availableChannels.length === 0 ? (
             <Card>
               <CardBody>
                 <EmptyState
@@ -565,7 +567,7 @@ export default function WarPage() {
                 <div className="board-head flex-wrap">
                   <div className="flex min-w-0 items-center gap-2">
                     <span
-                      className={war && war.is_active ? 'live-dot' : 'live-dot opacity-40'}
+                      className={warWindow.active ? 'live-dot' : 'live-dot opacity-40'}
                       aria-hidden
                     />
                     <span className="mono-label whitespace-nowrap text-slate-400">War board</span>
@@ -573,25 +575,44 @@ export default function WarPage() {
                       / {ratingTeam ? ratingTeam.name : channelId}
                     </span>
                   </div>
-                  {war && war.is_active ? (
+                  {war && warWindow.active ? (
                     <Badge tone="purple" dot>{warPhaseLabel(warWindow.phase)}</Badge>
                   ) : (
-                    <span className="mono-label text-slate-600">Idle</span>
+                    <span className="mono-label text-slate-600">
+                      {war && warWindow.phase === 'ended' ? 'Ended' : 'Idle'}
+                    </span>
                   )}
                 </div>
 
-                {war && war.is_active ? (
+                {war && warWindow.phase !== 'unknown' ? (
                   <>
                     <div className="grid gap-6 p-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
                       <div className="min-w-0">
-                        <LiveTimer endTime={warWindow.warEnd} />
+                        {warWindow.active ? (
+                          <LiveTimer endTime={warWindow.warEnd} />
+                        ) : (
+                          // Ended war (even if the row still says is_active): a stopped clock,
+                          // never a LiveTimer stuck ticking at 00:00:00.
+                          <p className="board-clock board-clock--page text-slate-400">
+                            00:00:00<small>ended</small>
+                          </p>
+                        )}
                         <p className="mono-label mt-2 text-slate-500">
-                          {warWindow.phaseEnd
-                            ? `Phase ends ${formatDateTime(warWindow.phaseEnd)}`
-                            : 'Phase end not set'}
-                          {warWindow.warEnd
-                            ? ` / war clock ${formatDuration(warWindow.warEnd.getTime() - now.getTime())} left`
-                            : ''}
+                          {warWindow.active ? (
+                            <>
+                              {warWindow.phaseEnd
+                                ? `Phase ends ${formatDateTime(warWindow.phaseEnd)}`
+                                : 'Phase end not set'}
+                              {warWindow.warEnd
+                                ? ` / war clock ${formatDuration(warWindow.warEnd.getTime() - now.getTime())} left`
+                                : ''}
+                            </>
+                          ) : (
+                            <>
+                              Ended {formatDateTime(warWindow.warEnd)} / start the next one with{' '}
+                              <span className="data-mono text-slate-400">!war defence ends 24h</span>
+                            </>
+                          )}
                         </p>
 
                         <div className="mt-5">
@@ -656,7 +677,7 @@ export default function WarPage() {
                         Started {formatDateTime(warWindow.start)}
                       </span>
                       <span className="mono-label text-slate-500">
-                        Ends {formatDateTime(warWindow.warEnd)}
+                        {warWindow.active ? 'Ends' : 'Ended'} {formatDateTime(warWindow.warEnd)}
                       </span>
                     </div>
                   </>
@@ -670,7 +691,7 @@ export default function WarPage() {
                 )}
               </div>
 
-              {war && war.is_active && (
+              {war && (
                 <>
                   <Card>
                     <CardHeader
@@ -705,7 +726,7 @@ export default function WarPage() {
                                 <th className="py-2.5 pl-5 pr-2 font-medium">Player</th>
                                 <th className="px-2 py-2.5 text-right font-medium">Attacks</th>
                                 <th className="px-2 py-2.5 font-medium">Status</th>
-                                {canManage ? (
+                                {canManage && warWindow.active ? (
                                   <th className="py-2.5 pl-2 pr-5">
                                     <span className="sr-only">Actions</span>
                                   </th>
@@ -726,7 +747,8 @@ export default function WarPage() {
                                       <td className="w-full max-w-0 truncate py-2 pl-5 pr-2 text-[13px] text-slate-200">
                                         <span className="flex w-full min-w-0 items-center gap-1.5">
                                           <span className="min-w-0 truncate">{label}</span>
-                                          {isStaff &&
+                                          {warWindow.active &&
+                                          isStaff &&
                                           row.discordId !== null &&
                                           (row.status === 'partial' || row.status === 'none') ? (
                                             <WarAliasPingButton
@@ -745,7 +767,7 @@ export default function WarPage() {
                                       <td className="whitespace-nowrap px-2 py-2">
                                         <Badge tone={meta.tone} dot>{meta.label}</Badge>
                                       </td>
-                                      {canManage ? (
+                                      {canManage && warWindow.active ? (
                                         <WarRowActionsCell
                                           alias={label}
                                           plusId={plusId}
@@ -758,7 +780,7 @@ export default function WarPage() {
                                         />
                                       ) : null}
                                     </tr>
-                                    {canManage && expanded ? (
+                                    {canManage && warWindow.active && expanded ? (
                                       <WarRowDrawer
                                         id={drawerId}
                                         colSpan={4}
@@ -787,7 +809,7 @@ export default function WarPage() {
                           </table>
                         </div>
                       )}
-                      {canManage && aliasesWithoutRow.length > 0 ? (
+                      {canManage && warWindow.active && aliasesWithoutRow.length > 0 ? (
                         <div className="flex items-center gap-2 border-t border-white/[0.07] px-5 py-3">
                           <select
                             value={missingAlias}

@@ -7,6 +7,38 @@ from database import (supabase, is_staff_member, ensure_user, prune_departed_ali
 import asyncio
 
 
+# Discord hard-caps message content at 2000 chars; stay a little under it so the
+# title line, fenced block and hint always fit in one copyable message.
+MAX_MESSAGE_LENGTH = 1900
+
+
+def _fenced_pages(title, lines, hint=None, limit=5):
+    """Render ``lines`` as fenced code-block messages that fit Discord's cap.
+
+    Returns ``(messages, truncated)``. The title and hint stay as normal text
+    around the block; only the block itself is split, so long-pressing the
+    block lets mobile users copy the IDs.
+    """
+    footer = f"\n{hint}" if hint else ""
+    # Reserve room for the title, the " — i/n" marker, both fences and the hint.
+    budget = max(MAX_MESSAGE_LENGTH - len(title) - len(footer) - 30, 200)
+    pages, page, size = [], [], 0
+    for line in lines:
+        addition = len(line) + 1
+        if page and size + addition > budget:
+            pages.append(page)
+            page, size = [], 0
+        page.append(line)
+        size += addition
+    pages.append(page)
+    shown = pages[:limit]
+    messages = [
+        f"{title} — {i}/{len(shown)}\n```\n" + "\n".join(page) + f"\n```{footer}"
+        for i, page in enumerate(shown, 1)
+    ]
+    return messages, len(pages) > limit
+
+
 def _alias_words(text):
     """Normalise a (possibly quoted) alias argument the way rename already does."""
     try:
@@ -169,18 +201,20 @@ class Admin(commands.Cog):
         q = (query or "").strip()
         guild = ctx.guild
 
-        # !ids @user
+        # !ids @user — fenced content so mobile users can long-press and copy.
         if ctx.message.mentions:
             m = ctx.message.mentions[0]
-            roles = ", ".join(f"{r.name} (`{r.id}`)" for r in reversed(m.roles) if r != guild.default_role) or "None"
-            e = discord.Embed(title=f"🪪 {m.display_name}", color=discord.Color.teal())
-            e.add_field(name="User ID", value=f"`{m.id}`", inline=False)
-            e.add_field(name="Roles", value=roles[:1024], inline=False)
-            return await ctx.send(embed=e)
+            roles = ", ".join(f"{r.name} ({r.id})" for r in reversed(m.roles) if r != guild.default_role) or "None"
+            prefix = f"🪪 {m.display_name}\n```\nUser ID: {m.id}\nRoles: "
+            suffix = "\n```"
+            room = MAX_MESSAGE_LENGTH - len(prefix) - len(suffix)
+            if room > 0 and len(roles) > room:
+                roles = roles[:max(room - 1, 0)] + "…"
+            return await ctx.send(f"{prefix}{roles}{suffix}")
 
         # !ids roles
         if q.lower() == "roles":
-            lines = [f"{r.name} — `{r.id}`" for r in reversed(guild.roles) if r != guild.default_role]
+            lines = [f"{r.name} — {r.id}" for r in reversed(guild.roles) if r != guild.default_role]
             return await self._send_pages(ctx, "🎭 Role IDs", lines)
 
         # !ids members [search]
@@ -188,17 +222,20 @@ class Admin(commands.Cog):
             search = q[7:].strip().lower()
             members = [m for m in guild.members if not m.bot and (not search or search in m.display_name.lower() or search in m.name.lower())]
             members.sort(key=lambda m: m.display_name.lower())
-            lines = [f"{m.display_name} — `{m.id}`" for m in members]
+            lines = [f"{m.display_name} — {m.id}" for m in members]
             return await self._send_pages(ctx, f"👥 Member IDs ({len(lines)})", lines)
 
         # !ids  (overview)
-        e = discord.Embed(title="🪪 IDs", color=discord.Color.teal())
-        e.add_field(name="Server", value=f"`{guild.id}`", inline=False)
-        e.add_field(name="This channel", value=f"`{ctx.channel.id}`", inline=False)
-        e.add_field(name="You", value=f"`{ctx.author.id}`", inline=False)
-        e.add_field(name="Cached members", value=f"{len(guild.members)} / {guild.member_count}", inline=False)
-        e.set_footer(text="Try: !ids roles | !ids members <name> | !ids @user")
-        await ctx.send(embed=e)
+        lines = [
+            f"Server: {guild.id}",
+            f"This channel: {ctx.channel.id}",
+            f"You: {ctx.author.id}",
+            f"Cached members: {len(guild.members)} / {guild.member_count}",
+        ]
+        return await ctx.send(
+            "🪪 IDs\n```\n" + "\n".join(lines) + "\n```\n"
+            "Try: !ids roles | !ids members <name> | !ids @user"
+        )
 
     @commands.command(name="roles")
     @commands.guild_only()
@@ -238,7 +275,7 @@ class Admin(commands.Cog):
         lines = []
         for r in roles:
             count = sum(1 for m in guild.members if self._holds_role(m, r))
-            lines.append(f"**{r.name}** — `{r.id}` — {count} member{'s' if count != 1 else ''}")
+            lines.append(f"{r.name} — {r.id} — {count} member{'s' if count != 1 else ''}")
         await self._send_pages(ctx, "🎭 Role IDs", lines,
                                hint="Use `!roles <name>` to see one role's members.")
 
@@ -249,17 +286,10 @@ class Admin(commands.Cog):
     async def _send_pages(self, ctx, title, lines, hint=None):
         if not lines:
             return await ctx.send("Nothing found.")
-        page, size = [], 0
-        pages = []
-        for line in lines:
-            if size + len(line) + 1 > 3800:
-                pages.append(page); page, size = [], 0
-            page.append(line); size += len(line) + 1
-        pages.append(page)
-        for i, p in enumerate(pages[:5], 1):
-            e = discord.Embed(title=f"{title} — {i}/{min(len(pages), 5)}", description="\n".join(p), color=discord.Color.teal())
-            await ctx.send(embed=e)
-        if len(pages) > 5:
+        messages, truncated = _fenced_pages(title, lines, hint)
+        for message in messages:
+            await ctx.send(message)
+        if truncated:
             await ctx.send(f"…list truncated. {hint or 'Use a narrower search.'}")
 
 async def setup(bot):

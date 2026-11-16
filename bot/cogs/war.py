@@ -618,7 +618,21 @@ class WarTracker(commands.Cog):
         if not td: return await ctx.send("❌ Invalid time. Use `20h` or `1h30m`.")
         if td > PHASE: return await ctx.send("❌ Time left in a phase cannot exceed 24 hours.")
 
+        now = datetime.now(timezone.utc)
         existing_war = await get_war(ctx.channel.id)
+
+        # A war row can still be is_active=True when its 48h timeline already
+        # ended (the bot was offline at the end). Finish that war first so its
+        # final missing list is announced/persisted, then start a fresh war
+        # instead of re-basing the finished one's clock and lists.
+        if (existing_war and existing_war.get("is_active")
+                and phase_at(to_utc(existing_war.get("war_start")), now) == "ended"):
+            if not await self.finish_war(ctx.channel.id, ctx.channel):
+                return await ctx.send(
+                    "❌ Could not close the previous war (database error), so no new "
+                    "war was started. Try again in a moment.")
+            existing_war = await get_war(ctx.channel.id)
+
         if not existing_war or not existing_war.get("is_active"):
             allowed, plan, max_teams = await check_team_limit(ctx.guild.id)
             if not allowed:
@@ -630,7 +644,6 @@ class WarTracker(commands.Cog):
         # The war timeline is fixed: defence 24h -> attack 24h. The command argument
         # is the time left in the phase the staff member names, so the war start is
         # back-dated accordingly (works even if tracking begins mid-war).
-        now = datetime.now(timezone.utc)
         if phase in DEFENCE:
             war_start = now + td - PHASE
         else:
@@ -700,6 +713,13 @@ class WarTracker(commands.Cog):
                 embed.add_field(name="Missing list",
                                 value=self._seed_missing_note(seeded, skipped, team),
                                 inline=False)
+            else:
+                embed.add_field(
+                    name="Same war re-based",
+                    value=("The current war's timer was updated and every report and "
+                           "missing entry was kept. To start a brand-new war instead, "
+                           "run `!war cancel` first."),
+                    inline=False)
             embed.set_footer(text="Defence = 48h → 24h left · Attack = 24h → 0h left. Live board updates every minute.")
             await ctx.send(embed=embed)
             war = await get_war(ctx.channel.id)

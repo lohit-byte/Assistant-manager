@@ -2055,11 +2055,10 @@ def test_roles_lists_role_ids_and_cached_member_counts(clean_db):
 
     run(call(Admin.roles_command, admin_cog(), ctx))
 
-    embed = ctx.sent[-1][1]
-    text = embed.description or ""
-    assert "Team A" in text and "777" in text and "1 member" in text
-    assert "Captain" in text and "888" in text and "0 member" in text
-    assert "@everyone" not in text
+    content = ctx.sent[-1][0] or ""
+    assert "Team A" in content and "777" in content and "1 member" in content
+    assert "Captain" in content and "888" in content and "0 member" in content
+    assert "@everyone" not in content
 
 
 def test_roles_filters_members_by_role_name(clean_db):
@@ -2073,9 +2072,9 @@ def test_roles_filters_members_by_role_name(clean_db):
 
     run(call(Admin.roles_command, admin_cog(), ctx, query="team a"))
 
-    text = ctx.sent[-1][1].description or ""
-    assert "Sam" in text and "42" in text
-    assert "Other" not in text
+    content = ctx.sent[-1][0] or ""
+    assert "Sam" in content and "42" in content
+    assert "Other" not in content
 
 
 def test_roles_accepts_a_role_mention(clean_db):
@@ -2089,8 +2088,81 @@ def test_roles_accepts_a_role_mention(clean_db):
 
     run(call(Admin.roles_command, admin_cog(), ctx))
 
-    text = ctx.sent[-1][1].description or ""
-    assert "Sam" in text and "42" in text
+    content = ctx.sent[-1][0] or ""
+    assert "Sam" in content and "42" in content
+
+
+def test_roles_output_is_a_copyable_code_block_not_an_embed(clean_db):
+    ctx = make_ctx()
+    team_role = FakeRole(777, "Team A")
+    ctx.guild.roles.append(team_role)
+    sam = FakeMember(42, "Sam", guild=ctx.guild)
+    sam.roles = [team_role]
+    ctx.guild.members.append(sam)
+
+    run(call(Admin.roles_command, admin_cog(), ctx))
+
+    content, embed = ctx.sent[-1]
+    assert embed is None, "role IDs must be copyable message content, not an embed"
+    assert "```" in content, "role IDs should live in a fenced code block"
+    assert "Team A" in content and "777" in content
+
+
+def test_ids_overview_output_is_a_copyable_code_block_not_an_embed(clean_db):
+    ctx = make_ctx()
+
+    run(call(Admin.ids_command, admin_cog(), ctx))
+
+    content, embed = ctx.sent[-1]
+    assert embed is None, "IDs must be copyable message content, not an embed"
+    assert "```" in content, "IDs should live in a fenced code block"
+    assert "Server: 100" in content
+    assert f"You: {ctx.author.id}" in content
+    assert "!ids roles" in content
+
+
+def test_ids_roles_output_is_a_copyable_code_block_not_an_embed(clean_db):
+    ctx = make_ctx()
+    ctx.guild.roles.append(FakeRole(777, "Team A"))
+
+    run(call(Admin.ids_command, admin_cog(), ctx, query="roles"))
+
+    content, embed = ctx.sent[-1]
+    assert embed is None, "!ids roles must be copyable message content, not an embed"
+    assert "```" in content
+    assert "Team A" in content and "777" in content
+    assert "@everyone" not in content
+
+
+def test_ids_user_output_shows_id_and_roles_in_a_code_block(clean_db):
+    ctx = make_ctx()
+    team_role = FakeRole(777, "Team A")
+    ctx.guild.roles.append(team_role)
+    sam = FakeMember(42, "Sam", guild=ctx.guild)
+    sam.roles = [team_role]
+    ctx.guild.members.append(sam)
+    ctx.message.mentions = [sam]
+
+    run(call(Admin.ids_command, admin_cog(), ctx))
+
+    content, embed = ctx.sent[-1]
+    assert embed is None, "!ids @user must be copyable message content, not an embed"
+    assert "```" in content
+    assert "User ID: 42" in content
+    assert "Team A (777)" in content
+
+
+def test_role_pages_stay_under_discord_message_limit(clean_db):
+    ctx = make_ctx()
+    for i in range(60):
+        ctx.guild.roles.append(
+            FakeRole(1000 + i, f"Very long role name number {i:02d} " + "x" * 60))
+
+    run(call(Admin.roles_command, admin_cog(), ctx))
+
+    assert len(ctx.sent) > 1, "a long role list should paginate"
+    assert all(embed is None for _content, embed in ctx.sent)
+    assert all(len(content) <= 2000 for content, _embed in ctx.sent if content)
 
 
 def test_roles_unknown_role_explains_instead_of_crashing(clean_db):

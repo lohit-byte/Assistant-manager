@@ -35,16 +35,19 @@ export function WarSpine({
 }) {
   const [now, setNow] = useState<number | null>(null)
 
+  const active = war.active && war.phaseEnd !== null && war.warEnd !== null
+
   useEffect(() => {
     setNow(Date.now())
+    // An ended war keeps a stopped clock: no interval, so nothing ticks at 00:00:00.
+    if (!active) return
     const id = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(id)
-  }, [])
+  }, [active])
 
   const phaseEnd = war.phaseEnd
   const warEnd = war.warEnd
   const start = war.start
-  const active = war.active && phaseEnd !== null && warEnd !== null
   const phaseLeft = active && phaseEnd !== null && now !== null ? phaseEnd.getTime() - now : null
   const warLeft = active && warEnd !== null && now !== null ? warEnd.getTime() - now : null
 
@@ -65,7 +68,9 @@ export function WarSpine({
           </span>
         </div>
         <div className="flex items-center gap-3">
-          <span className="board-phase">{active ? warPhaseLabel(war.phase) : 'Idle'}</span>
+          <span className="board-phase">
+            {active || war.phase === 'ended' ? warPhaseLabel(war.phase) : 'Idle'}
+          </span>
           <Link
             href={`/dashboard/${guildId}/war`}
             className="mono-label inline-flex items-center gap-1 text-slate-400 transition-colors hover:text-slate-100"
@@ -85,7 +90,9 @@ export function WarSpine({
           <p className="mono-label mt-2 text-slate-500">
             {active && phaseEnd
               ? `Phase ends ${formatDateTime(phaseEnd)}`
-              : 'No war running. Start one in Discord'}
+              : war.phase === 'ended'
+                ? 'War ended. Start the next one in Discord'
+                : 'No war running. Start one in Discord'}
             {warLeft !== null && warLeft > 0
               ? ` / war clock ${formatDuration(warLeft)} left`
               : ''}

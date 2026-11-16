@@ -1004,10 +1004,20 @@ export async function getGuildSummary(
   guildId: string,
   channelId?: string | null
 ): Promise<GuildSummary> {
-  // If a channel is selected, fetch its specific war. Otherwise, fetch the first available.
-  const warPromise = channelId 
+  // If a channel is selected, fetch its specific war. Otherwise prefer the live war and fall
+  // back to the most recent one, so the Overview keeps the ended war (and its missing count)
+  // visible until the next war starts.
+  const warPromise = channelId
     ? getWar(supabase, channelId)
-    : supabase.from('wars').select('*').eq('guild_id', guildId).eq('is_active', true).limit(1).maybeSingle().then(res => res.data as War);
+    : supabase
+        .from('wars')
+        .select('*')
+        .eq('guild_id', guildId)
+        .order('is_active', { ascending: false })
+        .order('war_start', { ascending: false, nullsFirst: false })
+        .limit(1)
+        .maybeSingle()
+        .then(res => res.data as War);
 
   const [war, maze, mazeEvent, mazeSettings, aliases, warnings] = await Promise.allSettled([
     warPromise,
