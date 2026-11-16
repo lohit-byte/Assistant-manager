@@ -1,14 +1,24 @@
 import { NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
 import { Paddle, Environment, EventName } from '@paddle/paddle-node-sdk'
 import { buildSubscriptionUpsert, planFromPaddleItems } from '@/lib/plans'
 import { upsertGuildSubscription } from '@/lib/subscription'
+import { createServiceClient } from '@/lib/supabase/server'
+import { passExpiry, paddlePlanFromCustomData } from '@/lib/paddle'
 
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!,
-)
+export const runtime = 'nodejs'
 
+type CustomData = {
+  guildId?: string
+  planId?: string
+  plan_key?: string
+  discord_id?: string
+} | null
+
+/**
+ * One Paddle endpoint for both products:
+ *  - team subscription transactions carry `custom_data.guildId`;
+ *  - Player Pass transactions carry `custom_data.plan_key` + `discord_id`.
+ */
 export async function POST(request: Request) {
   try {
     const signature = request.headers.get('paddle-signature') || ''
@@ -27,44 +37,13 @@ export async function POST(request: Request) {
 
     if (event && event.eventType === EventName.TransactionCompleted) {
       const transaction = event.data
-      const customData = transaction.customData as { guildId?: string; planId?: string } | null
-      const guildId = customData?.guildId
+      const customData = transaction.customData as CustomData
 
-      if (!guildId || !/^\d+$/.test(String(guildId))) {
-        console.warn('Paddle webhook: transaction has no valid guildId, ignoring', transaction.id)
-        return NextResponse.json({ received: true })
+      if (customData?.plan_key) {
+        await activatePlayerPass(transaction, customData)
+      } else {
+        await activateGuildSubscription(transaction, customData)
       }
-
-      // The paid price is authoritative; customData is browser-supplied, so it is only a
-      // fallback when Paddle sends a price id this build does not know yet.
-      const paidPlan = planFromPaddleItems(transaction.items, null)
-      const planId = paidPlan ?? planFromPaddleItems([], customData?.planId) ?? 'starter_monthly'
-      if (!paidPlan) {
-        console.error(
-          'Paddle webhook: no known price on transaction',
-          transaction.id,
-          'falling back to',
-          planId,
-        )
-      }
-
-      // Paddle retries webhooks, so make delivery idempotent.
-      const { data: existing } = await supabaseAdmin
-        .from('guilds')
-        .select('premium_ends_at, last_order_id')
-        .eq('guild_id', guildId)
-        .maybeSingle()
-
-      if (existing?.last_order_id === transaction.id) {
-        return NextResponse.json({ received: true })
-      }
-
-      const update = buildSubscriptionUpsert(existing ?? null, planId, transaction.id)
-      await upsertGuildSubscription(supabaseAdmin, guildId, update)
-
-      console.log(
-        `✅ Paddle Payment Success: upgraded guild ${guildId} (${planId}) until ${update.premium_ends_at}`,
-      )
     }
 
     return NextResponse.json({ received: true })
@@ -72,4 +51,113 @@ export async function POST(request: Request) {
     console.error('Paddle Webhook Error:', error)
     return NextResponse.json({ error: 'Webhook handler failed' }, { status: 500 })
   }
+}
+
+async function activatePlayerPass(
+  transaction: {
+    id: string
+    customerId?: string | null
+    createdAt?: string | Date
+    items?: unknown
+  },
+  customData: NonNullable<CustomData>,
+) {
+  const parsed = paddlePlanFromCustomData(customData)
+  if (!parsed) {
+    console.warn('Paddle webhook: player transaction has no valid plan/discord id', transaction.id)
+    return
+  }
+
+  // The paid price wins; custom_data is browser-supplied and only a fallback.
+  const paidPrice = findPriceId(transaction.items)
+  const expected = expectedPlayerPriceId(parsed.planKey)
+  if (expected && paidPrice && paidPrice !== expected) {
+    console.warn('Paddle webhook: player price does not match the plan', transaction.id)
+    return
+  }
+
+  const startsAt = transaction.createdAt ? new Date(transaction.createdAt) : new Date()
+  const supabase = createServiceClient()
+  const { error } = await supabase.from('player_passes').insert({
+    discord_id: parsed.discordId,
+    kind: parsed.planKey,
+    status: 'active',
+    source: 'paddle',
+    external_ref: transaction.id,
+    external_customer_id: transaction.customerId ?? null,
+    starts_at: startsAt.toISOString(),
+    expires_at: passExpiry(parsed.planKey, startsAt).toISOString(),
+  })
+
+  // Paddle retries webhooks; the (source, external_ref) unique index makes it idempotent.
+  if (error && error.code !== '23505') {
+    console.error('Paddle webhook could not activate Player Pass:', error.message)
+    return
+  }
+  console.log(`✅ Paddle Player Pass active for ${parsed.discordId} (${parsed.planKey})`)
+}
+
+function findPriceId(items: unknown): string | null {
+  if (!Array.isArray(items)) return null
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue
+    const record = item as { price?: { id?: string }; priceId?: string; price_id?: string }
+    const id = record.price?.id ?? record.priceId ?? record.price_id
+    if (typeof id === 'string' && id) return id
+  }
+  return null
+}
+
+function expectedPlayerPriceId(planKey: 'player_monthly' | 'player_yearly'): string | null {
+  return planKey === 'player_monthly'
+    ? process.env.PADDLE_PRICE_PLAYER_MONTHLY ?? null
+    : process.env.PADDLE_PRICE_PLAYER_YEARLY ?? null
+}
+
+async function activateGuildSubscription(
+  transaction: {
+    id: string
+    customData?: unknown
+    items?: unknown
+  },
+  customData: CustomData,
+) {
+  const guildId = customData?.guildId
+  if (!guildId || !/^\d+$/.test(String(guildId))) {
+    console.warn('Paddle webhook: transaction has no valid guildId, ignoring', transaction.id)
+    return
+  }
+
+  // The paid price is authoritative; customData is browser-supplied, so it is only a
+  // fallback when Paddle sends a price id this build does not know yet.
+  const paidPlan = planFromPaddleItems(transaction.items as never, null)
+  const planId = paidPlan ?? planFromPaddleItems([], customData?.planId) ?? 'starter_monthly'
+  if (!paidPlan) {
+    console.error(
+      'Paddle webhook: no known price on transaction',
+      transaction.id,
+      'falling back to',
+      planId,
+    )
+  }
+
+  const supabase = createServiceClient()
+
+  // Paddle retries webhooks, so make delivery idempotent.
+  const { data: existing } = await supabase
+    .from('guilds')
+    .select('premium_ends_at, last_order_id')
+    .eq('guild_id', guildId)
+    .maybeSingle()
+
+  if (existing?.last_order_id === transaction.id) {
+    return
+  }
+
+  const update = buildSubscriptionUpsert(existing ?? null, planId, transaction.id)
+  await upsertGuildSubscription(supabase, guildId, update)
+
+  console.log(
+    `✅ Paddle Payment Success: upgraded guild ${guildId} (${planId}) until ${update.premium_ends_at}`,
+  )
 }

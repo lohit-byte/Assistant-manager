@@ -57,6 +57,30 @@ export function canManageGuild(guild: DiscordGuild): boolean {
  * `user_metadata.provider_id` (and `sub`); older sessions only carry it on the
  * provider identity, so fall back to the Discord identity id.
  */
+/**
+ * Discord user id from a Supabase user, preferring the immutable identity `sub`
+ * (the same value RLS functions use) over user-writable metadata.
+ */
+export function getDiscordUserId(user: Session['user'] | null | undefined): string | null {
+  if (!user) return null
+  const metadata = (user.user_metadata ?? {}) as Record<string, unknown>
+  const candidates: unknown[] = [
+    ...(user.identities ?? []).flatMap((identity) =>
+      identity.provider === 'discord' ? [identity.identity_data?.sub] : [],
+    ),
+    metadata.provider_id,
+    metadata.sub,
+    ...(user.identities ?? []).flatMap((identity) => [identity.identity_data?.sub]),
+    ...(user.identities ?? []).flatMap((identity) => [identity.id]),
+  ]
+
+  for (const candidate of candidates) {
+    const value = typeof candidate === 'number' ? String(candidate) : candidate
+    if (typeof value === 'string' && isSnowflake(value)) return value.trim()
+  }
+  return null
+}
+
 export function discordIdFromSession(user: Session['user'] | null | undefined): string | null {
   if (!user) return null
   const metadata = (user.user_metadata ?? {}) as Record<string, unknown>

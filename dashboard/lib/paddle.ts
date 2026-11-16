@@ -1,0 +1,138 @@
+import { createHmac, timingSafeEqual } from 'node:crypto'
+import type { PlayerPlanKey } from './player-pricing.ts'
+
+export type { PlayerPlanKey }
+
+export const PADDLE_PLAN_KEYS: PlayerPlanKey[] = ['player_monthly', 'player_yearly']
+
+const PRICE_ENV: Record<PlayerPlanKey, string> = {
+  player_monthly: 'PADDLE_PRICE_PLAYER_MONTHLY',
+  player_yearly: 'PADDLE_PRICE_PLAYER_YEARLY',
+}
+
+const PASS_DAYS: Record<PlayerPlanKey, number> = {
+  player_monthly: 30,
+  player_yearly: 365,
+}
+
+export interface PaddleConfig {
+  apiKey: string
+  webhookSecret: string
+  env: 'sandbox' | 'production'
+  priceIds: Partial<Record<PlayerPlanKey, string>>
+}
+
+export function paddleConfig(): PaddleConfig | null {
+  const apiKey = process.env.PADDLE_API_KEY ?? ''
+  const webhookSecret = process.env.PADDLE_WEBHOOK_SECRET
+  // The webhook only needs the secret; checkout separately requires the key.
+  if (!webhookSecret) return null
+
+  const priceIds: Partial<Record<PlayerPlanKey, string>> = {}
+  for (const key of PADDLE_PLAN_KEYS) {
+    const value = process.env[PRICE_ENV[key]]
+    if (value) priceIds[key] = value
+  }
+
+  return {
+    apiKey,
+    webhookSecret,
+    env: process.env.PADDLE_ENV === 'production' ? 'production' : 'sandbox',
+    priceIds,
+  }
+}
+
+function parseSignatureHeader(header: string): { ts: string; h1: string } | null {
+  const parts = header.split(';').map((part) => part.trim())
+  const ts = parts.find((part) => part.startsWith('ts='))?.slice(3)
+  const h1 = parts.find((part) => part.startsWith('h1='))?.slice(3)
+  if (!ts || !h1) return null
+  return { ts, h1 }
+}
+
+export function verifyPaddleSignature(
+  rawBody: string,
+  signatureHeader: string | null,
+  secret: string,
+): boolean {
+  if (!signatureHeader || !secret) return false
+  const parsed = parseSignatureHeader(signatureHeader)
+  if (!parsed) return false
+
+  const expected = createHmac('sha256', secret).update(`${parsed.ts}:${rawBody}`).digest()
+  let received: Buffer
+  try {
+    received = Buffer.from(parsed.h1, 'hex')
+  } catch {
+    return false
+  }
+  if (received.length !== expected.length) return false
+  return timingSafeEqual(expected, received)
+}
+
+/**
+ * Reads the Discord id and plan from the transaction's custom_data. Paddle
+ * copies transaction custom_data onto the subscription and its renewals.
+ */
+export function paddlePlanFromCustomData(
+  customData: Record<string, unknown>,
+): { planKey: PlayerPlanKey; discordId: string } | null {
+  const planKey = customData.plan_key
+  const discordId = customData.discord_id
+  if (typeof planKey !== 'string' || !PADDLE_PLAN_KEYS.includes(planKey as PlayerPlanKey)) {
+    return null
+  }
+  if (typeof discordId !== 'string' || !/^\d{17,20}$/.test(discordId)) {
+    return null
+  }
+  return { planKey: planKey as PlayerPlanKey, discordId }
+}
+
+export function passExpiry(planKey: PlayerPlanKey, startsAt: Date): Date {
+  return new Date(startsAt.getTime() + PASS_DAYS[planKey] * 86_400_000)
+}
+
+interface PaddleTransactionResponse {
+  data?: {
+    checkout?: { url?: string }
+  }
+}
+
+export async function createPaddleCheckout(input: {
+  planKey: PlayerPlanKey
+  discordId: string
+  returnUrl: string
+}): Promise<{ url: string }> {
+  const config = paddleConfig()
+  if (!config || !config.apiKey) throw new Error('Paddle API key is not configured')
+
+  const priceId = config.priceIds[input.planKey]
+  if (!priceId) throw new Error(`No Paddle price configured for ${input.planKey}`)
+
+  const base =
+    config.env === 'sandbox' ? 'https://sandbox-api.paddle.com' : 'https://api.paddle.com'
+
+  const response = await fetch(`${base}/transactions`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${config.apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      items: [{ price_id: priceId, quantity: 1 }],
+      custom_data: { plan_key: input.planKey, discord_id: input.discordId },
+      checkout: { url: input.returnUrl },
+    }),
+    cache: 'no-store',
+  })
+
+  const payload = (await response.json().catch(() => ({}))) as PaddleTransactionResponse & {
+    error?: { detail?: string }
+  }
+  const url = payload.data?.checkout?.url
+  if (!response.ok || !url) {
+    throw new Error(payload.error?.detail || `Paddle returned ${response.status}`)
+  }
+
+  return { url }
+}

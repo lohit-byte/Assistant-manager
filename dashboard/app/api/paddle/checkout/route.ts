@@ -1,0 +1,61 @@
+import { NextResponse } from 'next/server'
+import { createClient } from '@/lib/supabase/server'
+import { getDiscordUserId } from '@/lib/discord'
+import {
+  PADDLE_PLAN_KEYS,
+  createPaddleCheckout,
+  paddleConfig,
+  type PlayerPlanKey,
+} from '@/lib/paddle'
+
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+
+export async function POST(request: Request) {
+  let body: { planKey?: unknown }
+  try {
+    body = (await request.json()) as { planKey?: unknown }
+  } catch {
+    return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 })
+  }
+
+  const planKey = body.planKey
+  if (typeof planKey !== 'string' || !PADDLE_PLAN_KEYS.includes(planKey as PlayerPlanKey)) {
+    return NextResponse.json({ error: 'Choose a valid Player Pass plan.' }, { status: 400 })
+  }
+
+  const supabase = createClient()
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+  const discordId = getDiscordUserId(user)
+  if (!discordId) {
+    return NextResponse.json({ error: 'Sign in with Discord to start a pass.' }, { status: 401 })
+  }
+
+  if (!paddleConfig()?.apiKey) {
+    return NextResponse.json(
+      {
+        error:
+          'Sales are not configured yet. Contact support and we will activate your pass manually.',
+      },
+      { status: 503 },
+    )
+  }
+
+  try {
+    const origin = new URL(request.url).origin
+    const { url } = await createPaddleCheckout({
+      planKey: planKey as PlayerPlanKey,
+      discordId,
+      returnUrl: `${origin}/player/hub?checkout=success`,
+    })
+    return NextResponse.json({ url })
+  } catch (error) {
+    console.error('Paddle checkout failed', error instanceof Error ? error.message : error)
+    return NextResponse.json(
+      { error: 'Could not open checkout. Please try again or contact support.' },
+      { status: 502 },
+    )
+  }
+}

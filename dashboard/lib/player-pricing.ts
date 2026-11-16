@@ -1,0 +1,58 @@
+import type { Currency } from './pricing'
+import { formatPrice } from './pricing'
+
+export type PlayerPlanKey = 'player_monthly' | 'player_yearly'
+
+export interface PlayerPlan {
+  key: PlayerPlanKey
+  label: string
+  cadence: 'month' | 'year'
+  description: string
+  prices: Record<Currency, number>
+  badge?: string
+}
+
+export const PLAYER_PLANS: Record<PlayerPlanKey, PlayerPlan> = {
+  player_monthly: {
+    key: 'player_monthly',
+    label: 'Monthly',
+    cadence: 'month',
+    description: 'Maze discount alerts and island skip pings, month to month.',
+    prices: { USD: 6, INR: 299 },
+  },
+  player_yearly: {
+    key: 'player_yearly',
+    label: 'Yearly',
+    cadence: 'year',
+    description: 'The same one pass for a full year at the best rate.',
+    prices: { USD: 49, INR: 2499 },
+    badge: 'Best value',
+  },
+}
+
+export const PLAYER_PLAN_KEYS: PlayerPlanKey[] = ['player_monthly', 'player_yearly']
+export const PLAYER_PASS_KINDS = PLAYER_PLAN_KEYS
+
+/** What maze + islands would cost if sold separately, used as the anchor. */
+export const SEPARATE_ANCHOR: Record<Currency, number> = { USD: 10, INR: 478 }
+
+export const PASS_DURATION_DAYS: Record<PlayerPlanKey, number> = {
+  player_monthly: 30,
+  player_yearly: 365,
+}
+
+export function playerPlanPrice(key: PlayerPlanKey, currency: Currency): string {
+  return formatPrice(PLAYER_PLANS[key].prices[currency], currency)
+}
+
+export function playerPlanPerMonth(key: PlayerPlanKey, currency: Currency): number {
+  const plan = PLAYER_PLANS[key]
+  const value = plan.cadence === 'year' ? plan.prices[currency] / 12 : plan.prices[currency]
+  return Math.round(value * 100) / 100
+}
+
+export function playerYearlySavingsPercent(currency: Currency): number {
+  const monthly = PLAYER_PLANS.player_monthly.prices[currency] * 12
+  if (!monthly) return 0
+  return Math.round((1 - PLAYER_PLANS.player_yearly.prices[currency] / monthly) * 100)
+}

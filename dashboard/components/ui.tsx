@@ -118,7 +118,7 @@ export function PageHeader({
   eyebrow,
 }: {
   title: string
-  description?: string
+  description?: ReactNode
   actions?: ReactNode
   eyebrow?: string
 }) {

@@ -1,0 +1,435 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+import type { IslandLadder, IslandStep } from './island.ts'
+import type { MazeMoment, MazeType } from './maze.ts'
+import { PASS_DURATION_DAYS, type PlayerPlanKey } from './player-pricing.ts'
+
+function throwIfError(error: { message: string } | null, context: string): void {
+  if (error) throw new Error(`${context}: ${error.message}`)
+}
+
+/* ------------------------------------------------------------- admin check */
+
+export async function isPlayerAdmin(supabase: SupabaseClient): Promise<boolean> {
+  const { data, error } = await supabase.rpc('player_is_admin')
+  if (error) return false
+  return data === true
+}
+
+/* ------------------------------------------------------------------- maze */
+
+export interface MazeEventRow {
+  id: number
+  title: string
+  event_start: string
+  event_end: string
+  maze_type: MazeType
+  moments: MazeMoment[]
+  published: boolean
+  created_at: string
+  updated_at: string
+}
+
+export async function listPublishedMazeEvents(supabase: SupabaseClient): Promise<MazeEventRow[]> {
+  const { data, error } = await supabase
+    .from('maze_events')
+    .select('*')
+    .eq('published', true)
+    .order('event_start', { ascending: true })
+  throwIfError(error, 'Could not load maze events')
+  return (data as MazeEventRow[] | null) ?? []
+}
+
+export async function listAllMazeEvents(supabase: SupabaseClient): Promise<MazeEventRow[]> {
+  const { data, error } = await supabase
+    .from('maze_events')
+    .select('*')
+    .order('event_start', { ascending: false })
+  throwIfError(error, 'Could not load maze events')
+  return (data as MazeEventRow[] | null) ?? []
+}
+
+export async function saveMazeEvent(
+  supabase: SupabaseClient,
+  input: {
+    id?: number
+    title: string
+    event_start: string
+    event_end: string
+    maze_type: MazeType
+    moments: MazeMoment[]
+    published: boolean
+  },
+): Promise<void> {
+  const row = {
+    title: input.title.trim(),
+    event_start: input.event_start,
+    event_end: input.event_end,
+    maze_type: input.maze_type,
+    moments: input.moments,
+    published: input.published,
+  }
+  const { error } = input.id
+    ? await supabase.from('maze_events').update(row).eq('id', input.id)
+    : await supabase.from('maze_events').insert(row)
+  throwIfError(error, 'Could not save the maze event')
+}
+
+export async function deleteMazeEvent(supabase: SupabaseClient, id: number): Promise<void> {
+  const { error } = await supabase.from('maze_events').delete().eq('id', id)
+  throwIfError(error, 'Could not delete the maze event')
+}
+
+/* ---------------------------------------------------------------- islands */
+
+export interface IslandEventRow {
+  id: number
+  slug: string
+  kind: 'cells' | 'vault' | 'relics'
+  title: string
+  event_start: string
+  event_end: string
+  ladder: IslandLadder
+  is_fixture: boolean
+  published: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface IslandScheduleRow {
+  id: number
+  event_id: number
+  name: string
+  target_index: number
+  buffer_hours: number
+  shift_minutes: number
+  steps: IslandStep[]
+  total_skip_gems: number | null
+  revision: number
+  published: boolean
+  created_at: string
+}
+
+export async function listPublishedIslandEvents(
+  supabase: SupabaseClient,
+): Promise<IslandEventRow[]> {
+  const { data, error } = await supabase
+    .from('island_events')
+    .select('*')
+    .eq('published', true)
+    .order('event_start', { ascending: true })
+  throwIfError(error, 'Could not load island events')
+  return (data as IslandEventRow[] | null) ?? []
+}
+
+export async function listAllIslandEvents(supabase: SupabaseClient): Promise<IslandEventRow[]> {
+  const { data, error } = await supabase
+    .from('island_events')
+    .select('*')
+    .order('event_start', { ascending: false })
+  throwIfError(error, 'Could not load island events')
+  return (data as IslandEventRow[] | null) ?? []
+}
+
+export async function getIslandEventBySlug(
+  supabase: SupabaseClient,
+  slug: string,
+): Promise<IslandEventRow | null> {
+  const { data, error } = await supabase
+    .from('island_events')
+    .select('*')
+    .eq('slug', slug)
+    .limit(1)
+    .maybeSingle()
+  throwIfError(error, 'Could not load the island event')
+  return (data as IslandEventRow | null) ?? null
+}
+
+export async function saveIslandEvent(
+  supabase: SupabaseClient,
+  input: {
+    id?: number
+    slug: string
+    kind: 'cells' | 'vault' | 'relics'
+    title: string
+    event_start: string
+    event_end: string
+    ladder: IslandLadder
+    is_fixture: boolean
+    published: boolean
+  },
+): Promise<void> {
+  const row = {
+    slug: input.slug.trim(),
+    kind: input.kind,
+    title: input.title.trim(),
+    event_start: input.event_start,
+    event_end: input.event_end,
+    ladder: input.ladder,
+    is_fixture: input.is_fixture,
+    published: input.published,
+  }
+  const { error } = input.id
+    ? await supabase.from('island_events').update(row).eq('id', input.id)
+    : await supabase.from('island_events').insert(row)
+  throwIfError(error, 'Could not save the island event')
+}
+
+export async function deleteIslandEvent(supabase: SupabaseClient, id: number): Promise<void> {
+  const { error } = await supabase.from('island_events').delete().eq('id', id)
+  throwIfError(error, 'Could not delete the island event')
+}
+
+export async function setIslandEventPublished(
+  supabase: SupabaseClient,
+  id: number,
+  published: boolean,
+): Promise<void> {
+  const { error } = await supabase.from('island_events').update({ published }).eq('id', id)
+  throwIfError(error, 'Could not update the island event')
+}
+
+export async function listPublishedIslandSchedules(
+  supabase: SupabaseClient,
+  eventId: number,
+): Promise<IslandScheduleRow[]> {
+  const { data, error } = await supabase
+    .from('island_schedules')
+    .select('*')
+    .eq('event_id', eventId)
+    .eq('published', true)
+    .order('name', { ascending: true })
+  throwIfError(error, 'Could not load island schedules')
+  return (data as IslandScheduleRow[] | null) ?? []
+}
+
+export async function listIslandSchedules(
+  supabase: SupabaseClient,
+  eventId: number,
+): Promise<IslandScheduleRow[]> {
+  const { data, error } = await supabase
+    .from('island_schedules')
+    .select('*')
+    .eq('event_id', eventId)
+    .order('name', { ascending: true })
+  throwIfError(error, 'Could not load island schedules')
+  return (data as IslandScheduleRow[] | null) ?? []
+}
+
+export async function saveIslandSchedule(
+  supabase: SupabaseClient,
+  input: {
+    id?: number
+    event_id: number
+    name: string
+    target_index: number
+    buffer_hours: number
+    shift_minutes: number
+    steps: IslandStep[]
+    total_skip_gems: number | null
+    published: boolean
+  },
+): Promise<void> {
+  if (input.id) {
+    const { data: current, error: loadError } = await supabase
+      .from('island_schedules')
+      .select('revision')
+      .eq('id', input.id)
+      .limit(1)
+      .maybeSingle()
+    throwIfError(loadError, 'Could not load the schedule')
+
+    const { error } = await supabase
+      .from('island_schedules')
+      .update({
+        name: input.name.trim(),
+        target_index: input.target_index,
+        buffer_hours: input.buffer_hours,
+        shift_minutes: input.shift_minutes,
+        steps: input.steps,
+        total_skip_gems: input.total_skip_gems,
+        published: input.published,
+        revision: ((current as { revision: number } | null)?.revision ?? 0) + 1,
+      })
+      .eq('id', input.id)
+    throwIfError(error, 'Could not save the schedule')
+    return
+  }
+
+  const { error } = await supabase.from('island_schedules').insert({
+    event_id: input.event_id,
+    name: input.name.trim(),
+    target_index: input.target_index,
+    buffer_hours: input.buffer_hours,
+    shift_minutes: input.shift_minutes,
+    steps: input.steps,
+    total_skip_gems: input.total_skip_gems,
+    published: input.published,
+  })
+  throwIfError(error, 'Could not save the schedule')
+}
+
+export async function deleteIslandSchedule(
+  supabase: SupabaseClient,
+  id: number,
+): Promise<void> {
+  const { error } = await supabase.from('island_schedules').delete().eq('id', id)
+  throwIfError(error, 'Could not delete the schedule')
+}
+
+export async function setIslandSchedulePublished(
+  supabase: SupabaseClient,
+  id: number,
+  published: boolean,
+): Promise<void> {
+  const { error } = await supabase.from('island_schedules').update({ published }).eq('id', id)
+  throwIfError(error, 'Could not update the schedule')
+}
+
+/* ----------------------------------------------------------------- passes */
+
+export interface PlayerPassRow {
+  id: number
+  discord_id: number | string
+  kind: PlayerPlanKey
+  status: 'active' | 'expired' | 'revoked'
+  source: 'manual' | 'paddle' | 'cashfree'
+  external_ref: string | null
+  external_customer_id: string | null
+  starts_at: string
+  expires_at: string | null
+  created_at: string
+}
+
+export async function listMyPasses(
+  supabase: SupabaseClient,
+  discordId: string,
+): Promise<PlayerPassRow[]> {
+  const { data, error } = await supabase
+    .from('player_passes')
+    .select('*')
+    .eq('discord_id', discordId)
+    .order('expires_at', { ascending: false })
+  throwIfError(error, 'Could not load player passes')
+  return (data as PlayerPassRow[] | null) ?? []
+}
+
+export async function listAllPasses(supabase: SupabaseClient): Promise<PlayerPassRow[]> {
+  const { data, error } = await supabase
+    .from('player_passes')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(200)
+  throwIfError(error, 'Could not load player passes')
+  return (data as PlayerPassRow[] | null) ?? []
+}
+
+export async function grantPass(
+  supabase: SupabaseClient,
+  input: { discordId: string; kind: PlayerPlanKey; expiresAt?: string | null },
+): Promise<void> {
+  const startsAt = new Date()
+  const expiresAt =
+    input.expiresAt ??
+    new Date(startsAt.getTime() + PASS_DURATION_DAYS[input.kind] * 86_400_000).toISOString()
+
+  const { error } = await supabase.from('player_passes').insert({
+    discord_id: input.discordId.replace(/\D/g, ''),
+    kind: input.kind,
+    status: 'active',
+    source: 'manual',
+    starts_at: startsAt.toISOString(),
+    expires_at: expiresAt,
+  })
+  throwIfError(error, 'Could not grant the pass')
+}
+
+export async function revokePass(supabase: SupabaseClient, id: number): Promise<void> {
+  const { error } = await supabase
+    .from('player_passes')
+    .update({ status: 'revoked' })
+    .eq('id', id)
+  throwIfError(error, 'Could not revoke the pass')
+}
+
+/* ---------------------------------------------------------- subscriptions */
+
+export interface MazeSubscriptionRow {
+  id: number
+  discord_id: number | string
+  event_id: number
+  alerts_enabled: boolean
+  sent_moments: string[]
+  last_error: string | null
+  created_at: string
+}
+
+export interface IslandSubscriptionRow {
+  id: number
+  discord_id: number | string
+  event_id: number
+  schedule_id: number
+  pings_enabled: boolean
+  sent_pings: string[]
+  last_error: string | null
+  created_at: string
+}
+
+export async function listMyMazeSubscriptions(
+  supabase: SupabaseClient,
+  discordId: string,
+): Promise<MazeSubscriptionRow[]> {
+  const { data, error } = await supabase
+    .from('maze_subscriptions')
+    .select('*')
+    .eq('discord_id', discordId)
+  throwIfError(error, 'Could not load maze settings')
+  return (data as MazeSubscriptionRow[] | null) ?? []
+}
+
+export async function listMyIslandSubscriptions(
+  supabase: SupabaseClient,
+  discordId: string,
+): Promise<IslandSubscriptionRow[]> {
+  const { data, error } = await supabase
+    .from('island_subscriptions')
+    .select('*')
+    .eq('discord_id', discordId)
+  throwIfError(error, 'Could not load island settings')
+  return (data as IslandSubscriptionRow[] | null) ?? []
+}
+
+export async function upsertMazeSubscription(
+  supabase: SupabaseClient,
+  input: { discordId: string; eventId: number; alertsEnabled: boolean },
+): Promise<void> {
+  const { error } = await supabase.from('maze_subscriptions').upsert(
+    {
+      discord_id: input.discordId,
+      event_id: input.eventId,
+      alerts_enabled: input.alertsEnabled,
+    },
+    { onConflict: 'discord_id,event_id' },
+  )
+  throwIfError(error, 'Could not save maze settings')
+}
+
+export async function upsertIslandSubscription(
+  supabase: SupabaseClient,
+  input: {
+    discordId: string
+    eventId: number
+    scheduleId: number
+    pingsEnabled: boolean
+  },
+): Promise<void> {
+  const { error } = await supabase.from('island_subscriptions').upsert(
+    {
+      discord_id: input.discordId,
+      event_id: input.eventId,
+      schedule_id: input.scheduleId,
+      pings_enabled: input.pingsEnabled,
+    },
+    { onConflict: 'discord_id,event_id' },
+  )
+  throwIfError(error, 'Could not save island settings')
+}
