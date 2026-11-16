@@ -149,9 +149,8 @@ export function buttonClass(
   const base =
     'inline-flex items-center justify-center gap-2 rounded-sm border font-medium tracking-normal transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-ink-950 disabled:cursor-not-allowed disabled:opacity-50'
   const variants: Record<ButtonVariant, string> = {
-    /* Dark theme: paper fill, ink text. Light theme flips through the same tokens. */
-    primary:
-      'border-paper bg-paper text-ink-950 hover:border-slate-200 hover:bg-slate-200',
+    /* Dark theme: paper fill, ink text. Light theme: inverted ink, paper text. */
+    primary: 'btn-paper',
     secondary:
       'border-white/[0.16] bg-transparent text-slate-200 hover:border-white/[0.28] hover:text-slate-50',
     danger:

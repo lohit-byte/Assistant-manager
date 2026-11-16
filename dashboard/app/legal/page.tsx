@@ -39,7 +39,7 @@ const sections = [
     title: 'Privacy Policy',
     body: [
       '1. Data we collect: we store your Discord server ID, Discord user IDs for attack and alias tracking, and the data you enter (war timers, attack counts, maze schedules).',
-      '2. Payments: all payment processing is handled by Cashfree. We do not store card, bank or UPI details on our servers.',
+      '2. Payments: INR checkout is handled by Cashfree and USD checkout by Paddle. We do not store card, bank or UPI details on our servers.',
       '3. Data sharing: we do not sell your data. It is stored in our Supabase database.',
     ],
   },

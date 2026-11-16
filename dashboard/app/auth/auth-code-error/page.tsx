@@ -19,12 +19,12 @@ export default function AuthErrorPage() {
       </div>
       <h1 className="display text-[19px] text-slate-50">Sign-in failed</h1>
       <p className="max-w-sm text-[12.5px] leading-5 text-slate-400">
-        Discord did not complete the sign-in. Try again, or check that this deployment allows the
-        OAuth redirect.
+        Discord did not complete the sign-in. Try again. If it keeps failing, email
+        warbot.support@gmail.com.
       </p>
       <Link
         href="/"
-        className="mt-1 inline-flex items-center border border-paper bg-paper px-4 py-2 text-[13px] font-medium text-ink-950 transition-colors hover:border-slate-200 hover:bg-slate-200"
+        className="btn-paper mt-1 inline-flex items-center border px-4 py-2 text-[13px] font-medium transition-colors"
       >
         Try again
       </Link>

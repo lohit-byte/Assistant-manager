@@ -5,7 +5,6 @@ import Link from 'next/link'
 import {
   ArrowDown,
   ArrowUpRight,
-  Check,
   LogIn,
   Menu,
   Moon,
@@ -150,7 +149,7 @@ export default function Landing() {
             className={buttonClass('primary', 'sm')}
           >
             <DiscordIcon className="h-3.5 w-3.5" />
-            {loading ? 'Redirecting…' : 'Start free trial'}
+            {loading ? 'Redirecting…' : hero.primaryCta}
           </button>
         </div>
         <div className="flex items-center gap-2">
@@ -257,16 +256,10 @@ export default function Landing() {
                   <DiscordIcon className="h-4 w-4" />
                   {hero.primaryCta}
                 </Button>
-                <Button
-                  size="lg"
-                  variant="secondary"
-                  loading={loading}
-                  onClick={signIn}
-                  className="w-full sm:w-auto"
-                >
-                  <LogIn className="h-4 w-4" aria-hidden />
-                  {hero.loginCta}
-                </Button>
+                <a href="#board" className={buttonClass('secondary', 'lg', 'w-full sm:w-auto')}>
+                  {hero.secondaryCta}
+                  <ArrowDown className="h-4 w-4" aria-hidden />
+                </a>
               </div>
               <p className="mt-3 max-w-[48ch] text-[13px] leading-relaxed text-slate-500">
                 {hero.loginNote}
@@ -276,25 +269,6 @@ export default function Landing() {
                   {error}
                 </Alert>
               ) : null}
-              <p className="mt-4 text-[13px] leading-relaxed text-slate-500">{hero.effortNote}</p>
-              <a
-                href="#board"
-                className="mt-3 inline-flex items-center gap-1.5 text-[13px] font-semibold text-slate-400 transition-colors hover:text-accent-300"
-              >
-                {hero.secondaryCta}
-                <ArrowDown className="h-3.5 w-3.5" aria-hidden />
-              </a>
-              <ul className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-500">
-                {hero.highlights.map((item) => (
-                  <li key={item} className="inline-flex items-center gap-1.5">
-                    <Check className="h-3.5 w-3.5 text-sage-400" aria-hidden />
-                    {item}
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-3 max-w-[52ch] text-xs leading-relaxed text-slate-600">
-                {hero.scopeNote}
-              </p>
             </div>
             <div className="lg:pt-1">
               <WarBoard />
@@ -325,7 +299,7 @@ export default function Landing() {
                 </div>
                 <div className="mt-3 grid grid-cols-2 gap-1" aria-hidden>
                   <div className="flex h-12 items-end border border-steel-500/30 bg-steel-500/[0.08] p-2">
-                    <span className="mono-label text-steel-500">24h</span>
+                    <span className="mono-label text-steel-400">24h</span>
                   </div>
                   <div className="flex h-12 items-end border border-accent-500/40 bg-accent-500/[0.1] p-2">
                     <span className="mono-label text-accent-400">24h</span>
@@ -346,7 +320,7 @@ export default function Landing() {
                       key={term}
                       className="flex items-baseline justify-between gap-4 border-t border-white/[0.08] py-2.5"
                     >
-                      <dt className="font-mono text-[11px] uppercase tracking-[0.12em] text-slate-500">
+                      <dt className="mono-label text-slate-500">
                         {term}
                       </dt>
                       <dd className="text-right text-xs text-slate-300">{detail}</dd>
@@ -361,7 +335,7 @@ export default function Landing() {
                 <div key={fact.label} className="bg-ink-950 py-6 pr-4">
                   <dt className="sr-only">{fact.label}</dt>
                   <dd>
-                    <span className="block font-display text-[clamp(2rem,3.4vw,3rem)] font-extrabold leading-none tracking-tight text-slate-100">
+                    <span className="block font-display text-[clamp(2rem,3.4vw,3rem)] font-semibold leading-none tracking-tight text-slate-100">
                       {fact.value}
                     </span>
                     <span className="mono-label mt-2 block text-slate-500">{fact.label}</span>
@@ -397,7 +371,7 @@ export default function Landing() {
                       {item.id}
                     </span>
                     <div>
-                      <h3 className="font-display text-xl font-bold tracking-tight text-slate-100 sm:text-2xl">
+                      <h3 className="font-display text-xl font-semibold tracking-tight text-slate-100 sm:text-2xl">
                         {item.name}
                       </h3>
                       <p className="mt-1.5 max-w-[56ch] text-sm leading-relaxed text-slate-500">
@@ -444,11 +418,11 @@ export default function Landing() {
                     key={step.id}
                     className="grid grid-cols-[40px_1fr] gap-5 border-b border-white/[0.08] py-7 sm:gap-8"
                   >
-                    <span className="font-display text-lg font-extrabold text-slate-600">
+                    <span className="font-display text-lg font-semibold text-slate-600">
                       {step.id}
                     </span>
                     <div>
-                      <h3 className="font-display text-xl font-bold tracking-tight text-slate-100">
+                      <h3 className="font-display text-xl font-semibold tracking-tight text-slate-100">
                         {step.title}
                       </h3>
                       <p className="mt-2 max-w-[58ch] text-sm leading-relaxed text-slate-500">

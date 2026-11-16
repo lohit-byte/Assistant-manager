@@ -464,19 +464,15 @@ function PaymentNote({
   return (
     <div className="space-y-1.5 pt-1 text-[11.5px] leading-5 text-slate-500">
       <p>
-        Charged in {currency}. USD checkouts run through Paddle, INR through Cashfree; card
-        details stay with the provider.
-      </p>
-      <p>
-        Cancel any time; access runs to the end of the paid period. Payments are non-refundable —
-        see the{' '}
+        Charged in {currency} through Paddle or Cashfree; card details stay with the provider.
+        Cancel any time, non-refundable after the trial — see the{' '}
         <a href="/legal#refund" className={linkClass}>
           refund policy
         </a>
         .
       </p>
       <p>
-        Paid but the plan still looks unchanged? Wait a few seconds and refresh, then email{' '}
+        Plan unchanged after payment? Refresh, then email{' '}
         <a href={supportHref} className={linkClass}>
           {supportEmail}
         </a>{' '}

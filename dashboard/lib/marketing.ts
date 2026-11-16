@@ -22,17 +22,11 @@ export const hero = {
   titleAccent: 'without spreadsheets.',
   lede:
     'One dashboard for war phase timers, missing attacks, maze island discounts and player aliases. The board keeps the clock so your staff does not have to.',
-  primaryCta: 'Start my free trial',
-  // Returning staff already have a dashboard; the sign-in path must be as visible as the trial.
+  primaryCta: 'Start free trial',
   loginCta: 'Sign in',
   loginNote:
     'Already tracking a server? Sign in with Discord to open your dashboard — same account, same server, trial unchanged.',
   secondaryCta: 'See what it tracks',
-  // Quantified effort: remove the "how long will this take?" objection before it forms.
-  effortNote: 'Live in about a minute: sign in with Discord, pick your server, the board fills.',
-  highlights: ['7-day free trial', 'No card required', 'Admins and managers only'],
-  scopeNote:
-    'We request identify and guilds only. No messages or member data are read by the dashboard.',
 } as const
 
 export const clock = {
@@ -166,8 +160,8 @@ export const finale = {
   title: 'Put it on the board.',
   body:
     'Sign in with Discord, start the trial and run the next war and maze from one place.',
-  cta: 'Start my free trial',
-  secondaryCta: 'Sign in to my dashboard',
+  cta: 'Start free trial',
+  secondaryCta: 'Sign in',
 } as const
 
 export const footer = {

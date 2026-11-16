@@ -66,6 +66,11 @@
     --c-accent-ink: 23 10 3;
     /* Small solid elements that should stay light in both themes. */
     --c-paper: 241 236 224;
+    /* Primary action pair. Both colour tokens flip between themes, so the button reads
+       from one role that is inverted on paper instead of `bg-paper text-ink-950`. */
+    --btn-paper: 241 236 224;
+    --btn-paper-ink: 12 13 10;
+    --btn-paper-hover: 228 222 208;
 
     /* Semantic roles used by the component classes below. */
     --ground: #0c0d0a;
@@ -155,6 +160,11 @@
     --c-white: 27 26 21;
     --c-accent-ink: 23 10 3;
     --c-paper: 255 253 248;
+    /* On paper ground the primary action is the ink, not a white slab: a white button
+       on a warm-paper page has no edge and the cream text disappears. */
+    --btn-paper: 27 26 21;
+    --btn-paper-ink: 245 239 226;
+    --btn-paper-hover: 43 38 30;
 
     --ground: #f5efe2;
     --panel: #fffdf7;
@@ -261,15 +271,18 @@
     padding-inline: var(--margin);
   }
 
-  /* The shift line: server / page on the left, plan state and one quiet action on the
-     right. The same strip on every screen is the board's signature. */
-  .shift-line {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    min-height: 48px;
-    border-bottom: 1px solid var(--line);
+  /* Primary action. Dark theme: bone paper with ink text. Light theme: inverted ink with
+     paper text. `bg-paper text-ink-950` cannot do this: both tokens flip, so in light mode
+     the label became cream on a white slab. */
+  .btn-paper {
+    border-color: rgb(var(--btn-paper));
+    background-color: rgb(var(--btn-paper));
+    color: rgb(var(--btn-paper-ink));
+  }
+
+  .btn-paper:hover {
+    border-color: rgb(var(--btn-paper-hover));
+    background-color: rgb(var(--btn-paper-hover));
   }
 
   /* Sentence-case label. Kept under the old name so page markup did not have to be
@@ -314,10 +327,6 @@
       linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
     background-size: 56px 56px;
     mask-image: radial-gradient(75% 70% at 50% 0%, black 30%, transparent 100%);
-  }
-
-  .text-gradient {
-    color: var(--accent);
   }
 
   /* Live dot for the sample board and status rows. */
@@ -573,28 +582,6 @@
   .attack-pip[data-on='true'] {
     background: var(--accent);
     border-color: var(--accent);
-  }
-
-  /* Hero / section settles. Static and complete when reduced motion is on. */
-  @media (prefers-reduced-motion: no-preference) {
-    .settle {
-      animation: settle 0.8s var(--ease) both;
-    }
-    .settle-2 {
-      animation: settle 0.8s var(--ease) 0.09s both;
-    }
-    .settle-3 {
-      animation: settle 0.8s var(--ease) 0.18s both;
-    }
-  }
-
-  @keyframes settle {
-    from {
-      transform: translateY(12px);
-    }
-    to {
-      transform: translateY(0);
-    }
   }
 
   /* Section coordinate rule */

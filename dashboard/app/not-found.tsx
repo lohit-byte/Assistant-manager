@@ -16,7 +16,7 @@ export default function NotFound() {
         <div className="mt-8 flex flex-wrap gap-3">
           <Link
             href="/"
-            className="inline-flex items-center gap-2 border border-paper bg-paper px-4 py-2.5 text-[13px] font-medium text-ink-950 transition-colors hover:border-slate-200 hover:bg-slate-200"
+            className="btn-paper inline-flex items-center gap-2 border px-4 py-2.5 text-[13px] font-medium transition-colors"
           >
             Back
           </Link>

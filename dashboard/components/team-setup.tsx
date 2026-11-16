@@ -569,7 +569,9 @@ export function TeamSetup({
       <Card>
         <CardHeader
           title="Subteams"
-          description={`${teams.length}/${maxTeamsLabel} teams`}
+          description={
+            maxTeamsLabel === 'Unlimited' ? `${teams.length} teams · no limit` : `${teams.length}/${maxTeams} teams`
+          }
           action={
             <Button
               size="sm"

@@ -18,13 +18,13 @@ export default function Error({
             <AlertTriangle className="h-4 w-4" />
           </div>
           <div>
-            <h1 className="display text-[19px] text-slate-50">Dashboard error</h1>
+            <h1 className="display text-[19px] text-slate-50">The board did not load</h1>
             <p className="mt-1.5 text-[12.5px] leading-5 text-slate-400">
-              The page failed to load. Retry, or go back to the server list.
+              Retry, or go back to the server list.
             </p>
-            <pre className="mt-3 overflow-x-auto border border-white/[0.08] bg-ink-950 p-2.5 text-left font-mono text-[11px] leading-4 text-slate-400">
-              {error.message}
-            </pre>
+            {error.digest ? (
+              <p className="data-mono mt-3 text-[11px] text-slate-600">Reference {error.digest}</p>
+            ) : null}
           </div>
           <div className="flex flex-wrap justify-center gap-2">
             <Button size="sm" onClick={reset}>

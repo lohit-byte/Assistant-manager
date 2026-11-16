@@ -160,7 +160,8 @@ function AliasesContent() {
           </div>
 
           {filtered.length === 0 ? (
-            <EmptyState icon={<Users className="h-7 w-7" />} title="No aliases found" description="Add the first alias above" />
+            <EmptyState icon={<Users className="h-7 w-7" />} title={query.trim() ? 'No matching aliases' : 'No aliases yet'}
+              description={query.trim() ? 'Try a different name or Discord ID.' : 'Add the first alias above.'} />
           ) : (
             <div className="max-h-[560px] overflow-auto">
               <table className="w-full text-left">

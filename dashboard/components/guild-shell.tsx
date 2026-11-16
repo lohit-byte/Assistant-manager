@@ -37,7 +37,7 @@ import {
 } from 'lucide-react'
 import { createClient, signOutToHome } from '@/lib/supabase/client'
 import { canManageGuild, DiscordApiError, discordIdFromSession, fetchDiscordGuilds, type DiscordGuild } from '@/lib/discord'
-import { BOT_INVITE_URL, DISCORD_GUILD_ICON, PLAN_META, SUPPORT_EMAIL } from '@/lib/constants'
+import { BOT_INVITE_URL, DISCORD_GUILD_ICON, PLAN_META, SUPPORT_EMAIL, TRIAL_DAYS } from '@/lib/constants'
 import { getGuild, isAliasMember, listTeamCaptains, listTeams } from '@/lib/data'
 import { cn, isGuildActive, toDate } from '@/lib/format'
 import type { Guild, Team } from '@/lib/types'
@@ -80,7 +80,7 @@ export function useGuild(): GuildContextValue {
 
 const NAV_GROUPS = [
   {
-    label: 'Board',
+    label: 'Workspace',
     items: [
       {
         name: 'Overview',
@@ -88,11 +88,6 @@ const NAV_GROUPS = [
         icon: LayoutDashboard,
         hint: 'War clock, attendance and setup status',
       },
-    ],
-  },
-  {
-    label: 'Events',
-    items: [
       { name: 'War', segment: '/war', icon: Swords, hint: 'War clock, attacks, warnings and rating' },
       { name: 'Maze', segment: '/maze', icon: Map, hint: 'Maze schedule and discount alerts' },
     ],
@@ -626,7 +621,7 @@ export default function GuildShell({
                 >
                   <span className="text-[11.5px] text-slate-400">
                     {activeGuild.premium_status === 'trial'
-                      ? `Trial — ${trialDaysLeft(activeGuild)}d left`
+                      ? `Free trial — ${trialDaysLeft(activeGuild)} of ${TRIAL_DAYS} days`
                       : 'Plan expired'}
                   </span>
                   <span className="text-[11.5px] font-medium text-slate-200">Billing</span>

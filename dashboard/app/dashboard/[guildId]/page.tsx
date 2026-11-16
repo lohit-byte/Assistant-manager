@@ -105,7 +105,8 @@ export default function OverviewPage() {
   return (
     <div>
       <PageHeader
-        title="Overview"
+        title="Server snapshot"
+        description="War, maze and roster, read from the same tables the bot writes."
         actions={
           <Button variant="secondary" onClick={() => load('refresh')} loading={refreshing}>
             <RefreshCw className="h-4 w-4" />
