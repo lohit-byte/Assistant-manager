@@ -1,0 +1,1744 @@
+{
+  "schema_version": "1.0",
+  "artifact_type": "TM_CONTEXT",
+  "model_id": "monster-legends-assistant-web",
+  "revision": "r00",
+  "parent_revision": null,
+  "status": "partial",
+  "analysis_depth": "deep",
+  "architecture_ids": [
+    "web"
+  ],
+  "selected_methods": [],
+  "processed_inputs": [
+    {
+      "id": "IN-001",
+      "locator": "README.md",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-002",
+      "locator": "shared/schema.sql",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-003",
+      "locator": "shared/migrations/2026-11-11-guild-roles-and-channels.sql",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-004",
+      "locator": "shared/migrations/2026-11-16-lock-writes-without-premium.sql",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-005",
+      "locator": "dashboard/middleware.ts",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-006",
+      "locator": "dashboard/next.config.mjs",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-007",
+      "locator": "dashboard/package.json",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-008",
+      "locator": "dashboard/lib/supabase/client.ts",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-009",
+      "locator": "dashboard/lib/supabase/server.ts",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-010",
+      "locator": "dashboard/lib/supabase/safe-fetch.ts",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-011",
+      "locator": "dashboard/lib/data.ts",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-012",
+      "locator": "dashboard/lib/discord.ts",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-013",
+      "locator": "dashboard/lib/plans.ts",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-014",
+      "locator": "dashboard/lib/pricing.ts",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-015",
+      "locator": "dashboard/lib/subscription.ts",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-016",
+      "locator": "dashboard/lib/constants.ts",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-017",
+      "locator": "dashboard/lib/setup.ts",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-018",
+      "locator": "dashboard/app/layout.tsx",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-019",
+      "locator": "dashboard/app/page.tsx",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-020",
+      "locator": "dashboard/app/dashboard/page.tsx",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-021",
+      "locator": "dashboard/app/dashboard/[guildId]/layout.tsx",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-022",
+      "locator": "dashboard/app/dashboard/[guildId]/page.tsx",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-023",
+      "locator": "dashboard/app/dashboard/[guildId]/billing/page.tsx",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-024",
+      "locator": "dashboard/app/dashboard/[guildId]/settings/page.tsx",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-025",
+      "locator": "dashboard/app/dashboard/[guildId]/setup/page.tsx",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-026",
+      "locator": "dashboard/app/auth/callback/route.ts",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-027",
+      "locator": "dashboard/app/api/cashfree/create-order/route.ts",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-028",
+      "locator": "dashboard/app/api/cashfree/webhook/route.ts",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-029",
+      "locator": "dashboard/app/api/paddle/webhook/route.ts",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-030",
+      "locator": "dashboard/components/guild-shell.tsx",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-031",
+      "locator": "dashboard/components/server-picker.tsx",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-032",
+      "locator": "dashboard/components/landing.tsx",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-033",
+      "locator": "dashboard/components/staff-only.tsx",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-034",
+      "locator": "bot/database.py",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-035",
+      "locator": "bot/main.py",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-036",
+      "locator": "bot/cogs/billing.py",
+      "access": "read",
+      "coverage": "revision c1ceeda; full read in this run",
+      "reason": null
+    },
+    {
+      "id": "IN-037",
+      "locator": "dashboard/app/dashboard/[guildId]/maze/page.tsx",
+      "access": "partial",
+      "coverage": "revision c1ceeda; partial read in this run: lines 180-519 and 690-819 of 929; unread 1-179, 520-689, 820-929",
+      "reason": "Unread extent stated in coverage."
+    },
+    {
+      "id": "IN-038",
+      "locator": "dashboard/app/dashboard/[guildId]/aliases/page.tsx",
+      "access": "partial",
+      "coverage": "revision c1ceeda; partial read in this run: lines 1-120 of 243",
+      "reason": "Unread extent stated in coverage."
+    },
+    {
+      "id": "IN-039",
+      "locator": "dashboard/components/team-setup.tsx",
+      "access": "partial",
+      "coverage": "revision c1ceeda; partial read in this run: lines 150-329 of 701",
+      "reason": "Unread extent stated in coverage."
+    },
+    {
+      "id": "IN-040",
+      "locator": "bot/cogs/maze.py",
+      "access": "partial",
+      "coverage": "revision c1ceeda; partial read in this run: lines 30-79, 620-739, 920-999 of 1115",
+      "reason": "Unread extent stated in coverage."
+    },
+    {
+      "id": "IN-041",
+      "locator": "bot/cogs/team.py",
+      "access": "partial",
+      "coverage": "revision c1ceeda; partial read in this run: lines 1-120 of 201",
+      "reason": "Unread extent stated in coverage."
+    },
+    {
+      "id": "IN-042",
+      "locator": "bot/cogs/admin.py",
+      "access": "partial",
+      "coverage": "revision c1ceeda; partial read in this run: lines 1-60 of 266",
+      "reason": "Unread extent stated in coverage."
+    },
+    {
+      "id": "IN-043",
+      "locator": "bot/cogs/war.py",
+      "access": "partial",
+      "coverage": "revision c1ceeda; partial read in this run: lines 440-559 and 1965-2044 of 2044; balance unread",
+      "reason": "Unread extent stated in coverage."
+    }
+  ],
+  "unprocessed_inputs": [
+    {
+      "id": "UN-001",
+      "locator": "dashboard/app/dashboard/[guildId]/war/page.tsx",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "searched for guards only; full file not read"
+    },
+    {
+      "id": "UN-002",
+      "locator": "dashboard/app/dashboard/[guildId]/layout.tsx (depth)",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "guild shell read; page-level layout only"
+    },
+    {
+      "id": "UN-003",
+      "locator": "dashboard/components/ui.tsx",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read"
+    },
+    {
+      "id": "UN-004",
+      "locator": "dashboard/components/war-board.tsx",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read"
+    },
+    {
+      "id": "UN-005",
+      "locator": "dashboard/components/war-row-actions.tsx",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read"
+    },
+    {
+      "id": "UN-006",
+      "locator": "dashboard/components/war-spine.tsx",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read"
+    },
+    {
+      "id": "UN-007",
+      "locator": "dashboard/components/wheel-picker.tsx",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read"
+    },
+    {
+      "id": "UN-008",
+      "locator": "dashboard/components/brand.tsx",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read"
+    },
+    {
+      "id": "UN-009",
+      "locator": "dashboard/lib/attendance.ts",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read"
+    },
+    {
+      "id": "UN-010",
+      "locator": "dashboard/lib/format.ts",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read"
+    },
+    {
+      "id": "UN-011",
+      "locator": "dashboard/lib/hooks.ts",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read"
+    },
+    {
+      "id": "UN-012",
+      "locator": "dashboard/lib/marketing.ts",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read"
+    },
+    {
+      "id": "UN-013",
+      "locator": "dashboard/lib/rating.ts",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read"
+    },
+    {
+      "id": "UN-014",
+      "locator": "dashboard/lib/roadmap.ts",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read"
+    },
+    {
+      "id": "UN-015",
+      "locator": "dashboard/lib/theme.tsx",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read"
+    },
+    {
+      "id": "UN-016",
+      "locator": "dashboard/lib/toast.tsx",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read"
+    },
+    {
+      "id": "UN-017",
+      "locator": "dashboard/lib/types.ts",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read"
+    },
+    {
+      "id": "UN-018",
+      "locator": "dashboard/lib/wheel-math.ts",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read"
+    },
+    {
+      "id": "UN-019",
+      "locator": "dashboard/app/error.tsx",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read"
+    },
+    {
+      "id": "UN-020",
+      "locator": "dashboard/app/not-found.tsx",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read"
+    },
+    {
+      "id": "UN-021",
+      "locator": "dashboard/app/legal/page.tsx",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read"
+    },
+    {
+      "id": "UN-022",
+      "locator": "dashboard/app/robots.ts",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read"
+    },
+    {
+      "id": "UN-023",
+      "locator": "dashboard/app/sitemap.ts",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read"
+    },
+    {
+      "id": "UN-024",
+      "locator": "dashboard/app/fonts.ts",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read"
+    },
+    {
+      "id": "UN-025",
+      "locator": "dashboard/app/auth/auth-code-error/page.tsx",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read"
+    },
+    {
+      "id": "UN-026",
+      "locator": "bot/cogs/help.py",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read"
+    },
+    {
+      "id": "UN-027",
+      "locator": "bot/maze_timing.py",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read"
+    },
+    {
+      "id": "UN-028",
+      "locator": "bot/tests/test_maze_timing.py",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read"
+    },
+    {
+      "id": "UN-029",
+      "locator": "bot/tests/test_maze_cog_smoke.py",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read"
+    },
+    {
+      "id": "UN-030",
+      "locator": "tests/conftest.py",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read"
+    },
+    {
+      "id": "UN-031",
+      "locator": "tests/fakes.py",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read"
+    },
+    {
+      "id": "UN-032",
+      "locator": "tests/test_bot.py",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read"
+    },
+    {
+      "id": "UN-033",
+      "locator": "dashboard/scripts/*.cjs",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read (offline check scripts)"
+    },
+    {
+      "id": "UN-034",
+      "locator": "docs/",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read (design/plan documents)"
+    },
+    {
+      "id": "UN-035",
+      "locator": "dashboard/design/",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read (visual audit assets)"
+    },
+    {
+      "id": "UN-036",
+      "locator": "dashboard/DESIGN.md",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read"
+    },
+    {
+      "id": "UN-037",
+      "locator": "dashboard/.next/",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "excluded build output"
+    },
+    {
+      "id": "UN-038",
+      "locator": "dashboard/dashboard.log",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "excluded log file; may contain personal data"
+    },
+    {
+      "id": "UN-039",
+      "locator": "dashboard/.env.local",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "excluded secret file per boundary"
+    },
+    {
+      "id": "UN-040",
+      "locator": ".env",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "excluded secret file per boundary (untracked, gitignored)"
+    },
+    {
+      "id": "UN-041",
+      "locator": "dashboard/package-lock.json",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read (dependency lock)"
+    },
+    {
+      "id": "UN-042",
+      "locator": "dashboard/tsconfig.json",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "not read"
+    },
+    {
+      "id": "UN-043",
+      "locator": "dashboard/tsconfig.tsbuildinfo",
+      "access": "skipped",
+      "coverage": "revision c1ceeda; not read in this run",
+      "reason": "excluded generated build cache"
+    }
+  ],
+  "attachments": [],
+  "continuation": null,
+  "model": {
+    "scope": {
+      "description": "Deep web security threat model of the Monster Legends Assistant: Next.js 14 App Router dashboard, Discord bot and Supabase Postgres backend, reviewed at commit c1ceeda (working tree clean).",
+      "in_scope": [
+        "Next.js App Router routes under dashboard/app/ (landing, auth callback, /dashboard, /dashboard/[guildId]/*)",
+        "dashboard/middleware.ts and dashboard/next.config.mjs",
+        "dashboard/lib/ (supabase clients, safe-fetch, data access, discord OAuth helpers, plans/pricing/subscription)",
+        "dashboard/components/ (guild shell, server picker, team setup, staff-only, landing)",
+        "API routes /api/cashfree/create-order, /api/cashfree/webhook, /api/paddle/webhook",
+        "bot/ where it touches the database, Discord DMs and staff/captain authorization",
+        "shared/schema.sql and shared/migrations/*.sql (RLS, grants, premium write lock)"
+      ],
+      "out_of_scope": [
+        "Privacy/GDPR/CCPA analysis: REVIEW_SCOPE is security, and no methods or privacy profiles were requested.",
+        "Live exploit execution, authenticated attack attempts and destructive testing.",
+        "Production deployment configuration, .env secret values and payment-provider dashboards.",
+        "Third-party dependency source (node_modules), Next build output (.next) and generated assets.",
+        "Discord bot game logic unrelated to DB/DM/authorization paths (maze timing math, war parsers)."
+      ],
+      "objectives": [
+        "Find design-level security vulnerabilities with verified file:line evidence.",
+        "Answer the caller focus areas: service-role exposure, RLS versus actual queries, OAuth callback redirect, Cashfree/Paddle signature and idempotency, guild/captain/staff authorization, premium-lock enforcement, client bundle exposure, SSRF/injection, public-API rate limiting."
+      ],
+      "assumptions": [
+        "Caller claim: commit c1ceeda is the tree that will be pushed and represents the running system.",
+        "Supabase PostgREST default privileges apply to the public schema (standard Supabase project defaults); not verifiable from the repository.",
+        "RLS policies in shared/schema.sql and shared/migrations/ are intended to be applied to the live project; applied state is unverified."
+      ],
+      "limitations": [
+        "Read-only review: no live exploit, no authenticated request against Supabase/PostgREST, no webhook replay and no browser testing was executed.",
+        "Live Supabase RLS/grant state, Cashfree/Paddle account configuration and deployment headers were not observable; conclusions about enforcement are based on committed code and migrations.",
+        "Many in-scope files were read partially or only searched (dashboard war page, most UI components and lib utilities, large parts of bot war.py/maze.py); see unprocessed_inputs and gap G-06.",
+        "Library stage prompts 00-02 were read completely; for stages 03-05 the stage-specific Work and record-contract sections were read and the shared boilerplate was already read in 00-02 (disclosed as a fidelity limit, not a completed full read of those three files).",
+        "The untracked root .env was excluded from evidence; a key-name-only listing was produced with values redacted in the pipeline and no secret value entered this model or the artifacts.",
+        "Stage 04 risk records are unrated because no risk rubric was supplied; the severities in report.md are the caller-requested author triage order, not a validated risk rating.",
+        "The working tree was clean at evidence-collection time; during the run a parallel teammate's UI edits appeared in seven dashboard files (auth-code-error page, globals.css, not-found, landing, ui, war-board, marketing). Those edits were not read or assessed, and the evidence snapshot remains c1ceeda."
+      ]
+    },
+    "evidence": [
+      {
+        "id": "E-001",
+        "locator": "shared/schema.sql:268-272",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "Schema comment states the Python bot uses the service-role key and the dashboard uses the anon key, and that staff and captain scoping is enforced by the UI, not by Postgres.",
+        "status": "observation",
+        "purpose": "description",
+        "access": "read",
+        "limitations": "",
+        "excerpt": "the same trust model ... is enforced by the UI, not by Postgres",
+        "derived_from": []
+      },
+      {
+        "id": "E-002",
+        "locator": "shared/schema.sql:273-286",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "teams, team_captains and team_players enable RLS with FOR ALL TO authenticated USING (true) WITH CHECK (true) policies.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-003",
+        "locator": "shared/schema.sql:302-355",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "guilds, users, aliases, warnings, war_settings, wars, maze_schedules, maze_settings, maze_pings, maze_events and player_ping_settings all receive permissive FOR ALL/SELECT true policies for the authenticated role.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-004",
+        "locator": "shared/schema.sql:382-388",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "The 2026-12 block revokes UPDATE/INSERT/DELETE on guilds from authenticated and anon, then grants UPDATE only on the server-config columns (war/maze/absence channels and role ids).",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-005",
+        "locator": "shared/migrations/2026-11-16-lock-writes-without-premium.sql:41-60",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "Post-premium-lock write policy for guild-keyed tables is FOR ALL gated by guild_is_active(guild_id); the predicate checks plan/blacklist state only and never the caller's guild membership or role.",
+        "status": "observation",
+        "purpose": "description",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-006",
+        "locator": "shared/migrations/2026-11-16-lock-writes-without-premium.sql:80-87",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "guilds read policy stays USING (true) and guilds UPDATE is gated only by guild_is_active; there is no ownership predicate.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-007",
+        "locator": "shared/migrations/2026-11-16-lock-writes-without-premium.sql:89-90",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "Migration comment deliberately leaves users, maze_events and maze_settings unlocked: 'Intentionally NOT locked'.",
+        "status": "observation",
+        "purpose": "decision",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-008",
+        "locator": "dashboard/lib/supabase/client.ts:7-16",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "The browser Supabase client is created with NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY, so all client-side queries use the publicly shipped anon key plus the user's own JWT.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-009",
+        "locator": "dashboard/lib/data.ts:39-49",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "getGuild selects '*' from guilds filtered only by guild_id; no owner/member predicate is possible in the query.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-010",
+        "locator": "dashboard/lib/data.ts:422-425",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "deleteAlias deletes from aliases by primary key id only.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-011",
+        "locator": "dashboard/lib/data.ts:941-952",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "deleteWarning deletes from warnings by id plus the guild_id argument supplied by the caller; the guild id is not derived from an authenticated context.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-012",
+        "locator": "dashboard/lib/data.ts:104-111",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "updateWar updates a wars row by channel_id with an arbitrary patch and no guild/team ownership condition.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-013",
+        "locator": "dashboard/lib/data.ts:710-743",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "addTeamCaptain upserts a team_captains row for any team_id and discord_id; no check that the caller is staff of the team's guild.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-014",
+        "locator": "dashboard/lib/data.ts:365-389",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "isAliasMember treats an aliases row as the membership proof that grants read-only access to a premium server.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-015",
+        "locator": "dashboard/lib/data.ts:281-297",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "saveMazeWindows upserts the single global maze_settings row (id=1) that every server reads for its discount ladder.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-016",
+        "locator": "dashboard/lib/data.ts:167-239",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "addMazeEvent and confirmMazeEvent write the platform-wide maze_events calendar; confirmMazeEvent records the acting guild/user but applies to all tenants.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-017",
+        "locator": "dashboard/components/guild-shell.tsx:205-217",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "GuildShell loads the guild row with getGuild() before any Discord permission check, then derives captain status from readable team_captains rows.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-018",
+        "locator": "dashboard/components/guild-shell.tsx:284-322",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "Guild access is decided in the browser by matching the guild in the Discord users/@me/guilds response and testing owner/Administrator/Manage Server.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-019",
+        "locator": "dashboard/components/guild-shell.tsx:260-265",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "A premium server's alias member is granted read-only dashboard access client-side via allowReadOnly/isAliasMember.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-020",
+        "locator": "dashboard/components/team-setup.tsx:184-212",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "Server setup saves guild role/channel columns with a browser Supabase update filtered only by guild_id.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-021",
+        "locator": "dashboard/app/dashboard/[guildId]/maze/page.tsx:411-443",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "saveLadder/resetLadder call saveMazeWindows for the global discount ladder from a page that is gated only by isStaff (line 467); they are not gated by isPlatformAdmin (line 265/734).",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-022",
+        "locator": "dashboard/app/dashboard/[guildId]/maze/page.tsx:229-265",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "The platform-admin check is computed in the browser from discordIdFromSession(session) and the PLATFORM_ADMIN_IDS constant.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-023",
+        "locator": "dashboard/lib/constants.ts:47-48",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "PLATFORM_ADMIN_IDS = ['704623764008075284'] is a hardcoded Discord id shipped in the client bundle with the comment that only they may edit the shared calendar.",
+        "status": "observation",
+        "purpose": "description",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-024",
+        "locator": "dashboard/lib/discord.ts:55-71",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "discordIdFromSession prefers user_metadata.provider_id and metadata.sub, then the Discord provider identity id; user_metadata is user-updatable in Supabase.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-025",
+        "locator": "dashboard/app/api/cashfree/create-order/route.ts:6-24",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "POST handler has no session/auth check, parses guildId/planId/currency from the request body and accepts any digit-string guildId.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-026",
+        "locator": "dashboard/app/api/cashfree/create-order/route.ts:27-37",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "The order id embeds the client-supplied guild id (g<guildId>_<planCode>_<random>) and the amount comes from the server-side plan price for the validated planId.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-027",
+        "locator": "dashboard/app/api/cashfree/webhook/route.ts:19-38",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "Cashfree webhook verifies HMAC-SHA256 over x-webhook-timestamp + raw body with a timing-safe compare, but never checks how old the timestamp is.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-028",
+        "locator": "dashboard/app/api/cashfree/webhook/route.ts:62-74",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "Idempotency compares the incoming order id against the single guilds.last_order_id value and otherwise applies buildSubscriptionUpsert.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-029",
+        "locator": "dashboard/lib/plans.ts:131-152",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "buildSubscriptionUpsert stacks a new paid term on top of an existing future premium_ends_at, so a replayed valid webhook extends entitlement again.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-030",
+        "locator": "dashboard/app/api/paddle/webhook/route.ts:22-26",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "Paddle webhook calls paddle.webhooks.unmarshal(rawBody, secret, signature) before processing, i.e. SDK signature verification is enforced.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-031",
+        "locator": "dashboard/app/api/paddle/webhook/route.ts:38-49",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "When the paid price id is not in PRICING_PLANS, planId falls back to browser-supplied transaction.customData.planId, then to starter_monthly.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-032",
+        "locator": "shared/schema.sql:13-15",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "guilds.last_order_id is documented as 'last processed payment order (webhook idempotency)' and stores a single order id.",
+        "status": "observation",
+        "purpose": "description",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-033",
+        "locator": "dashboard/middleware.ts:4-42",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "Middleware refreshes the Supabase session and redirects unauthenticated users, but its matcher covers only /dashboard and /dashboard/:path*; API routes are not gated.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-034",
+        "locator": "dashboard/app/auth/callback/route.ts:5-42",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "The OAuth callback requires code, accepts a caller-supplied 'next' parameter and only rejects it when it does not start with '/', then redirects to origin+next.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-035",
+        "locator": "bot/database.py:8-18",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "The bot loads .env and creates the Supabase client with SUPABASE_SECRET_KEY (service role) in server-side Python only.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-036",
+        "locator": "bot/main.py:17-18",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "The bot hardcodes DEVELOPER_ID = 704623764008075284 and bypasses the global premium check for that id.",
+        "status": "observation",
+        "purpose": "description",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-037",
+        "locator": "bot/main.py:38-42",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "Bot allowed_mentions disables @everyone and role pings while allowing user mentions for normal sends.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-038",
+        "locator": "bot/main.py:110-149",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "A global bot.check enforces the premium gate via check_premium_status and exempts only help and the hardcoded developer id.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-039",
+        "locator": "bot/database.py:108-114",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "is_staff_member grants staff to Discord Administrator/Manage Server or a member holding one of the guild's configured staff/leader/colead role ids.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-040",
+        "locator": "bot/database.py:117-171",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "is_team_staff additionally treats a row in team_captains for the channel's team as team staff.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-041",
+        "locator": "bot/cogs/maze.py:38-44",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "The bot's PLATFORM_ADMIN_IDS defaults to the hardcoded id 704623764008075284 when MAZE_ADMIN_IDS is unset.",
+        "status": "observation",
+        "purpose": "description",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-042",
+        "locator": "bot/cogs/maze.py:691-692",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "Any guild staff member may run !maze windows set/reset, which rewrites the single global maze_settings row for every server.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-043",
+        "locator": "bot/cogs/maze.py:935-937",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "Only PLATFORM_ADMIN_IDS may edit the shared maze calendar from the bot.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-044",
+        "locator": "dashboard/next.config.mjs:1-6",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "Next config defines only reactStrictMode; no security headers (CSP, HSTS, frame-ancestors, Referrer-Policy) are configured in the repository.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-045",
+        "locator": "dashboard/package.json:18-29",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "Runtime dependencies include @paddle/paddle-js, @paddle/paddle-node-sdk, @supabase/ssr, @supabase/supabase-js 2.45.0, next 14.2.28, cashfree-pg and @cashfreepayments/cashfree-js.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-046",
+        "locator": "dashboard/lib/supabase/server.ts:6-30",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "Server components build a Supabase SSR client with the anon key and cookie-based session handling.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-047",
+        "locator": "shared/schema.sql:7-30",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "guilds holds subscription, blacklist, channel and role configuration protected only by the policies noted elsewhere.",
+        "status": "observation",
+        "purpose": "description",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-048",
+        "locator": "shared/schema.sql:253-291",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "war_logs has an audit-style table with RLS enabled and only a SELECT policy for authenticated; there is no INSERT/UPDATE policy.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-049",
+        "locator": "dashboard/app/dashboard/page.tsx:7-16",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "The /dashboard server page checks supabase.auth.getUser() and redirects anonymous users to /.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-050",
+        "locator": "bot/cogs/admin.py:21-26",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "The !alias command rejects non-staff callers through is_staff_member before any action.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-051",
+        "locator": "bot/cogs/team.py:47-53",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "Team management is allowed for global staff or the captain of that team's channel.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-052",
+        "locator": "bot/cogs/war.py:480-538",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "War configuration actions require is_team_staff for team scope and is_staff_member for server scope.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-053",
+        "locator": "dashboard/components/staff-only.tsx:5-27",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "Staff-only pages render a client-side panel instead of content; the decision comes from the client context.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-054",
+        "locator": "dashboard/app/dashboard/[guildId]/billing/page.tsx:49-53",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "Billing returns StaffOnlyPanel when the client-derived isStaff is false; the checkout call at lines 154-190 then passes the page's guildId in Paddle customData.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-055",
+        "locator": "dashboard/lib/data.ts:965-993",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "getGuildSummary counts aliases and warnings by guild_id with no caller-authorization predicate.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-056",
+        "locator": "dashboard/lib/plans.ts:76-90",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "hasActiveAccess/effectiveTeamLimit compute plan access in JavaScript from the guild row, used for UI gating.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-057",
+        "locator": "shared/migrations/2026-11-16-lock-writes-without-premium.sql:13-39",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "guild_is_active/team_guild_is_active are SECURITY DEFINER SQL functions that read guilds state; they implement the server-side premium write lock.",
+        "status": "observation",
+        "purpose": "description",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-058",
+        "locator": "dashboard/app/layout.tsx:43-73",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "The only dangerouslySetInnerHTML uses are a static theme script and JSON-LD with '<' escaped; no user data is injected.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-059",
+        "locator": "dashboard/app/dashboard/[guildId]/settings/page.tsx:57-74",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "Settings reads the account name from the Supabase session user metadata.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-060",
+        "locator": "dashboard/lib/data.ts:587-637",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "createTeam inserts a teams row with the caller-supplied guild_id; saveTeam updates by team.id.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-061",
+        "locator": "dashboard/lib/data.ts:667-670",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "deleteTeam deletes a teams row by id only.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-062",
+        "locator": "dashboard/lib/data.ts:795-812",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "listWarLogs reads war_logs by channel_id, which is a Discord snowflake not bound to the caller.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-063",
+        "locator": "dashboard/lib/data.ts:39-48",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "getGuild uses select('*'), so the browser receives subscription columns including last_order_id, premium_ends_at and trial_ends_at for the guild.",
+        "status": "observation",
+        "purpose": "implementation",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-064",
+        "locator": "README.md:1-125",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "README documents the product as a Discord bot plus dashboard backed by Supabase, with a 7-day trial and paid plans.",
+        "status": "observation",
+        "purpose": "description",
+        "access": "read",
+        "limitations": "",
+        "excerpt": null,
+        "derived_from": []
+      },
+      {
+        "id": "E-065",
+        "locator": "README.md:104-114",
+        "source_kind": "repository",
+        "source_revision": "c1ceeda74fef433411c6f081e30b1d3fb6ccf621",
+        "date": null,
+        "statement": "README's 'Security model' paragraph states that staff/captain scoping is enforced by the UI and the bot's service-role code, not by Postgres, and that a signed-in user who crafts API calls can still edit another guild's channels/roles; it names moving dashboard writes behind a server route as the fix.",
+        "status": "observation",
+        "purpose": "description",
+        "access": "read",
+        "limitations": "",
+        "excerpt": "a signed-in user who crafts API calls can still edit another guild's channels/roles",
+        "derived_from": []
+      }
+    ],
+    "system": {
+      "assets": [],
+      "actors": [],
+      "data": [],
+      "zones": [],
+      "boundaries": [],
+      "flows": [],
+      "entry_points": [],
+      "states": [],
+      "dependencies": []
+    },
+    "methods": [],
+    "threats": [],
+    "controls": [],
+    "requirements": [],
+    "risks": [],
+    "attack_trees": [],
+    "attack_paths": [],
+    "visualizations": [],
+    "coverage": [
+      {
+        "id": "CV-01",
+        "target_ref": null,
+        "method_ref": null,
+        "lens": "inspection-coverage",
+        "status": "partial",
+        "reason": "Project revision c1ceeda; full reads of schema, migrations, middleware, Next config, auth callback, all API routes, supabase/plan/data/discord/setup/constants libs, guild shell, server picker, landing, layout, overview/billing/settings/setup/aliases pages, and bot database/main/billing. Partial reads of maze page, team-setup, aliases page, bot maze/team/admin/war. Not read: most UI components, lib utilities, war page, help cog, tests, scripts, docs; .env excluded. No live execution."
+      },
+      {
+        "id": "CV-02",
+        "target_ref": null,
+        "method_ref": null,
+        "lens": "run-configuration",
+        "status": "not_applicable",
+        "reason": "MODE=deep; REVIEW_SCOPE=security; ARCHITECTURE=web (basename of quick/web.md); METHODS=[] (none requested); PRIVACY_PROFILES=[] (none requested, privacy out of scope); deep stage schedule 00-05 in order with no method fragments scheduled and no method execution claimed."
+      },
+      {
+        "id": "CV-H-system",
+        "target_ref": null,
+        "method_ref": null,
+        "lens": "handoff:system",
+        "status": "not_applicable",
+        "reason": "The system model is not built in this stage; all system collections are intentionally empty. This is a handoff disposition, not an assurance statement."
+      },
+      {
+        "id": "CV-H-methods",
+        "target_ref": null,
+        "method_ref": null,
+        "lens": "handoff:methods",
+        "status": "not_applicable",
+        "reason": "No methods records are produced at this stage; the collection was evaluated as empty. This is a handoff disposition, not an assurance statement."
+      },
+      {
+        "id": "CV-H-threats",
+        "target_ref": null,
+        "method_ref": null,
+        "lens": "handoff:threats",
+        "status": "not_applicable",
+        "reason": "No threats records are produced at this stage; the collection was evaluated as empty. This is a handoff disposition, not an assurance statement."
+      },
+      {
+        "id": "CV-H-controls",
+        "target_ref": null,
+        "method_ref": null,
+        "lens": "handoff:controls",
+        "status": "not_applicable",
+        "reason": "No controls records are produced at this stage; the collection was evaluated as empty. This is a handoff disposition, not an assurance statement."
+      },
+      {
+        "id": "CV-H-requirements",
+        "target_ref": null,
+        "method_ref": null,
+        "lens": "handoff:requirements",
+        "status": "not_applicable",
+        "reason": "No requirements records are produced at this stage; the collection was evaluated as empty. This is a handoff disposition, not an assurance statement."
+      },
+      {
+        "id": "CV-H-risks",
+        "target_ref": null,
+        "method_ref": null,
+        "lens": "handoff:risks",
+        "status": "not_applicable",
+        "reason": "No risks records are produced at this stage; the collection was evaluated as empty. This is a handoff disposition, not an assurance statement."
+      },
+      {
+        "id": "CV-H-attack_trees",
+        "target_ref": null,
+        "method_ref": null,
+        "lens": "handoff:attack_trees",
+        "status": "not_applicable",
+        "reason": "No attack_trees records are produced at this stage; the collection was evaluated as empty. This is a handoff disposition, not an assurance statement."
+      },
+      {
+        "id": "CV-H-attack_paths",
+        "target_ref": null,
+        "method_ref": null,
+        "lens": "handoff:attack_paths",
+        "status": "not_applicable",
+        "reason": "No attack_paths records are produced at this stage; the collection was evaluated as empty. This is a handoff disposition, not an assurance statement."
+      },
+      {
+        "id": "CV-H-visualizations",
+        "target_ref": null,
+        "method_ref": null,
+        "lens": "handoff:visualizations",
+        "status": "not_applicable",
+        "reason": "No visualizations records are produced at this stage; the collection was evaluated as empty. This is a handoff disposition, not an assurance statement."
+      },
+      {
+        "id": "CV-H-conflicts",
+        "target_ref": null,
+        "method_ref": null,
+        "lens": "handoff:conflicts",
+        "status": "not_applicable",
+        "reason": "No conflicts records are produced at this stage; the collection was evaluated as empty. This is a handoff disposition, not an assurance statement."
+      },
+      {
+        "id": "CV-H-gaps",
+        "target_ref": null,
+        "method_ref": null,
+        "lens": "handoff:gaps",
+        "status": "not_applicable",
+        "reason": "No gaps records are produced at this stage; the collection was evaluated as empty. This is a handoff disposition, not an assurance statement."
+      },
+      {
+        "id": "CV-H-treatments",
+        "target_ref": null,
+        "method_ref": null,
+        "lens": "handoff:treatments",
+        "status": "not_applicable",
+        "reason": "No treatments records are produced at this stage; the collection was evaluated as empty. This is a handoff disposition, not an assurance statement."
+      },
+      {
+        "id": "CV-H-verification",
+        "target_ref": null,
+        "method_ref": null,
+        "lens": "handoff:verification",
+        "status": "not_applicable",
+        "reason": "No verification records are produced at this stage; the collection was evaluated as empty. This is a handoff disposition, not an assurance statement."
+      },
+      {
+        "id": "CV-H-decisions",
+        "target_ref": null,
+        "method_ref": null,
+        "lens": "handoff:decisions",
+        "status": "not_applicable",
+        "reason": "No decisions records are produced at this stage; the collection was evaluated as empty. This is a handoff disposition, not an assurance statement."
+      },
+      {
+        "id": "CV-H-identity_map",
+        "target_ref": null,
+        "method_ref": null,
+        "lens": "handoff:identity_map",
+        "status": "not_applicable",
+        "reason": "No identity_map records are produced at this stage; the collection was evaluated as empty. This is a handoff disposition, not an assurance statement."
+      },
+      {
+        "id": "CV-H-changes",
+        "target_ref": null,
+        "method_ref": null,
+        "lens": "handoff:changes",
+        "status": "not_applicable",
+        "reason": "changes is the per-stage parent delta declaration array, not an analytical collection; it is exempt from record coverage and is populated after stage 00."
+      }
+    ],
+    "conflicts": [],
+    "gaps": [],
+    "treatments": [],
+    "verification": [],
+    "decisions": [],
+    "changes": [],
+    "identity_map": []
+  }
+}
