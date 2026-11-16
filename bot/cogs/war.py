@@ -1,6 +1,7 @@
 import discord
 from discord.ext import commands
 from datetime import datetime, timezone, timedelta
+import os
 import re
 import time
 import asyncio
@@ -36,6 +37,12 @@ DONE_PLAIN_RE = re.compile(
 DONE_ANY_RE = re.compile(r"\b(?:(\d+)\s+)?attacks?\s+done\b", re.I)
 # Trailing punctuation and a reaction emoji still feel like a plain message to a player.
 DONE_DECORATION = " \t\r\n.!?,;:~✅✔👍💪🔥🎯🚀❤\ufe0f"
+
+
+def upgrade_text(guild_id):
+    """Where an unpaid server is sent to upgrade (link omitted if DASHBOARD_URL is unset)."""
+    base = os.getenv("DASHBOARD_URL", "").rstrip("/")
+    return f"{base}/dashboard/{guild_id}/billing" if base else "the dashboard"
 
 
 def parse_done_report(content):
@@ -823,6 +830,13 @@ class WarTracker(commands.Cog):
                     await asyncio.sleep(60)
                     continue
 
+                # Unpaid servers get no scheduled announcements or board edits.
+                # Nothing is marked as sent, so reminders resume once they upgrade.
+                guild_id = war.get("guild_id") or getattr(getattr(channel, "guild", None), "id", None)
+                if guild_id and not await asyncio.to_thread(check_premium_status, guild_id):
+                    await asyncio.sleep(60)
+                    continue
+
                 war_end = start + WAR
                 sent = _sent_keys(war)
                 changed = False
@@ -1371,7 +1385,8 @@ class WarTracker(commands.Cog):
             if not await asyncio.to_thread(check_premium_status, guild.id):
                 return await self._reply_ephemeral(
                     interaction,
-                    "❌ This server's trial has expired. Please upgrade via the dashboard.")
+                    "🔒 This server's free trial has ended, so attack logging is locked. "
+                    f"Upgrade to unlock it: {upgrade_text(guild.id)}")
 
             async with self.locks[channel_id]:
                 war = await get_war(channel_id)
@@ -1912,6 +1927,15 @@ class WarTracker(commands.Cog):
         if not DONE_ANY_RE.search(text): return
         # This path bypasses the command-level premium gate in main.py.
         if not await asyncio.to_thread(check_premium_status, message.guild.id):
+            # Only answer a clean report, so ordinary chat is never nagged.
+            if parse_done_report(text)[0]:
+                try:
+                    await message.reply(
+                        "🔒 This server's free trial has ended, so attack logging is locked. "
+                        f"Upgrade to unlock it: {upgrade_text(message.guild.id)}",
+                        mention_author=False)
+                except discord.HTTPException:
+                    pass
             return
 
         plain, reported = parse_done_report(text)
@@ -1968,6 +1992,7 @@ class WarTracker(commands.Cog):
         guild = self.bot.get_guild(payload.guild_id)
         reactor = guild.get_member(payload.user_id) if guild else None
         if not reactor or not await is_team_staff(reactor, payload.channel_id): return
+        if not await asyncio.to_thread(check_premium_status, guild.id): return
 
         async with self.locks[payload.channel_id]:
             war = await get_war(payload.channel_id)

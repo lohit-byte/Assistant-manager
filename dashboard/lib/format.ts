@@ -1,5 +1,5 @@
 import { MAZE_WINDOWS, type MazeWindow } from './constants'
-import type { Alias, Id, War } from './types'
+import type { Alias, Guild, Id, War } from './types'
 
 export function cn(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(' ')
@@ -9,6 +9,25 @@ export function toDate(value: string | number | Date | null | undefined): Date |
   if (value === null || value === undefined || value === '') return null
   const date = value instanceof Date ? value : new Date(value)
   return Number.isNaN(date.getTime()) ? null : date
+}
+
+/**
+ * True while the server may save changes: an unexpired trial or paid plan that is not
+ * blacklisted. Mirrors `guild_is_active()` in the database, which is what actually
+ * enforces it; this copy only lets the UI explain why saving is locked.
+ */
+export function isGuildActive(guild: Pick<Guild, 'premium_status' | 'premium_ends_at' | 'trial_ends_at'> & { is_blacklisted?: boolean | null }): boolean {
+  if (guild.is_blacklisted) return false
+  const now = Date.now()
+  if (guild.premium_status === 'premium') {
+    const end = toDate(guild.premium_ends_at)
+    return !end || end.getTime() > now
+  }
+  if (guild.premium_status === 'trial') {
+    const end = toDate(guild.trial_ends_at)
+    return !!end && end.getTime() > now
+  }
+  return false
 }
 
 export function formatDateTime(value: string | number | Date | null | undefined): string {

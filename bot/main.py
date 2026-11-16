@@ -141,7 +141,11 @@ async def premium_gate(ctx):
             pass
         return False
     if not ok:
-        await ctx.send("❌ This server's 7-day trial has expired or the server is blocked. Please upgrade via the dashboard.")
+        base = os.getenv("DASHBOARD_URL", "").rstrip("/")
+        link = f"{base}/dashboard/{ctx.guild.id}/billing" if base else "the dashboard"
+        await ctx.send(
+            "🔒 Commands are locked: this server's free trial has ended (or the server is "
+            f"blocked). Upgrade to unlock the bot: {link}")
     return ok
 
 @bot.command(name="force")

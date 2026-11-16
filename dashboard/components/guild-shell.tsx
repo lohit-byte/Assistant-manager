@@ -20,6 +20,7 @@ import {
   Crown,
   ExternalLink,
   Eye,
+  Lock,
   LayoutDashboard,
   LifeBuoy,
   LogOut,
@@ -39,7 +40,7 @@ import { createClient, signOutToHome } from '@/lib/supabase/client'
 import { canManageGuild, DiscordApiError, discordIdFromSession, fetchDiscordGuilds, type DiscordGuild } from '@/lib/discord'
 import { BOT_INVITE_URL, DISCORD_GUILD_ICON, PLAN_META, SUPPORT_EMAIL } from '@/lib/constants'
 import { getGuild, isAliasMember, listTeamCaptains, listTeams } from '@/lib/data'
-import { cn, toDate } from '@/lib/format'
+import { cn, isGuildActive, toDate } from '@/lib/format'
 import type { Guild, Team } from '@/lib/types'
 import { Badge, Button, Card, CardBody, Spinner, buttonClass } from '@/components/ui'
 import { BrandMark } from '@/components/brand'
@@ -56,6 +57,11 @@ interface GuildContextValue {
    * so they are not read-only; `canManageChannel` decides each control.
    */
   readOnly: boolean
+  /**
+   * True when the server has no active plan (trial ended / premium expired): everything is
+   * visible but saving is refused by the database. Staff can still reach Billing.
+   */
+  locked: boolean
   /** The guild's teams, loaded once so every page can scope edits and links. */
   teams: Team[]
   /** Ids of the teams this viewer captains (empty for staff). */
@@ -432,9 +438,12 @@ export default function GuildShell({
     }
   }, [guildId])
 
+  const locked = guild ? !isGuildActive(guild) : false
+
   const canManageChannel = useCallback(
     (channelId: string | null | undefined): boolean => {
       if (!channelId) return false
+      if (locked) return false
       if (isStaff) return true
       const id = String(channelId)
       return teams.some(
@@ -443,7 +452,7 @@ export default function GuildShell({
           String(team.war_channel_id) === id,
       )
     },
-    [captainTeamIds, isStaff, teams],
+    [captainTeamIds, isStaff, locked, teams],
   )
 
   const context = useMemo<GuildContextValue | null>(
@@ -454,13 +463,14 @@ export default function GuildShell({
             guild,
             isStaff,
             readOnly,
+            locked,
             teams,
             captainTeamIds,
             canManageChannel,
             refresh,
           }
         : null,
-    [canManageChannel, captainTeamIds, guild, guildId, isStaff, readOnly, refresh, teams],
+    [canManageChannel, captainTeamIds, guild, guildId, isStaff, locked, readOnly, refresh, teams],
   )
 
   if (loading) {
@@ -727,6 +737,28 @@ export default function GuildShell({
             </header>
 
             <main id="main" className="mx-auto max-w-7xl px-4 py-7 sm:px-6 lg:px-10 lg:py-9">
+              {context.locked ? (
+                <div className="mb-6 flex items-start gap-2.5 rounded-sm border border-red-500/30 bg-red-500/[0.06] px-4 py-3">
+                  <Lock className="mt-0.5 h-4 w-4 shrink-0 text-red-300" aria-hidden />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-red-300">
+                      View only — upgrade to make changes
+                    </p>
+                    <p className="mt-0.5 text-sm text-slate-400">
+                      This server&apos;s trial has ended. You can still look at everything, but
+                      changes can&apos;t be saved and the bot&apos;s commands are paused until a plan is active.
+                    </p>
+                    {context.isStaff ? (
+                      <Link
+                        href={`/dashboard/${guildId}/billing`}
+                        className="mt-2 inline-block font-mono text-[11px] font-medium uppercase tracking-[0.1em] text-accent-300 hover:text-accent-200"
+                      >
+                        Upgrade now →
+                      </Link>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
               {context.readOnly ? (
                 <div className="mb-6 flex items-start gap-2.5 rounded-sm border border-steel-500/30 bg-steel-500/[0.06] px-4 py-3">
                   <Eye className="mt-0.5 h-4 w-4 shrink-0 text-steel-300" aria-hidden />

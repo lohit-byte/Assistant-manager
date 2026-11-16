@@ -16,8 +16,16 @@ import type {
   Warning,
 } from './types'
 
-function throwIfError(error: { message: string } | null, context: string): void {
-  if (error) throw new Error(`${context}: ${error.message}`)
+function throwIfError(error: { message: string; code?: string } | null, context: string): void {
+  if (!error) return
+  // Postgres refuses writes from servers without an active plan (RLS policy
+  // `*_write_active`); explain that instead of showing a raw policy error.
+  if (error.code === '42501' || /row-level security/i.test(error.message)) {
+    throw new Error(
+      `${context}: this server's trial has ended, so changes can't be saved. Upgrade on the Billing page to unlock editing.`,
+    )
+  }
+  throw new Error(`${context}: ${error.message}`)
 }
 
 function cleanSnowflake(value: string | null | undefined): string | null {

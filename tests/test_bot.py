@@ -511,6 +511,7 @@ def test_help_works_when_trial_expired(clean_db):
 
     ctx.command = types.SimpleNamespace(name="war")
     assert run(botmain.premium_gate(ctx)) is False
+    assert any("Upgrade" in text and f"/dashboard/{GUILD}/billing" in text for text in ctx.texts)
 
 
 def test_maze_start_schedules_and_signature(clean_db):
@@ -2235,7 +2236,7 @@ def test_expired_server_does_not_log_attacks_from_a_message(clean_db):
     run(war_cog().on_message(message))
 
     assert db.one("wars", channel_id=CHANNEL)["attack_counts"] == {}
-    assert not message.replies
+    assert len(message.replies) == 1 and "Upgrade" in message.replies[0]
 
 
 def test_expired_server_does_not_log_attacks_from_the_button(clean_db):
