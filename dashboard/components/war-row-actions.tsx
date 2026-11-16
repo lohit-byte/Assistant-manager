@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, type KeyboardEvent } from 'react'
-import { AlertTriangle, Plus, Trash2, UserPlus, X } from 'lucide-react'
+import { AlertTriangle, Plus, Trash2, X } from 'lucide-react'
 import { Button, TextInput } from '@/components/ui'
 
 /**
@@ -30,7 +30,7 @@ export interface WarRowActionsCellProps {
 }
 
 const TAP =
-  'inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-sm border border-transparent text-slate-400 transition-colors hover:border-white/[0.14] hover:text-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 disabled:cursor-not-allowed disabled:opacity-50'
+  'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-transparent text-slate-500 transition-colors hover:border-white/[0.14] hover:text-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 disabled:cursor-not-allowed disabled:opacity-50'
 
 /** The actions `<td>`: the `+` that opens the drawer, and the bin when the player is listed. */
 export function WarRowActionsCell({
@@ -44,7 +44,7 @@ export function WarRowActionsCell({
   onRemove,
 }: WarRowActionsCellProps) {
   return (
-    <td className="px-1 py-1 text-right">
+    <td className="px-1 py-0.5 text-right">
       <div className="flex items-center justify-end">
         <button
           type="button"
@@ -130,14 +130,14 @@ export function WarRowDrawer({
   }
 
   return (
-    <tr id={id} className="bg-slate-950/70">
-      <td colSpan={colSpan} className="px-2 py-3">
+    <tr id={id} className="bg-white/[0.015]">
+      <td colSpan={colSpan} className="px-2 py-2.5">
         <div
           ref={ref}
           role="group"
           aria-label={`Actions for ${alias}`}
           onKeyDown={onKeyDown}
-          className="border border-white/[0.1] bg-ink-950/60 px-3 py-3"
+          className="border border-white/[0.08] bg-ink-950/50 px-3 py-3"
         >
           {!hasDiscordId ? (
             <div className="flex items-start justify-between gap-3">
@@ -153,22 +153,22 @@ export function WarRowDrawer({
                 <Button
                   size="sm"
                   variant="secondary"
-                  className="min-h-[40px]"
+                  className="min-h-[36px]"
                   onClick={onAdd}
                   disabled={addBlockedReason !== null}
                   loading={busy === 'add'}
                 >
-                  <UserPlus className="h-3.5 w-3.5" aria-hidden /> Add to missing
+                  Add to missing
                 </Button>
                 {canWarn ? (
                   <Button
                     size="sm"
                     variant="secondary"
-                    className="min-h-[40px]"
+                    className="min-h-[36px]"
                     onClick={onWarnOpen}
                     aria-expanded={warnOpen}
                   >
-                    <AlertTriangle className="h-3.5 w-3.5" aria-hidden /> Warn player
+                    Warn player
                   </Button>
                 ) : null}
                 <span className="ml-auto">
@@ -177,8 +177,8 @@ export function WarRowDrawer({
               </div>
 
               {addBlockedReason ? (
-                <p className="text-xs leading-relaxed text-slate-500">
-                  Add to missing is unavailable: {addBlockedReason}
+                <p className="text-[11.5px] leading-4 text-slate-500">
+                  Cannot add: {addBlockedReason}
                 </p>
               ) : null}
 
@@ -193,14 +193,14 @@ export function WarRowDrawer({
                         onWarnSubmit()
                       }
                     }}
-                    placeholder="Reason for warning…"
+                    placeholder="Reason"
                     aria-label={`Reason for warning ${alias}`}
-                    className="min-h-[40px] sm:flex-1"
+                    className="min-h-[36px] sm:flex-1"
                   />
                   <div className="flex gap-2">
                     <Button
                       size="sm"
-                      className="min-h-[40px] flex-1 sm:flex-none"
+                      className="min-h-[36px] flex-1 sm:flex-none"
                       onClick={onWarnSubmit}
                       loading={busy === 'warn'}
                     >
@@ -209,7 +209,7 @@ export function WarRowDrawer({
                     <Button
                       size="sm"
                       variant="ghost"
-                      className="min-h-[40px] flex-1 sm:flex-none"
+                      className="min-h-[36px] flex-1 sm:flex-none"
                       onClick={onClose}
                     >
                       Cancel

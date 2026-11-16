@@ -6,19 +6,13 @@ import { ArrowLeft, RefreshCw } from 'lucide-react'
 import { useGuild } from '@/components/guild-shell'
 import { StaffOnlyPanel } from '@/components/staff-only'
 import { TeamSetup } from '@/components/team-setup'
-import {
-  Alert,
-  Button,
-  PageHeader,
-  Spinner,
-  buttonClass,
-} from '@/components/ui'
+import { Alert, Button, PageHeader, Spinner, buttonClass } from '@/components/ui'
 import { getTeamsOverview } from '@/lib/data'
 import { createClient } from '@/lib/supabase/client'
 import type { Alias, TeamCaptain } from '@/lib/types'
 
 /**
- * Staff-only Server setup page: the one place for per-subteam war channels, captains and
+ * Staff-only server setup page: the one place for per-subteam war channels, captains and
  * the guild-level roles the bot treats as staff. TeamSetup owns every write; this page only
  * loads the extra data it needs and keeps it fresh after each save.
  */
@@ -78,11 +72,10 @@ function SetupContent() {
   }, [load, refresh])
 
   return (
-    <div>
+    <div className="max-w-5xl">
       <PageHeader
-        eyebrow="Manage"
         title="Server setup"
-        description="Everything server-wide in one place: each subteam’s war channel, its captains, and the staff and helper roles the bot reads. Changes apply in Discord immediately."
+        description="Staff roles, war channels and captains for this server"
         actions={
           <>
             <Link href={`/dashboard/${guildId}`} className={buttonClass('ghost', 'sm')}>
@@ -103,13 +96,13 @@ function SetupContent() {
       />
 
       {error ? (
-        <Alert tone="amber" className="mb-6" title="Could not load the team snapshot">
-          {error} The staff role fields below still work — reload once the database is reachable.
+        <Alert tone="amber" className="mb-4" title="Could not load the team snapshot">
+          {error} The role fields still save.
         </Alert>
       ) : null}
 
       {loading ? (
-        <Spinner label="Loading teams and channels…" />
+        <Spinner label="Loading team data" />
       ) : (
         <TeamSetup
           guild={guild}

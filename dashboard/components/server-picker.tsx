@@ -25,8 +25,7 @@ import {
   Alert,
   Badge,
   Button,
-  Card,
-  CardBody,
+  EmptyState,
   PageHeader,
   Spinner,
   TextInput,
@@ -153,10 +152,10 @@ export default function ServerPicker() {
   return (
     <div className="relative min-h-screen bg-ink-950 text-slate-100">
       <div className="bg-blueprint pointer-events-none absolute inset-x-0 top-0 h-72 opacity-60" aria-hidden />
-      <div className="relative mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:py-14">
-        <div className="mb-10 flex items-center justify-between border-b border-white/[0.1] pb-5">
+      <div className="relative mx-auto max-w-3xl px-4 py-10 sm:px-6 lg:py-14">
+        <div className="mb-8 flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.09] pb-4">
           <Wordmark />
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
             <Button
               variant="ghost"
               size="sm"
@@ -179,185 +178,175 @@ export default function ServerPicker() {
         </div>
 
         <main id="main">
-        <PageHeader
-          eyebrow="00 / Server selection"
-          title="Choose a server"
-          description={`Pick a server to open its dashboard. You have access to ${cards.length} ${cards.length === 1 ? 'server' : 'servers'}${memberViews ? `, ${memberViews} read-only` : ''}${captainServers ? `, ${captainServers} as team captain` : ''}; ${botServers} ${botServers === 1 ? 'has' : 'have'} the bot installed.`}
-          actions={
-            <a
-              href={BOT_INVITE_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={buttonClass('secondary')}
-            >
-              <Plus className="h-4 w-4" />
-              Invite the bot
-            </a>
-          }
-        />
+          <PageHeader
+            title="Choose a server"
+            description={`${cards.length} ${cards.length === 1 ? 'server' : 'servers'} · ${botServers} with the bot`}
+            actions={
+              <a
+                href={BOT_INVITE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={buttonClass('secondary')}
+              >
+                <Plus className="h-4 w-4" />
+                Invite the bot
+              </a>
+            }
+          />
 
-        <div className="mb-6 border border-white/[0.08] bg-white/[0.02] px-4 py-3.5">
-          <p className="mono-label text-slate-500">How this list works</p>
-          <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
-            A server appears here when you have Manage Server or Administrator, captain one of its
-            teams, or hold an alias in a premium server.
+          <p className="mb-5 text-[12px] text-slate-500">
+            Managers, team captains and premium alias members appear here.
           </p>
-          <ul className="mt-2.5 grid gap-x-6 gap-y-1.5 text-xs leading-relaxed text-slate-500 sm:grid-cols-2">
-            <li className="flex flex-wrap items-center gap-2">
-              <Badge tone="red">Bot not added</Badge>
-              <span>The bot is not in this server yet — invite it, then refresh.</span>
-            </li>
-            <li className="flex flex-wrap items-center gap-2">
-              <Badge tone="slate">Read-only</Badge>
-              <span>You hold an alias in a premium server: you can view data but change nothing.</span>
-            </li>
-            <li className="flex flex-wrap items-center gap-2">
-              <Badge tone="blue">Team captain</Badge>
-              <span>You captain a team here: you manage that team’s war channel.</span>
-            </li>
-            <li className="flex flex-wrap items-center gap-2">
-              <Badge tone="purple" dot>Premium</Badge>
-              <span>The plan: Free trial, Premium or Expired. An expired server is paused.</span>
-            </li>
-          </ul>
-        </div>
 
-        {error ? (
-          <Alert tone={error.kind === 'discord' ? 'amber' : 'red'} className="mb-6" title="Could not load servers">
-            <div className="flex flex-wrap items-center gap-3">
-              <span>{error.message}</span>
-              {error.kind === 'discord' ? (
-                <Button size="sm" onClick={signOutToHome}>
-                  Sign in again
-                </Button>
+          {error ? (
+            <Alert tone={error.kind === 'discord' ? 'amber' : 'red'} className="mb-5" title="Could not load servers">
+              <div className="flex flex-wrap items-center gap-3">
+                <span>{error.message}</span>
+                {error.kind === 'discord' ? (
+                  <Button size="sm" onClick={signOutToHome}>
+                    Sign in again
+                  </Button>
+                ) : (
+                  <Button size="sm" variant="secondary" onClick={load}>
+                    Try again
+                  </Button>
+                )}
+              </div>
+            </Alert>
+          ) : null}
+
+          {loading ? (
+            <Spinner label="Loading your servers" />
+          ) : (
+            <>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="relative w-full sm:max-w-xs">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+                  <TextInput
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    placeholder="Search"
+                    className="pl-9"
+                    aria-label="Search servers"
+                  />
+                </div>
+                {memberViews || captainServers ? (
+                  <span className="text-[11.5px] text-slate-500">
+                    {memberViews ? `${memberViews} read-only` : null}
+                    {memberViews && captainServers ? ' · ' : null}
+                    {captainServers ? `${captainServers} as captain` : null}
+                  </span>
+                ) : null}
+              </div>
+
+              {filtered.length === 0 ? (
+                <EmptyState
+                  icon={<Server className="h-7 w-7" />}
+                  title={cards.length === 0 ? 'No servers' : 'No matching servers'}
+                  description={
+                    cards.length === 0
+                      ? 'Manage Server, a captain assignment or a premium alias is needed to see a server here.'
+                      : 'Try a different search term.'
+                  }
+                  action={
+                    cards.length === 0 ? (
+                      <a
+                        href={BOT_INVITE_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={buttonClass('secondary', 'sm')}
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        Add the bot to a server
+                      </a>
+                    ) : null
+                  }
+                />
               ) : (
-                <Button size="sm" variant="secondary" onClick={load}>
-                  Try again
-                </Button>
-              )}
-            </div>
-          </Alert>
-        ) : null}
+                <div className="border-t border-white/[0.07]">
+                  {filtered.map(({ guild, row, readOnly, captain }) => {
+                    const meta = PLAN_META[row?.premium_status ?? ''] ?? null
+                    const daysLeft =
+                      row?.premium_status === 'trial' && row.trial_ends_at
+                        ? Math.max(
+                            0,
+                            Math.ceil(
+                              ((toDate(row.trial_ends_at)?.getTime() ?? Date.now()) - Date.now()) /
+                                86_400_000,
+                            ),
+                          )
+                        : null
 
-        {loading ? (
-          <Spinner label="Loading your servers…" />
-        ) : (
-          <>
-            <div className="relative mb-5">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-              <TextInput
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search by name or ID…"
-                className="pl-9"
-                aria-label="Search servers"
-              />
-            </div>
-
-            {filtered.length === 0 ? (
-              <Card>
-                <CardBody className="py-14 text-center">
-                  <Server className="mx-auto mb-3 h-8 w-8 text-slate-600" />
-                  <p className="font-semibold text-slate-300">
-                    {cards.length === 0 ? 'No servers found' : 'No matching servers'}
-                  </p>
-                  <p className="mx-auto mt-1 max-w-md text-sm text-slate-500">
-                    {cards.length === 0
-                      ? 'You need the Manage Server or Administrator permission, a team captain assignment, or an alias in a premium server, to see it here.'
-                      : 'Try a different search term.'}
-                  </p>
-                  {cards.length === 0 ? (
-                    <a
-                      href={BOT_INVITE_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={buttonClass('primary', 'md', 'mt-5')}
-                    >
-                      <ExternalLink className="h-4 w-4" />
-                      Add the bot to a server
-                    </a>
-                  ) : null}
-                </CardBody>
-              </Card>
-            ) : (
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {filtered.map(({ guild, row, readOnly, captain }) => {
-                  const meta = PLAN_META[row?.premium_status ?? ''] ?? null
-                  const daysLeft =
-                    row?.premium_status === 'trial' && row.trial_ends_at
-                      ? Math.max(
-                          0,
-                          Math.ceil(
-                            ((toDate(row.trial_ends_at)?.getTime() ?? Date.now()) - Date.now()) /
-                              86_400_000,
-                          ),
-                        )
-                      : null
-
-                  return (
-                    <button
-                      key={guild.id}
-                      type="button"
-                      onClick={() => router.push(`/dashboard/${guild.id}`)}
-                      className="surface group flex flex-col p-5 text-left transition-all hover:-translate-y-0.5 hover:border-white/[0.14]"
-                    >
-                      <div className="flex items-start gap-3">
+                    return (
+                      <button
+                        key={guild.id}
+                        type="button"
+                        onClick={() => router.push(`/dashboard/${guild.id}`)}
+                        className="group flex w-full items-center gap-3 border-b border-white/[0.07] py-3 text-left transition-colors hover:bg-white/[0.02]"
+                      >
                         {guild.icon ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img
                             src={DISCORD_GUILD_ICON(guild.id, guild.icon)}
                             alt=""
-                            className="h-12 w-12 rounded-xl border border-white/[0.08] object-cover"
+                            className="h-9 w-9 shrink-0 rounded-sm border border-white/[0.08] object-cover"
                           />
                         ) : (
-                          <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-white/[0.08] bg-white/[0.04]">
-                            <Server className="h-6 w-6 text-slate-400" />
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-white/[0.08] bg-white/[0.03]">
+                            <Server className="h-4 w-4 text-slate-400" />
                           </div>
                         )}
                         <div className="min-w-0 flex-1">
-                          <p className="truncate font-semibold text-slate-50">{guild.name}</p>
-                          <p className="truncate font-mono text-xs text-slate-500">{guild.id}</p>
+                          <p className="truncate text-[13.5px] font-medium text-slate-100">{guild.name}</p>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+                            <span className="data-mono text-[11.5px] text-slate-500">{guild.id}</span>
+                            {!row ? (
+                              <Badge tone="red" dot>
+                                Bot not added
+                              </Badge>
+                            ) : row.is_blacklisted ? (
+                              <Badge tone="red" dot>Blacklisted</Badge>
+                            ) : meta ? (
+                              <Badge tone={meta.tone} dot>
+                                {meta.label}
+                              </Badge>
+                            ) : (
+                              <Badge tone="slate" dot>Unknown plan</Badge>
+                            )}
+                            {readOnly ? (
+                              <Badge tone="slate" dot>
+                                Read-only
+                              </Badge>
+                            ) : null}
+                            {captain ? (
+                              <Badge tone="blue" dot>
+                                Team captain
+                              </Badge>
+                            ) : null}
+                            {daysLeft !== null ? (
+                              <span className="text-[11.5px] text-slate-500">{daysLeft}d left</span>
+                            ) : null}
+                          </div>
                         </div>
-                        <ArrowRight className="h-4 w-4 shrink-0 text-slate-600 transition-transform group-hover:translate-x-0.5 group-hover:text-accent-300" />
-                      </div>
+                        <ArrowRight className="h-4 w-4 shrink-0 text-slate-600 transition-colors group-hover:text-slate-300" />
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </>
+          )}
 
-                      <div className="mt-4 flex flex-wrap items-center gap-2">
-                        {!row ? (
-                          <Badge tone="red">Bot not added</Badge>
-                        ) : row.is_blacklisted ? (
-                          <Badge tone="red">Blacklisted</Badge>
-                        ) : meta ? (
-                          <Badge tone={meta.tone} dot>
-                            {meta.label}
-                          </Badge>
-                        ) : (
-                          <Badge tone="slate">Unknown plan</Badge>
-                        )}
-                        {readOnly ? <Badge tone="slate">Read-only</Badge> : null}
-                        {captain ? <Badge tone="blue">Team captain</Badge> : null}
-                        {daysLeft !== null ? (
-                          <span className="text-xs text-slate-500">{daysLeft}d left</span>
-                        ) : null}
-                      </div>
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-          </>
-        )}
-
-        <p className="mt-8 text-xs leading-relaxed text-slate-600">
-          Missing a server? Invite the bot, refresh, and check that you have Manage Server in
-          Discord. Still stuck? Email{' '}
-          <a
-            href={`mailto:${SUPPORT_EMAIL}?subject=Dashboard%20access%20help`}
-            className="text-accent-300 underline decoration-accent-500/40 underline-offset-4 hover:text-accent-200"
-          >
-            {SUPPORT_EMAIL}
-          </a>{' '}
-          with your server ID.
-        </p>
+          <p className="mt-6 text-[11.5px] leading-5 text-slate-600">
+            Missing a server? Invite the bot, refresh, and check Manage Server in Discord. Email{' '}
+            <a
+              href={`mailto:${SUPPORT_EMAIL}?subject=Dashboard%20access%20help`}
+              className="text-slate-500 underline decoration-white/20 underline-offset-4 transition-colors hover:text-slate-300"
+            >
+              {SUPPORT_EMAIL}
+            </a>{' '}
+            with your server ID.
+          </p>
         </main>
       </div>
     </div>

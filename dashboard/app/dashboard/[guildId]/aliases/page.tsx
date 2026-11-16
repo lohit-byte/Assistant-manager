@@ -1,11 +1,10 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Check, Pencil, Plus, RefreshCw, Search, Trash2, UserRound, Users, X } from 'lucide-react'
+import { Check, Pencil, Plus, RefreshCw, Search, Trash2, Users, X } from 'lucide-react'
 import { useGuild } from '@/components/guild-shell'
 import {
   Alert,
-  Badge,
   Button,
   Card,
   CardBody,
@@ -69,10 +68,7 @@ function AliasesContent() {
       await addAlias(createClient(), guildId, discordId, name)
       setAliases(await listAliases(createClient(), guildId))
       setAliasName(''); setDiscordId('')
-      toast.success(
-        `Alias “${name}” saved.`,
-        'War lists use this name instead of an @mention, so nobody gets pinged.',
-      )
+      toast.success(`Alias “${name}” saved`)
     } catch (caught) { setFeedback({ tone: 'red', text: 'Could not save alias.' }) }
     finally { setBusy(null) }
   }
@@ -83,10 +79,7 @@ function AliasesContent() {
     try {
       await deleteAlias(createClient(), alias.id)
       setAliases((current) => current.filter((item) => item.id !== alias.id))
-      toast.success(
-        `Alias “${alias.alias_name}” deleted.`,
-        'It is gone from future war lists. Past war history stays under the name.',
-      )
+      toast.success(`Alias “${alias.alias_name}” deleted`)
     } catch (caught) { setFeedback({ tone: 'red', text: 'Could not delete alias.' }) }
     finally { setBusy(null) }
   }
@@ -111,10 +104,7 @@ function AliasesContent() {
       await renameAlias(createClient(), guildId, alias, name)
       setAliases(await listAliases(createClient(), guildId))
       cancelRename()
-      toast.success(
-        `Renamed “${alias.alias_name}” to “${name.toLowerCase()}”.`,
-        'Live war counts, missing and absent lists follow the new name.',
-      )
+      toast.success(`Renamed “${alias.alias_name}” to “${name.toLowerCase()}”`)
     } catch (caught) {
       // A duplicate name comes back as a user-facing message from renameAlias.
       setFeedback({
@@ -126,77 +116,67 @@ function AliasesContent() {
     }
   }
 
-  if (loading) return <div><PageHeader title="Aliases" /><Spinner label="Loading…" /></div>
+  if (loading) return <div><PageHeader title="Aliases" /><Spinner label="Loading aliases" /></div>
 
   return (
-    <div>
+    <div className="max-w-4xl">
       <PageHeader
-        eyebrow="Roster"
         title="Aliases"
-        description="Map in-game names to Discord users. War lists use the alias instead of an @mention, so you can list players safely without pinging anyone. Renaming keeps the player’s live war counts and lists attached."
-        actions={<Button variant="secondary" onClick={() => load('refresh')}><RefreshCw className="h-4 w-4" /> Refresh</Button>}
+        description="In-game names used in war lists instead of Discord mentions"
+        actions={<Button variant="secondary" size="sm" onClick={() => load('refresh')}><RefreshCw className="h-3.5 w-3.5" /> Refresh</Button>}
       />
 
-      {feedback && <Alert tone={feedback.tone} className="mb-6" onDismiss={() => setFeedback(null)}>{feedback.text}</Alert>}
+      {feedback && <Alert tone={feedback.tone} className="mb-4" onDismiss={() => setFeedback(null)}>{feedback.text}</Alert>}
 
-      <Card className="mb-6">
-        <CardHeader title="Add or update alias" description="Enter a Discord user ID and the name they use in game. Saving an alias that already exists updates its Discord ID; use the pencil to rename instead." icon={<UserRound className="h-5 w-5" />} />
+      <Card className="mb-4">
+        <CardHeader title="Add alias" />
         <CardBody>
-          <div className="grid grid-cols-1 md:grid-cols-[1fr_1fr_auto] gap-3 items-end">
-            <Field label="Discord user ID" hint="Right-click the user in Discord, then Copy ID.">
-              <TextInput value={discordId} onChange={(event) => setDiscordId(event.target.value)} placeholder="e.g. 123456789012345678" inputMode="numeric" />
+          <div className="grid grid-cols-1 items-end gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+            <Field label="Discord user ID" htmlFor="alias-discord-id">
+              <TextInput id="alias-discord-id" value={discordId} onChange={(event) => setDiscordId(event.target.value)} placeholder="Discord ID" inputMode="numeric" className="data-mono" />
             </Field>
-            <Field label="Alias" hint="The name they use in war lists. It is saved lower-case.">
-              <TextInput value={aliasName} onChange={(event) => setAliasName(event.target.value)} placeholder="e.g. lohit" />
+            <Field label="Alias" htmlFor="alias-name">
+              <TextInput id="alias-name" value={aliasName} onChange={(event) => setAliasName(event.target.value)} placeholder="Alias" />
             </Field>
-            <Button onClick={submit} loading={busy === 'add'} disabled={!aliasName.trim() || !discordId.trim()} className="mb-0.5">
+            <Button onClick={submit} loading={busy === 'add'} disabled={!aliasName.trim() || !discordId.trim()} className="justify-self-start">
               <Plus className="h-4 w-4" /> Save
             </Button>
           </div>
-          <p className="mt-3 text-xs leading-relaxed text-slate-500">
-            Save adds the alias, or updates the Discord ID if that alias already exists. Aliases
-            keep war lists readable without mentioning anyone.
-          </p>
         </CardBody>
       </Card>
 
       <Card>
         <CardHeader
           title="Server aliases"
-          description={`${aliases.length} recorded · rename with the pencil to keep war counts and lists`}
-          icon={<Users className="h-5 w-5" />}
-          action={<Badge tone="purple">{filtered.length} shown</Badge>}
+          description={`${aliases.length} ${aliases.length === 1 ? 'alias' : 'aliases'}`}
         />
-        <CardBody className="space-y-4">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-            <TextInput value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search…" aria-label="Search aliases by name or Discord ID" className="pl-9" />
+        <CardBody className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="relative w-full sm:max-w-xs">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+              <TextInput value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search" aria-label="Search aliases by name or Discord ID" className="pl-9" />
+            </div>
+            <span className="text-[11.5px] text-slate-500">{query.trim() ? `${filtered.length} of ${aliases.length}` : null}</span>
           </div>
 
-          <p className="text-xs leading-relaxed text-slate-500">
-            War lists use these names instead of @mentions. Deleting an alias removes it from
-            future lists — past war history stays under the name. Renaming with the pencil keeps
-            live war counts and lists.
-          </p>
-
           {filtered.length === 0 ? (
-            <EmptyState icon={<Users className="h-7 w-7" />} title="No aliases found" description="Add the first alias above." />
+            <EmptyState icon={<Users className="h-7 w-7" />} title="No aliases found" description="Add the first alias above" />
           ) : (
-            <div className="max-h-[560px] overflow-y-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="sticky top-0 z-10 bg-slate-900 text-xs uppercase tracking-wider text-slate-500">
-                  <tr>
-                    <th className="px-3 py-2 font-medium">Alias</th>
-                    <th className="px-3 py-2 font-medium">Discord ID</th>
-                    <th className="px-3 py-2 text-right font-medium">Action</th>
+            <div className="max-h-[560px] overflow-auto">
+              <table className="w-full text-left">
+                <thead className="sticky top-0 z-10 bg-ink-800">
+                  <tr className="border-b border-white/[0.07] text-[11.5px] text-slate-500">
+                    <th className="py-2 pr-3 text-left font-normal">Alias</th>
+                    <th className="w-[210px] px-3 py-2 text-left font-normal">Discord ID</th>
+                    <th className="w-[84px] py-2 pl-3 text-right font-normal">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/70">
+                <tbody>
                   {filtered.map((alias) => {
                     const editing = editingId === alias.id
                     return (
-                      <tr key={alias.id} className="hover:bg-slate-800/30">
-                        <td className="px-3 py-2.5">
+                      <tr key={alias.id} className="border-b border-white/[0.07] transition-colors last:border-0 hover:bg-white/[0.02]">
+                        <td className="py-2.5 pr-3">
                           {editing ? (
                             <div className="flex items-center gap-2">
                               <TextInput
@@ -214,7 +194,7 @@ function AliasesContent() {
                                 type="button"
                                 onClick={() => void saveRename(alias)}
                                 disabled={busy === `rename-${alias.id}`}
-                                className="rounded p-1.5 text-sage-300 hover:bg-sage-500/10"
+                                className="p-1.5 text-sage-300 transition-colors hover:text-sage-200"
                                 aria-label="Save alias name"
                               >
                                 <Check className="h-4 w-4" />
@@ -222,30 +202,30 @@ function AliasesContent() {
                               <button
                                 type="button"
                                 onClick={cancelRename}
-                                className="rounded p-1.5 text-slate-500 hover:bg-white/[0.06] hover:text-slate-200"
+                                className="p-1.5 text-slate-500 transition-colors hover:text-slate-200"
                                 aria-label="Cancel rename"
                               >
                                 <X className="h-4 w-4" />
                               </button>
                             </div>
                           ) : (
-                            <span className="font-medium text-slate-200">{alias.alias_name}</span>
+                            <span className="text-[13px] font-medium text-slate-200">{alias.alias_name}</span>
                           )}
                         </td>
-                        <td className="px-3 py-2.5"><span className="font-mono text-xs text-slate-400">{String(alias.discord_id)}</span></td>
-                        <td className="px-3 py-2.5 text-right">
+                        <td className="px-3 py-2.5"><span className="data-mono text-[12px] text-slate-400">{String(alias.discord_id)}</span></td>
+                        <td className="py-2.5 pl-3 text-right">
                           <div className="flex items-center justify-end gap-1">
                             <button
                               type="button"
                               onClick={() => (editing ? cancelRename() : startRename(alias))}
-                              className="rounded p-1.5 text-slate-500 hover:bg-white/[0.06] hover:text-accent-300"
+                              className="p-1.5 text-slate-500 transition-colors hover:text-slate-100"
                               aria-label={`Rename ${alias.alias_name}`}
                               title="Rename — keeps live war counts and lists"
                             >
-                              <Pencil className="h-4 w-4" />
+                              <Pencil className="h-3.5 w-3.5" />
                             </button>
-                            <button type="button" onClick={() => remove(alias)} disabled={busy === `delete-${alias.id}`} className="rounded p-1.5 text-slate-500 hover:bg-danger-500/10 hover:text-danger-300" aria-label={`Delete ${alias.alias_name}`}>
-                              <Trash2 className="h-4 w-4" />
+                            <button type="button" onClick={() => remove(alias)} disabled={busy === `delete-${alias.id}`} className="p-1.5 text-slate-500 transition-colors hover:text-danger-300" aria-label={`Delete ${alias.alias_name}`}>
+                              <Trash2 className="h-3.5 w-3.5" />
                             </button>
                           </div>
                         </td>

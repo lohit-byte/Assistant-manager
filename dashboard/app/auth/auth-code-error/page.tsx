@@ -14,20 +14,19 @@ export default function AuthErrorPage() {
       id="main"
       className="flex min-h-screen flex-col items-center justify-center gap-4 bg-ink-950 px-6 text-center"
     >
-      <div className="flex h-12 w-12 items-center justify-center border border-danger-500/40 bg-danger-500/[0.08] text-danger-400">
-        <ShieldAlert className="h-6 w-6" />
+      <div className="flex h-9 w-9 items-center justify-center border border-white/[0.1] text-danger-300">
+        <ShieldAlert className="h-4 w-4" />
       </div>
-      <p className="mono-label text-danger-400">Auth / failed</p>
-      <h1 className="display text-3xl text-slate-50">Authentication failed</h1>
-      <p className="max-w-md text-sm leading-relaxed text-slate-400">
-        Discord sign-in did not complete. This usually means the login was cancelled or the OAuth
-        redirect is not configured for this deployment.
+      <h1 className="display text-[19px] text-slate-50">Sign-in failed</h1>
+      <p className="max-w-sm text-[12.5px] leading-5 text-slate-400">
+        Discord did not complete the sign-in. Try again, or check that this deployment allows the
+        OAuth redirect.
       </p>
       <Link
         href="/"
-        className="mt-2 inline-flex items-center border border-accent-500 bg-accent-500 px-4 py-2.5 text-sm font-semibold text-accent-ink transition-colors hover:border-slate-200 hover:bg-slate-200"
+        className="mt-1 inline-flex items-center border border-paper bg-paper px-4 py-2 text-[13px] font-medium text-ink-950 transition-colors hover:border-slate-200 hover:bg-slate-200"
       >
-        Return to sign in
+        Try again
       </Link>
     </main>
   )

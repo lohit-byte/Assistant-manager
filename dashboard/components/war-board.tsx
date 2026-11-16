@@ -230,7 +230,6 @@ export function WarBoard() {
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] px-4 py-3 sm:px-5">
           <p className="mono-label text-slate-500">Sample board. The clock runs live.</p>
-          <span className="mono-label text-slate-600">Switch phases above</span>
         </div>
       </div>
       <figcaption className="mt-3 flex flex-wrap items-center justify-between gap-2">

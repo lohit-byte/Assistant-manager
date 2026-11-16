@@ -257,31 +257,51 @@
   .frame {
     width: 100%;
     margin-inline: auto;
-    max-width: 1440px;
+    max-width: 1400px;
     padding-inline: var(--margin);
   }
 
+  /* The shift line: server / page on the left, plan state and one quiet action on the
+     right. The same strip on every screen is the board's signature. */
+  .shift-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-height: 48px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  /* Sentence-case label. Kept under the old name so page markup did not have to be
+     rewritten when the tracked stencil caps were retired. */
   .mono-label {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    line-height: 1.4;
-    letter-spacing: 0.16em;
-    text-transform: uppercase;
+    font-family: var(--font-archivo);
+    font-size: 11.5px;
+    font-weight: 500;
+    line-height: 1.35;
+    letter-spacing: 0.01em;
     color: var(--muted);
+  }
+
+  /* Figures, ids, clocks and commands: mono is only for data. */
+  .data-mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0;
   }
 
   .display {
     font-family: var(--font-archivo);
-    font-weight: 800;
-    font-stretch: 118%;
-    letter-spacing: -0.035em;
-    line-height: 0.95;
+    font-weight: 600;
+    font-stretch: 108%;
+    letter-spacing: -0.02em;
+    line-height: 1.02;
     text-wrap: balance;
   }
 
   .display-wide {
-    font-stretch: 125%;
-    letter-spacing: -0.045em;
+    font-stretch: 112%;
+    letter-spacing: -0.02em;
   }
 
   .rule {
@@ -396,22 +416,28 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    border: 1px solid rgba(255, 107, 44, 0.35);
-    background: rgba(255, 107, 44, 0.08);
     color: rgb(var(--c-accent-300));
-    padding: 2px 7px;
     font-family: var(--font-mono);
-    font-size: 10px;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
+    font-size: 11px;
+    letter-spacing: 0.02em;
+    text-transform: capitalize;
+  }
+
+  .board-phase::before {
+    content: '';
+    width: 5px;
+    height: 5px;
+    border-radius: 9999px;
+    background: currentColor;
   }
 
   .board-clock {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: clamp(2.6rem, 7vw, 4.35rem);
+    font-size: clamp(2.4rem, 6vw, 3.9rem);
+    font-weight: 400;
     line-height: 1;
-    letter-spacing: -0.055em;
+    letter-spacing: -0.04em;
     color: var(--ink);
   }
 
@@ -443,12 +469,12 @@
   }
 
   .board-switch button {
-    font-family: var(--font-mono);
-    font-size: 10px;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
+    font-family: var(--font-archivo);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0;
     min-height: 28px;
-    padding: 5px 9px;
+    padding: 5px 10px;
     color: var(--muted);
     transition: color 0.16s var(--ease), background 0.16s var(--ease);
   }
@@ -458,8 +484,8 @@
   }
 
   .board-switch button[aria-pressed='true'] {
-    color: var(--accent-ink);
-    background: var(--accent);
+    color: var(--ink);
+    background: var(--wash-strong);
   }
 
   .board-switch button:hover {

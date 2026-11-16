@@ -69,8 +69,8 @@ export interface WheelProps {
   onChange: (value: number) => void
   /** Spoken label, e.g. "Minutes". */
   label: string
-  /** Short unit shown next to the centred value, e.g. "m". */
-  unit: string
+  /** Optional short unit shown next to the centred value, e.g. "m". */
+  unit?: string
   disabled?: boolean
   className?: string
 }
@@ -118,8 +118,8 @@ export const Wheel = memo(function Wheel({
           data-index={absolute}
           role="presentation"
           className={cn(
-            'flex snap-center items-center justify-center text-2xl font-medium tabular-nums text-slate-500',
-            'transition-colors duration-100 data-[selected=true]:font-bold data-[selected=true]:text-accent-200',
+            'flex snap-center items-center justify-center font-mono text-2xl tabular-nums text-slate-600',
+            'transition-colors duration-100 data-[selected=true]:font-medium data-[selected=true]:text-slate-50',
           )}
           style={{
             height: ROW_HEIGHT,
@@ -366,12 +366,12 @@ export const Wheel = memo(function Wheel({
   return (
     <div
       className={cn('relative select-none', className)}
-      style={{ width: COLUMN_WIDTH + UNIT_WIDTH, height: WHEEL_HEIGHT }}
+      style={{ width: COLUMN_WIDTH + (unit ? UNIT_WIDTH : 0), height: WHEEL_HEIGHT }}
     >
       <div
         aria-hidden="true"
         ref={bandRef}
-        className="pointer-events-none absolute left-0 top-1/2 z-10 -translate-y-1/2 rounded-xl border border-accent-500/35 bg-accent-500/[0.08] transition-opacity duration-100"
+        className="pointer-events-none absolute left-0 top-1/2 z-10 -translate-y-1/2 rounded-sm border border-white/[0.12] bg-white/[0.04] transition-opacity duration-100"
         style={{ width: COLUMN_WIDTH, height: ROW_HEIGHT }}
       />
 
@@ -411,13 +411,15 @@ export const Wheel = memo(function Wheel({
         {rowElements}
       </div>
 
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute z-10 text-xs font-semibold text-slate-400"
-        style={{ left: COLUMN_WIDTH + 4, top: '50%', transform: 'translateY(-50%)' }}
-      >
-        {unit}
-      </span>
+      {unit ? (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute z-10 text-xs text-slate-500"
+          style={{ left: COLUMN_WIDTH + 4, top: '50%', transform: 'translateY(-50%)' }}
+        >
+          {unit}
+        </span>
+      ) : null}
     </div>
   )
 })

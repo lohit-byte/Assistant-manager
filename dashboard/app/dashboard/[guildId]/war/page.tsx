@@ -1,15 +1,13 @@
 'use client'
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import {
-  Activity, AlertTriangle, ChevronDown, Clock, Plus, RefreshCw, Save, Swords, Trash2, Trophy, Users,
-} from 'lucide-react'
+import { ChevronDown, RefreshCw, Trash2 } from 'lucide-react'
 import { useGuild } from '@/components/guild-shell'
 import { WarRowActionsCell, WarRowDrawer } from '@/components/war-row-actions'
 import {
   Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState,
-  Field, PageHeader, ProgressBar, Spinner, TextInput, type Tone,
+  Field, PageHeader, Spinner, TextInput, type Tone,
 } from '@/components/ui'
 import {
   addWarning, deleteWarning, getWar, getWarSettings, listAliases, listTeamPlayers,
@@ -23,7 +21,7 @@ import { createClient } from '@/lib/supabase/client'
 import { useToast } from '@/lib/toast'
 import { DEFAULT_ATTACKS_REQUIRED, MAX_ATTACKS_REQUIRED } from '@/lib/constants'
 import {
-  formatDateTime, getWarWindow, isSnowflake, playerLabel, warPhaseLabel,
+  formatDateTime, formatDuration, getWarWindow, isSnowflake, playerLabel, warPhaseLabel,
 } from '@/lib/format'
 import { useNow } from '@/lib/hooks'
 import type { War, WarLog, WarSettings, Warning, Alias } from '@/lib/types'
@@ -111,12 +109,14 @@ function LiveTimer({ endTime }: { endTime: Date | null }) {
   const s = totalSec % 60
 
   return (
-    <div className={`p-6 rounded-2xl border flex flex-col items-center justify-center transition-colors ${isCritical ? 'bg-danger-500/10 border-danger-500/50 animate-pulse' : isUrgent ? 'bg-warn-500/10 border-warn-500/50' : 'bg-slate-950/60 border-slate-800'}`}>
-      <p className="text-xs text-slate-400 uppercase tracking-widest mb-1">Time Remaining</p>
-      <p className={`text-5xl font-black font-mono tracking-tighter ${isCritical ? 'text-danger-500' : isUrgent ? 'text-warn-400' : 'text-slate-50'}`}>
-        {String(h).padStart(2, '0')}:{String(m).padStart(2, '0')}:{String(s).padStart(2, '0')}
-      </p>
-    </div>
+    <p
+      className={`board-clock board-clock--page ${
+        isCritical ? 'text-danger-300' : isUrgent ? 'text-warn-300' : 'text-slate-50'
+      }`}
+    >
+      {String(h).padStart(2, '0')}:{String(m).padStart(2, '0')}:{String(s).padStart(2, '0')}
+      <small>left</small>
+    </p>
   )
 }
 
@@ -455,14 +455,22 @@ export default function WarPage() {
     }
   }
 
+
+  const warProgress =
+    warWindow.start && warWindow.warEnd
+      ? Math.min(
+          100,
+          Math.max(0, ((now.getTime() - warWindow.start.getTime()) / (48 * 3600_000)) * 100),
+        )
+      : 0
+
   if (loading) return <div><PageHeader title="War" /><Spinner label="Loading…" /></div>
 
   return (
     <div>
       <PageHeader
-        eyebrow="War Tracker (Multi-Team)"
         title="War"
-        description="Live war state for one team channel at a time. Pick a channel to see its timer, attendance and rating; the staff settings and warnings on the right apply to the whole server."
+        description="Team war clock, attendance and staff records"
         actions={
           <div className="flex items-center gap-2">
             {availableChannels.length > 0 && (
@@ -471,156 +479,208 @@ export default function WarPage() {
                   value={channelId || ''}
                   onChange={(e) => router.push(`?channel=${e.target.value}`)}
                   aria-label="War channel"
-                  className="appearance-none bg-slate-900 border border-slate-700 text-slate-50 text-sm rounded-lg pl-4 pr-10 py-2 focus:outline-none focus:border-accent-500"
+                  className="h-9 max-w-[190px] appearance-none rounded-sm border border-white/[0.12] bg-ink-950/40 pl-3 pr-8 text-[13px] text-slate-200 transition-colors focus:border-accent-500/60 focus:outline-none focus:ring-1 focus:ring-accent-500/30 sm:max-w-[260px]"
                 >
                   {availableChannels.map((id, index) => {
                     const owner = teams.find((item) => String(item.war_channel_id) === id)
                     return (
                       <option key={id} value={id}>
-                        {owner ? `Team — ${owner.name}` : `Channel ${index + 1}`}
+                        {owner ? owner.name : `Channel ${index + 1}`}
                       </option>
                     )
                   })}
                 </select>
-                <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                <ChevronDown
+                  className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500"
+                  aria-hidden
+                />
               </div>
             )}
-            <Button variant="secondary" onClick={() => load('refresh')} aria-label="Refresh war data"><RefreshCw className="h-4 w-4" /></Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => load('refresh')}
+              aria-label="Refresh war data"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden />
+            </Button>
           </div>
         }
       />
 
-      {feedback && <Alert tone={feedback.tone} className="mb-6" onDismiss={() => setFeedback(null)}>{feedback.text}</Alert>}
+      {feedback && (
+        <Alert tone={feedback.tone} className="mb-4" onDismiss={() => setFeedback(null)}>
+          {feedback.text}
+        </Alert>
+      )}
 
-      <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
-        {/* min-w-0: the rating table's min-content must not widen the single-column grid
-            track past the phone viewport; the table scrolls inside its own overflow-x box. */}
-
-        {/* LEFT COLUMN: CHANNEL SPECIFIC DATA */}
-        <div className="min-w-0 space-y-6">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
+        {/* Main column: the board, then the report tables. min-w-0 keeps the rating
+            table's min-content from widening the grid track on a phone. */}
+        <div className="min-w-0 space-y-4">
           {!channelId ? (
             <Card>
               <CardBody>
                 <EmptyState
-                  icon={<Swords className="h-7 w-7" />}
                   title="No active wars"
-                  description="You haven't started any wars yet. Go to Discord and type `!war defence ends 24h` in a channel to start tracking."
+                  description="Start one in Discord with !war defence ends 24h"
                 />
               </CardBody>
             </Card>
           ) : (
             <>
-              <Card>
-                <CardHeader title="Live War Command Center" icon={<Clock className="h-5 w-5" />} />
-                <CardBody className="space-y-6">
+              <div className="war-board before:hidden after:hidden">
+                <div className="board-head flex-wrap">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      className={war && war.is_active ? 'live-dot' : 'live-dot opacity-40'}
+                      aria-hidden
+                    />
+                    <span className="mono-label whitespace-nowrap text-slate-400">War board</span>
+                    <span className="mono-label hidden truncate text-slate-600 sm:inline">
+                      / {ratingTeam ? ratingTeam.name : channelId}
+                    </span>
+                  </div>
                   {war && war.is_active ? (
-                    <>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Badge tone={warWindow.phase === 'attack' ? 'red' : 'blue'} dot>{warPhaseLabel(warWindow.phase)}</Badge>
-                      </div>
-                      <LiveTimer endTime={warWindow.warEnd} />
-                      {warWindow.start && warWindow.warEnd && (
-                        <div>
-                          <ProgressBar value={now.getTime() - warWindow.start.getTime()} max={48 * 3600_000} tone={warWindow.phase === 'attack' ? 'red' : 'blue'} label={`Total War Progress`} />
-                          <div className="flex justify-between mt-2 text-xs text-slate-500">
-                            <span>Started: {formatDateTime(warWindow.start)}</span>
-                            <span>Ends: {formatDateTime(warWindow.warEnd)}</span>
+                    <Badge tone="purple" dot>{warPhaseLabel(warWindow.phase)}</Badge>
+                  ) : (
+                    <span className="mono-label text-slate-600">Idle</span>
+                  )}
+                </div>
+
+                {war && war.is_active ? (
+                  <>
+                    <div className="grid gap-6 p-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
+                      <div className="min-w-0">
+                        <LiveTimer endTime={warWindow.warEnd} />
+                        <p className="mono-label mt-2 text-slate-500">
+                          {warWindow.phaseEnd
+                            ? `Phase ends ${formatDateTime(warWindow.phaseEnd)}`
+                            : 'Phase end not set'}
+                          {warWindow.warEnd
+                            ? ` / war clock ${formatDuration(warWindow.warEnd.getTime() - now.getTime())} left`
+                            : ''}
+                        </p>
+
+                        <div className="mt-5">
+                          <div className="mb-2 flex items-center justify-between">
+                            <span
+                              className={`mono-label ${
+                                warWindow.phase === 'defence' ? 'text-steel-300' : 'text-slate-600'
+                              }`}
+                            >
+                              Defence / 24h
+                            </span>
+                            <span
+                              className={`mono-label ${
+                                warWindow.phase === 'attack' ? 'text-accent-400' : 'text-slate-600'
+                              }`}
+                            >
+                              Attack / 24h
+                            </span>
+                          </div>
+                          <div className="rail" aria-hidden>
+                            <span className="rail__seg rail__seg--defence" />
+                            <span className="rail__seg rail__seg--attack" />
+                            <span
+                              className="rail__marker"
+                              style={{ '--p': warProgress } as CSSProperties}
+                            />
+                          </div>
+                          <div className="mt-2 flex items-center justify-between">
+                            <span className="mono-label text-slate-600">48h left</span>
+                            <span className="mono-label text-slate-600">24h left</span>
+                            <span className="mono-label text-slate-600">0h</span>
                           </div>
                         </div>
-                      )}
-                      <div className="grid grid-cols-3 gap-3 text-center">
-                        <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3"><p className="text-xs text-slate-500">Missing</p><p className="mt-1 text-xl font-bold text-warn-300">{missing.length}</p></div>
-                        <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3"><p className="text-xs text-slate-500">Excused</p><p className="mt-1 text-xl font-bold text-steel-400">{excused.length}</p></div>
-                        <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3"><p className="text-xs text-slate-500" title="Players with at least one logged attack">Players logged</p><p className="mt-1 text-xl font-bold text-slate-50">{Object.keys(counts).length}</p></div>
                       </div>
-                    </>
-                  ) : <EmptyState icon={<Swords className="h-7 w-7" />} title="No active war for this channel" />}
-                </CardBody>
-              </Card>
+
+                      <div className="grid grid-cols-3 gap-2 lg:w-[300px]">
+                        <div className="board-count">
+                          <p className="mono-label text-slate-500">Missing</p>
+                          <p
+                            className={`board-count__value mt-1 ${
+                              missing.length > 0 ? 'text-warn-300' : ''
+                            }`}
+                          >
+                            {missing.length}
+                          </p>
+                        </div>
+                        <div className="board-count">
+                          <p className="mono-label text-slate-500">Excused</p>
+                          <p className="board-count__value mt-1 text-steel-400">{excused.length}</p>
+                        </div>
+                        <div className="board-count">
+                          <p className="mono-label text-slate-500" title="Players with at least one logged attack">
+                            Logged
+                          </p>
+                          <p className="board-count__value mt-1">{Object.keys(counts).length}</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.07] px-4 py-2.5 sm:px-5">
+                      <span className="mono-label text-slate-500">
+                        Started {formatDateTime(warWindow.start)}
+                      </span>
+                      <span className="mono-label text-slate-500">
+                        Ends {formatDateTime(warWindow.warEnd)}
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <div className="p-4 sm:p-5">
+                    <p className="text-[13px] text-slate-500">
+                      No active war for this channel. Start one in Discord with{' '}
+                      <span className="data-mono text-slate-400">!war defence ends 24h</span>.
+                    </p>
+                  </div>
+                )}
+              </div>
 
               {war && war.is_active && (
                 <>
                   <Card>
                     <CardHeader
-                      title="Announcements (this channel)"
-                      description="Per war channel. War announcements in this channel ping this role instead of @here."
-                      icon={<Users className="h-5 w-5" />}
+                      title="Attendance"
+                      description={`${required} attacks required per player`}
+                      action={
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                          <Badge tone="green" dot>Done {attendance.summary.done}</Badge>
+                          <Badge tone="amber" dot>Partial {attendance.summary.partial}</Badge>
+                          <Badge tone="red" dot>Not reported {attendance.summary.none}</Badge>
+                          <Badge tone="blue" dot>Excused {attendance.summary.excused}</Badge>
+                        </div>
+                      }
                     />
-                    <CardBody className="space-y-3">
-                      {canManage ? (
-                        <>
-                          <Field
-                            label="Team role ID"
-                            hint="Paste the role ID (17–20 digits) from Discord. Saving changes what war announcements ping in this channel and updates the team setup. Leave empty to clear."
-                          >
-                            <TextInput
-                              value={teamRole}
-                              onChange={(e) => setTeamRole(e.target.value)}
-                              placeholder="e.g. 123456789012345678"
-                              inputMode="numeric"
-                            />
-                          </Field>
-                          <Button onClick={saveTeamRole} loading={busy === 'team-role'} className="w-full">
-                            <Save className="h-4 w-4" /> Save Team Role
-                          </Button>
-                        </>
-                      ) : (
-                        <p className="text-sm text-slate-400">
-                          Team role: {war.team_role_id ? 'set' : 'none — @here fallback'}
-                        </p>
-                      )}
-                    </CardBody>
-                  </Card>
-
-                  <Card>
-                    <CardHeader title="Attendance & counts" description={`Required: ${required} attacks per player, set in War settings on the right.`} icon={<Swords className="h-5 w-5" />} />
-                    <CardBody className="space-y-4">
-                      <p className="text-xs leading-relaxed text-slate-500">
-                        Every rostered player with an alias starts on the missing list and clears
-                        themselves by sending <code className="font-mono text-slate-300">attacks done</code>{' '}
-                        in Discord.
-                      </p>
+                    <CardBody className="!p-0">
                       {!hasRoster && aliases.length > 0 ? (
-                        <p className="text-xs leading-relaxed text-slate-500">
-                          No roster is configured for this team, so every alias in the server is
-                          listed. Add players to the team in Setup to scope this list to the team.
+                        <p className="px-5 pt-3 text-[11.5px] text-slate-500">
+                          No team roster — every alias in the server is listed
                         </p>
                       ) : null}
-                      {canManage ? (
-                        <p className="text-xs leading-relaxed text-slate-500">
-                          Add a player when the bot’s count is short: tap + on their row and choose Add
-                          to missing. Players who already reported enough attacks or are excused are
-                          refused. Removing a player only edits this missing list — it never changes
-                          the attack log.
-                        </p>
-                      ) : null}
-                      {canManage && aliases.length === 0 ? (
-                        <p className="text-xs text-slate-500">Add players with `!alias add @user &lt;alias&gt;` in Discord first.</p>
-                      ) : null}
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Badge tone="green">Done {attendance.summary.done}</Badge>
-                        <Badge tone="amber">Partial {attendance.summary.partial}</Badge>
-                        <Badge tone="red">Not reported {attendance.summary.none}</Badge>
-                        <Badge tone="blue">Excused {attendance.summary.excused}</Badge>
-                      </div>
                       {attendance.rows.length === 0 ? (
-                        <p className="text-sm text-slate-500">
+                        <p className="px-5 py-4 text-[13px] text-slate-500">
                           {aliases.length === 0
-                            ? 'Add players with `!alias add @user <alias>` in Discord first.'
-                            : 'No player in this team’s roster has an alias yet. Add one with `!alias add` in Discord.'}
+                            ? 'Add players with !alias add in Discord first'
+                            : 'No player in this team’s roster has an alias yet'}
                         </p>
                       ) : (
-                        <div className="max-h-[360px] overflow-x-auto overflow-y-auto">
-                          <table className="w-full text-left text-sm">
+                        <div className="max-h-[380px] overflow-x-auto overflow-y-auto">
+                          <table className="w-full text-left">
                             <thead>
-                              <tr className="text-[11px] uppercase tracking-wider text-slate-500">
-                                <th className="px-2 py-1.5 font-medium">Player</th>
-                                <th className="px-2 py-1.5 font-medium">Attacks</th>
-                                <th className="px-2 py-1.5 font-medium">Status</th>
-                                {canManage ? <th className="px-1 py-1.5" aria-label="Actions" /> : null}
+                              <tr className="border-b border-white/[0.09] text-[11.5px] text-slate-500">
+                                <th className="py-2.5 pl-5 pr-2 font-medium">Player</th>
+                                <th className="px-2 py-2.5 text-right font-medium">Attacks</th>
+                                <th className="px-2 py-2.5 font-medium">Status</th>
+                                {canManage ? (
+                                  <th className="py-2.5 pl-2 pr-5">
+                                    <span className="sr-only">Actions</span>
+                                  </th>
+                                ) : null}
                               </tr>
                             </thead>
-                            <tbody className="divide-y divide-slate-800/70">
+                            <tbody>
                               {attendance.rows.map((row, index) => {
                                 const meta = ATTENDANCE_STATUS[row.status]
                                 const label = playerLabel(row.alias, aliases, row.discordId)
@@ -630,12 +690,18 @@ export default function WarPage() {
                                 const expanded = drawer?.key === key
                                 return (
                                   <Fragment key={key}>
-                                    <tr className="hover:bg-slate-800/30">
-                                      <td className="px-2 py-2 font-medium text-slate-200">{label}</td>
-                                      <td className="px-2 py-2">
-                                        <Badge tone={meta.tone}>{row.attacks}/{row.required}</Badge>
+                                    <tr className="h-10 border-b border-white/[0.05] hover:bg-white/[0.02]">
+                                      <td className="w-full max-w-0 truncate py-2 pl-5 pr-2 text-[13px] text-slate-200">
+                                        {label}
                                       </td>
-                                      <td className="px-2 py-2"><Badge tone={meta.tone}>{meta.label}</Badge></td>
+                                      <td className="whitespace-nowrap px-2 py-2 text-right">
+                                        <span className="data-mono text-[12.5px] text-slate-300">
+                                          {row.attacks}/{row.required}
+                                        </span>
+                                      </td>
+                                      <td className="whitespace-nowrap px-2 py-2">
+                                        <Badge tone={meta.tone} dot>{meta.label}</Badge>
+                                      </td>
                                       {canManage ? (
                                         <WarRowActionsCell
                                           alias={label}
@@ -679,14 +745,14 @@ export default function WarPage() {
                         </div>
                       )}
                       {canManage && aliasesWithoutRow.length > 0 ? (
-                        <div className="mt-3 flex items-center gap-2">
+                        <div className="flex items-center gap-2 border-t border-white/[0.07] px-5 py-3">
                           <select
                             value={missingAlias}
                             onChange={(e) => setMissingAlias(e.target.value)}
                             aria-label="Add someone not in this list"
-                            className="min-w-0 flex-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-slate-50 focus:border-accent-500"
+                            className="h-9 min-w-0 flex-1 rounded-sm border border-white/[0.12] bg-ink-950/40 px-3 text-[13px] text-slate-200 transition-colors focus:border-accent-500/60 focus:outline-none focus:ring-1 focus:ring-accent-500/30"
                           >
-                            <option value="" disabled>Add someone not in this list…</option>
+                            <option value="" disabled>Add someone not in this list</option>
                             {aliasesWithoutRow.map((alias) => (
                               <option key={alias.id} value={alias.alias_name.toLowerCase()}>
                                 {alias.alias_name}
@@ -695,7 +761,8 @@ export default function WarPage() {
                           </select>
                           <Button
                             size="sm"
-                            className="min-h-[40px] shrink-0"
+                            variant="secondary"
+                            className="shrink-0"
                             disabled={!missingAlias}
                             onClick={() => void addMissing({ alias: missingAlias, discordId: null })}
                             loading={busy === 'missing' && drawer === null}
@@ -711,28 +778,33 @@ export default function WarPage() {
                     <Card>
                       <CardHeader
                         title="Attack log"
-                        description="Every self-report from the ✅ I attacked button and `attacks done`, newest first."
-                        icon={<Activity className="h-5 w-5" />}
-                        action={<Badge tone="slate">{warLogs.length} shown</Badge>}
+                        action={<span className="mono-label">{warLogs.length} reports</span>}
                       />
-                      <CardBody className="p-0">
+                      <CardBody className="!p-0">
                         {warLogs.length === 0 ? (
-                          <div className="p-8 text-center text-sm text-slate-500">
-                            No attack reports logged for this war yet.
-                          </div>
+                          <p className="px-5 py-5 text-[13px] text-slate-500">
+                            No attack reports logged for this war
+                          </p>
                         ) : (
-                          <ul className="max-h-[360px] divide-y divide-slate-800/50 overflow-y-auto">
+                          <ul className="max-h-[360px] divide-y divide-white/[0.05] overflow-y-auto">
                             {warLogs.map((log) => (
-                              <li key={log.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                              <li
+                                key={log.id}
+                                className="flex items-center justify-between gap-3 px-5 py-2.5"
+                              >
                                 <div className="min-w-0">
-                                  <p className="truncate text-sm font-medium text-slate-200">
+                                  <p className="truncate text-[13px] text-slate-200">
                                     {playerLabel(log.player_name, aliases, log.discord_id)}
                                   </p>
-                                  <p className="text-xs text-slate-500">
-                                    {formatDateTime(log.created_at)} · {sourceLabel(log.source)}
+                                  <p className="mono-label mt-0.5">
+                                    {formatDateTime(log.created_at)} / {sourceLabel(log.source)}
                                   </p>
                                 </div>
-                                <span className={`font-mono text-sm font-semibold ${log.attacks > 0 ? 'text-sage-300' : 'text-danger-300'}`}>
+                                <span
+                                  className={`data-mono shrink-0 text-[13px] ${
+                                    log.attacks > 0 ? 'text-sage-300' : 'text-danger-300'
+                                  }`}
+                                >
                                   {log.attacks > 0 ? `+${log.attacks}` : log.attacks}
                                 </span>
                               </li>
@@ -747,41 +819,51 @@ export default function WarPage() {
                     <Card>
                       <CardHeader
                         title="Team rating"
-                        description="Attack attendance is the whole score. Excused players are not ranked."
-                        icon={<Trophy className="h-5 w-5" />}
+                        action={<span className="mono-label">{rankedRatings.length} ranked</span>}
                       />
-                      <CardBody className="space-y-4">
+                      <CardBody className="!p-0">
                         {ratings.length === 0 ? (
-                          <EmptyState
-                            icon={<Trophy className="h-7 w-7" />}
-                            title="No rating yet"
-                            description="Attack counts appear here after players report attacks for this team."
-                          />
+                          <div className="p-5">
+                            <EmptyState
+                              title="No rating yet"
+                              description="Attack counts appear here after players report for this team"
+                            />
+                          </div>
                         ) : (
                           <>
                             <div className="overflow-x-auto">
-                              <table className="w-full text-left text-sm">
+                              <table className="w-full text-left">
                                 <thead>
-                                  <tr className="text-[11px] uppercase tracking-wider text-slate-500">
-                                    <th className="px-2 py-1.5 font-medium">#</th>
-                                    <th className="px-2 py-1.5 font-medium">Player</th>
-                                    <th className="px-2 py-1.5 font-medium">Score</th>
-                                    <th className="px-2 py-1.5 text-right font-medium">Attacks</th>
+                                  <tr className="border-b border-white/[0.09] text-[11.5px] text-slate-500">
+                                    <th className="py-2.5 pl-5 pr-2 font-medium">#</th>
+                                    <th className="px-2 py-2.5 font-medium">Player</th>
+                                    <th className="px-2 py-2.5 font-medium">Score</th>
+                                    <th className="py-2.5 pl-2 pr-5 text-right font-medium">Attacks</th>
                                   </tr>
                                 </thead>
-                                <tbody className="divide-y divide-slate-800/70">
+                                <tbody>
                                   {rankedRatings.map((row, index) => (
                                     <tr
                                       key={row.discordId ? String(row.discordId) : `${row.alias}-${index}`}
-                                      className="hover:bg-slate-800/30"
+                                      className="h-10 border-b border-white/[0.05] hover:bg-white/[0.02]"
                                     >
-                                      <td className="px-2 py-2 font-mono text-xs text-slate-600">{index + 1}</td>
-                                      <td className="px-2 py-2 text-slate-200">{playerLabel(row.alias, aliases, row.discordId)}</td>
-                                      <td className="px-2 py-2">
-                                        <span className="font-semibold text-slate-50">{row.score}</span>{' '}
+                                      <td className="py-2 pl-5 pr-2">
+                                        <span className="data-mono text-[11.5px] text-slate-600">
+                                          {index + 1}
+                                        </span>
+                                      </td>
+                                      <td className="w-full max-w-0 truncate px-2 py-2 text-[13px] text-slate-200">
+                                        {playerLabel(row.alias, aliases, row.discordId)}
+                                      </td>
+                                      <td className="whitespace-nowrap px-2 py-2">
+                                        <span className="data-mono text-[13px] text-slate-100">{row.score}</span>{' '}
                                         <Badge tone={gradeTone(row.grade)}>{row.grade}</Badge>
                                       </td>
-                                      <td className="px-2 py-2 text-right font-mono text-xs text-slate-400">{row.attacks}/{row.required}</td>
+                                      <td className="whitespace-nowrap py-2 pl-2 pr-5 text-right">
+                                        <span className="data-mono text-[12.5px] text-slate-400">
+                                          {row.attacks}/{row.required}
+                                        </span>
+                                      </td>
                                     </tr>
                                   ))}
                                 </tbody>
@@ -789,17 +871,18 @@ export default function WarPage() {
                             </div>
 
                             {excusedRatings.length > 0 ? (
-                              <div>
-                                <p className="mono-label text-steel-400">Excused ({excusedRatings.length})</p>
-                                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                              <div className="border-t border-white/[0.07] px-5 pb-4 pt-3">
+                                <p className="mono-label">Excused ({excusedRatings.length})</p>
+                                <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
                                   {excusedRatings.map((row, index) => (
                                     <Badge
                                       key={row.discordId ? String(row.discordId) : `${row.alias}-${index}`}
                                       tone="blue"
-                                    >{playerLabel(row.alias, aliases, row.discordId)}</Badge>
+                                    >
+                                      {playerLabel(row.alias, aliases, row.discordId)}
+                                    </Badge>
                                   ))}
                                 </div>
-                                <p className="mt-1.5 text-[11px] text-slate-600">Excused players are not ranked and do not receive a grade.</p>
                               </div>
                             ) : null}
                           </>
@@ -813,69 +896,108 @@ export default function WarPage() {
           )}
         </div>
 
-        {/* RIGHT COLUMN: GLOBAL SETTINGS & WARNINGS */}
-        <div className="min-w-0 space-y-6">
+        {/* Right rail: server-wide settings, then the channel's team role and warnings. */}
+        <div className="min-w-0 space-y-4 lg:sticky lg:top-16">
           {!isStaff ? (
             <Card>
-              <CardHeader
-                title="War Settings (Global)"
-                description="Server-wide: every team in this server uses the same target."
-                icon={<Save className="h-5 w-5" />}
-              />
+              <CardHeader title="War settings" description="Every team in this server" />
               <CardBody className="space-y-2">
-                <p className="text-sm text-slate-300">
+                <p className="text-[13px] text-slate-300">
                   Required attacks per player:{' '}
-                  <span className="font-semibold text-slate-50">{settings.attacks_required}</span>
+                  <span className="data-mono text-slate-50">{settings.attacks_required}</span>
                 </p>
-                <p className="text-xs text-slate-500">Only staff can change war settings.</p>
+                <p className="text-[11.5px] text-slate-500">Only staff can change war settings</p>
               </CardBody>
             </Card>
           ) : (
             <Card>
-              <CardHeader
-                title="War Settings (Global)"
-                description="Server-wide: every team in this server uses the same target."
-                icon={<Save className="h-5 w-5" />}
-              />
-              <CardBody className="space-y-6">
+              <CardHeader title="War settings" description="Every team in this server" />
+              <CardBody className="space-y-4">
                 <Field
-                  label="Required Attacks"
-                  hint={`How many attacks each player should use in a war (1–${MAX_ATTACKS_REQUIRED}). It decides who shows as missing and feeds the team rating.`}
+                  label="Required attacks"
+                  hint={`1–${MAX_ATTACKS_REQUIRED} per player`}
                 >
-                  <div className="flex items-center gap-4">
-                    <input type="range" min="1" max={MAX_ATTACKS_REQUIRED} value={settings.attacks_required} onChange={(e) => setSettings({...settings, attacks_required: parseInt(e.target.value)})} aria-label="Required attacks per player" className="w-full accent-accent-500" />
-                    <div className="flex h-10 w-12 items-center justify-center rounded-lg border border-slate-700 bg-slate-950 text-lg font-bold text-accent-300">{settings.attacks_required}</div>
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="range"
+                      min="1"
+                      max={MAX_ATTACKS_REQUIRED}
+                      value={settings.attacks_required}
+                      onChange={(e) => setSettings({...settings, attacks_required: parseInt(e.target.value)})}
+                      aria-label="Required attacks per player"
+                      className="h-1 w-full accent-accent-500"
+                    />
+                    <span className="data-mono flex h-9 w-10 shrink-0 items-center justify-center border border-white/[0.12] text-[14px] text-slate-100">
+                      {settings.attacks_required}
+                    </span>
                   </div>
                 </Field>
-                <Button onClick={saveSettings} loading={busy === 'settings'} className="w-full">Save Settings</Button>
+                <div className="flex justify-end">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={saveSettings}
+                    loading={busy === 'settings'}
+                  >
+                    Save settings
+                  </Button>
+                </div>
               </CardBody>
             </Card>
           )}
 
+          {war && war.is_active ? (
+            <Card>
+              <CardHeader
+                title="Team role"
+                description="War announcements ping this role instead of @here"
+              />
+              <CardBody className="space-y-3">
+                {canManage ? (
+                  <>
+                    <Field label="Role ID" hint="IDs from Discord">
+                      <TextInput
+                        value={teamRole}
+                        onChange={(e) => setTeamRole(e.target.value)}
+                        placeholder="123456789012345678"
+                        inputMode="numeric"
+                      />
+                    </Field>
+                    <div className="flex justify-end">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={saveTeamRole}
+                        loading={busy === 'team-role'}
+                      >
+                        Save role
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-[13px] text-slate-400">
+                    Team role: {war.team_role_id ? 'set' : 'none — @here fallback'}
+                  </p>
+                )}
+              </CardBody>
+            </Card>
+          ) : null}
+
           <Card>
             <CardHeader
-              title="Warnings (Global)"
-              description={
-                isStaff
-                  ? 'Staff records for this server. Adding one saves it here; the bot does not message the player automatically.'
-                  : 'Staff records for this server. Only staff can add or delete them.'
-              }
-              icon={<AlertTriangle className="h-5 w-5" />}
+              title="Warnings"
+              description={isStaff ? 'Recorded for this server' : 'Staff records for this server'}
             />
             <CardBody className="space-y-4">
               {isStaff ? (
-                <div className="space-y-3">
-                  <p className="text-xs leading-relaxed text-slate-500">
-                    Choose the player, type a short reason, then add the warning. It appears in
-                    Recorded warnings below and in Discord with `!warning list`.
-                  </p>
+                <div className="space-y-2.5">
                   <select
                     value={warningId}
                     onChange={(e) => setWarningId(e.target.value)}
                     aria-label="Player to warn"
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-4 py-2.5 text-sm text-slate-50 focus:border-accent-500"
+                    className="h-9 w-full rounded-sm border border-white/[0.12] bg-ink-950/40 px-3 text-[13px] text-slate-200 transition-colors focus:border-accent-500/60 focus:outline-none focus:ring-1 focus:ring-accent-500/30"
                   >
-                    <option value="" disabled>Select a player (alias)…</option>
+                    <option value="" disabled>Select a player</option>
                     {aliases.map(a => (
                       <option key={a.id} value={String(a.id)}>
                         {a.alias_name}
@@ -883,35 +1005,57 @@ export default function WarPage() {
                     ))}
                   </select>
 
-                  <TextInput placeholder="Reason for warning…" aria-label="Reason for warning" value={warningReason} onChange={e => setWarningReason(e.target.value)} />
+                  <TextInput
+                    placeholder="Reason"
+                    aria-label="Reason for warning"
+                    value={warningReason}
+                    onChange={e => setWarningReason(e.target.value)}
+                  />
 
-                  <Button onClick={submitWarning} loading={busy === 'warning'} className="w-full">
-                    <Plus className="h-4 w-4 mr-2" /> Add Warning
-                  </Button>
+                  <div className="flex justify-end">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={submitWarning}
+                      loading={busy === 'warning'}
+                    >
+                      Add warning
+                    </Button>
+                  </div>
                 </div>
               ) : null}
 
-              <div className="mt-6 space-y-2">
-                <h4 className="text-sm font-semibold text-slate-300 mb-2">Recorded Warnings</h4>
+              <div>
+                <p className="mono-label">Recorded</p>
                 {warnings.length === 0 ? (
-                  <p className="text-sm text-slate-500">No warnings recorded yet.</p>
+                  <p className="mt-2 text-[12.5px] text-slate-500">No warnings recorded</p>
                 ) : (
-                  warnings.map(w => {
-                    const displayName = playerLabel(null, aliases, w.discord_id)
-                    return (
-                      <li key={w.id} className="flex justify-between items-center bg-slate-950/60 px-3 py-2 rounded-lg border border-slate-800 list-none">
-                        <div>
-                          <p className="text-sm font-semibold text-slate-50">{displayName}</p>
-                          <p className="text-xs text-slate-500">{w.reason}</p>
-                        </div>
-                        {isStaff ? (
-                          <button onClick={() => removeWarning(w.id)} className="text-slate-500 hover:text-danger-400" aria-label={`Delete warning for ${displayName}`}>
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        ) : null}
-                      </li>
-                    )
-                  })
+                  <ul className="mt-1">
+                    {warnings.map(w => {
+                      const displayName = playerLabel(null, aliases, w.discord_id)
+                      return (
+                        <li
+                          key={w.id}
+                          className="flex items-start justify-between gap-3 border-t border-white/[0.07] py-2.5 first:border-t-0"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-[12.5px] text-slate-200">{displayName}</p>
+                            <p className="mt-0.5 text-[11.5px] leading-4 text-slate-500">{w.reason}</p>
+                          </div>
+                          {isStaff ? (
+                            <button
+                              type="button"
+                              onClick={() => removeWarning(w.id)}
+                              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-sm text-slate-500 transition-colors hover:text-danger-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
+                              aria-label={`Delete warning for ${displayName}`}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                            </button>
+                          ) : null}
+                        </li>
+                      )
+                    })}
+                  </ul>
                 )}
               </div>
             </CardBody>

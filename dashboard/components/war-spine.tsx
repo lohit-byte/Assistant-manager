@@ -55,7 +55,7 @@ export function WarSpine({
   }
 
   return (
-    <section className="war-board mb-6" aria-label="War clock">
+    <section className="war-board mb-6 before:hidden after:hidden" aria-label="War clock">
       <div className="board-head flex-wrap px-4 py-2.5 sm:px-5">
         <div className="flex min-w-0 items-center gap-2">
           <span className={active ? 'live-dot' : 'live-dot opacity-40'} aria-hidden />
@@ -68,7 +68,7 @@ export function WarSpine({
           <span className="board-phase">{active ? warPhaseLabel(war.phase) : 'Idle'}</span>
           <Link
             href={`/dashboard/${guildId}/war`}
-            className="mono-label inline-flex items-center gap-1 text-accent-400 transition-colors hover:text-accent-300"
+            className="mono-label inline-flex items-center gap-1 text-slate-400 transition-colors hover:text-slate-100"
           >
             War room
             <ArrowUpRight className="h-3 w-3" aria-hidden />
@@ -85,7 +85,7 @@ export function WarSpine({
           <p className="mono-label mt-2 text-slate-500">
             {active && phaseEnd
               ? `Phase ends ${formatDateTime(phaseEnd)}`
-              : 'No war running — start one in Discord'}
+              : 'No war running. Start one in Discord'}
             {warLeft !== null && warLeft > 0
               ? ` / war clock ${formatDuration(warLeft)} left`
               : ''}
@@ -93,8 +93,16 @@ export function WarSpine({
 
           <div className="mt-4">
             <div className="mb-2 flex items-center justify-between">
-              <span className="mono-label text-steel-400">Defence / 24h</span>
-              <span className="mono-label text-accent-400">Attack / 24h</span>
+              <span
+                className={`mono-label ${war.phase === 'defence' ? 'text-steel-300' : 'text-slate-600'}`}
+              >
+                Defence / 24h
+              </span>
+              <span
+                className={`mono-label ${war.phase === 'attack' ? 'text-accent-400' : 'text-slate-600'}`}
+              >
+                Attack / 24h
+              </span>
             </div>
             <div className="rail" aria-hidden>
               <span className="rail__seg rail__seg--defence" />

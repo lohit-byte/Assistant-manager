@@ -22,7 +22,7 @@ function throwIfError(error: { message: string; code?: string } | null, context:
   // `*_write_active`); explain that instead of showing a raw policy error.
   if (error.code === '42501' || /row-level security/i.test(error.message)) {
     throw new Error(
-      `${context}: this server's trial has ended, so changes can't be saved. Upgrade on the Billing page to unlock editing.`,
+      `${context}: this server's trial has ended, so changes can't be saved. Activate a plan on Billing.`,
     )
   }
   throw new Error(`${context}: ${error.message}`)

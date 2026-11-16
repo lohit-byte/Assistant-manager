@@ -54,17 +54,17 @@ export const PLAN_META: Record<
   trial: {
     label: 'Free trial',
     tone: 'green',
-    description: 'All premium features are unlocked during your trial.',
+    description: 'Every feature is available while the trial runs.',
   },
   premium: {
     label: 'Premium',
-    tone: 'purple',
-    description: 'Thank you for supporting the bot. All features are unlocked.',
+    tone: 'slate',
+    description: 'Premium is active for this server.',
   },
   expired: {
     label: 'Expired',
     tone: 'red',
-    description: 'The trial has ended and the bot is paused for this server.',
+    description: 'The plan has ended and the bot is paused for this server.',
   },
 }
 

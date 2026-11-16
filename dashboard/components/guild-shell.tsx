@@ -31,7 +31,6 @@ import {
   ServerCog,
   Settings,
   ShieldAlert,
-  Sparkles,
   Swords,
   Users,
   X,
@@ -81,21 +80,21 @@ export function useGuild(): GuildContextValue {
 
 const NAV_GROUPS = [
   {
-    label: 'Workspace',
+    label: 'Board',
     items: [
       {
         name: 'Overview',
         segment: '',
         icon: LayoutDashboard,
-        hint: 'The live war snapshot and a setup checklist',
+        hint: 'War clock, attendance and setup status',
       },
     ],
   },
   {
     label: 'Events',
     items: [
-      { name: 'War', segment: '/war', icon: Swords, hint: 'War clock, missing attacks, warnings and rating' },
-      { name: 'Maze', segment: '/maze', icon: Map, hint: 'Shared maze event, discount timeline and alerts' },
+      { name: 'War', segment: '/war', icon: Swords, hint: 'War clock, attacks, warnings and rating' },
+      { name: 'Maze', segment: '/maze', icon: Map, hint: 'Maze schedule and discount alerts' },
     ],
   },
   {
@@ -105,9 +104,9 @@ const NAV_GROUPS = [
         name: 'Server setup',
         segment: '/setup',
         icon: ServerCog,
-        hint: 'Each subteam’s war channel, captains, and the staff roles the bot reads',
+        hint: 'Teams, channels and staff roles',
       },
-      { name: 'Aliases', segment: '/aliases', icon: Users, hint: 'Map in-game names to Discord users' },
+      { name: 'Aliases', segment: '/aliases', icon: Users, hint: 'In-game names to Discord users' },
     ],
   },
   {
@@ -117,7 +116,7 @@ const NAV_GROUPS = [
         name: 'Settings',
         segment: '/settings',
         icon: Settings,
-        hint: 'Appearance, account and this server’s plan',
+        hint: 'Appearance, account and plan',
       },
       { name: 'Billing', segment: '/billing', icon: CreditCard, hint: 'Trial, plan and payments' },
     ],
@@ -476,12 +475,7 @@ export default function GuildShell({
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-ink-950">
-        <div className="flex flex-col items-center gap-4">
-          <div className="flex h-12 w-12 items-center justify-center border border-white/[0.12] bg-white/[0.02] text-accent-400">
-            <Server className="h-6 w-6" />
-          </div>
-          <Spinner label="Checking your permissions…" />
-        </div>
+        <Spinner label="Loading" />
       </div>
     )
   }
@@ -531,18 +525,18 @@ export default function GuildShell({
           <aside
             ref={asideRef}
             className={cn(
-              'fixed inset-y-0 left-0 z-40 flex w-[268px] flex-col border-r border-white/[0.12] bg-ink-950 transition-transform duration-200 lg:translate-x-0',
+              'fixed inset-y-0 left-0 z-40 flex w-[256px] flex-col border-r border-white/[0.08] bg-ink-950 transition-transform duration-200 lg:translate-x-0',
               menuOpen ? 'translate-x-0' : '-translate-x-full',
             )}
           >
-            <div className="flex items-center justify-between px-5 pb-4 pt-5">
+            <div className="flex items-center justify-between px-4 pb-3 pt-4">
               <Link href="/" className="flex items-center gap-2.5">
                 <Logo />
                 <span className="flex flex-col leading-none">
-                  <span className="text-[13px] font-semibold tracking-tight text-slate-100">
+                  <span className="text-[13px] font-medium tracking-tight text-slate-100">
                     Legends Assistant
                   </span>
-                  <span className="mono-label mt-1 text-[9px] text-slate-500">Alliance ops</span>
+                  <span className="mt-1 text-[10.5px] text-slate-500">Alliance operations</span>
                 </span>
               </Link>
               <button
@@ -556,42 +550,40 @@ export default function GuildShell({
               </button>
             </div>
 
-            <div className="px-3">
+            <div className="px-2.5">
               <Link
                 href="/dashboard"
-                className="group flex items-center gap-3 rounded-sm border border-white/[0.12] bg-white/[0.02] px-3 py-2.5 transition-colors hover:border-accent-500/50 hover:bg-white/[0.04]"
+                className="group flex items-center gap-2.5 rounded-sm border border-white/[0.08] px-2 py-2 transition-colors hover:border-white/[0.16]"
               >
                 {iconUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={iconUrl}
                     alt=""
-                    className="h-9 w-9 rounded-lg border border-white/[0.08] object-cover"
+                    className="h-8 w-8 rounded-sm border border-white/[0.08] object-cover"
                   />
                 ) : (
-                  <span className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.04]">
-                    <Server className="h-4 w-4 text-slate-400" />
+                  <span className="flex h-8 w-8 items-center justify-center rounded-sm border border-white/[0.08]">
+                    <Server className="h-3.5 w-3.5 text-slate-500" />
                   </span>
                 )}
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold text-slate-50">
+                  <span className="block truncate text-[13px] font-medium leading-4 text-slate-100">
                     {discordGuild?.name ?? 'Discord server'}
                   </span>
-                  <span className="block truncate font-mono text-[11px] text-slate-500">
+                  <span className="data-mono mt-0.5 block truncate text-[10.5px] leading-3 text-slate-500">
                     {guildId}
                   </span>
                 </span>
-                <ChevronsUpDown className="h-4 w-4 shrink-0 text-slate-600 transition-colors group-hover:text-slate-400" />
+                <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-slate-600 transition-colors group-hover:text-slate-400" />
               </Link>
             </div>
 
-            <nav className="mt-5 flex-1 space-y-5 overflow-y-auto px-3 pb-4">
+            <nav className="mt-4 flex-1 space-y-4 overflow-y-auto px-2.5 pb-3">
               {navGroups.map((group) => (
                 <div key={group.label}>
-                  <p className="mono-label mb-1.5 px-3 text-[10px] text-slate-600">
-                    {group.label}
-                  </p>
-                  <div className="space-y-0.5">
+                  <p className="mono-label mb-1 px-2.5 text-[11px] text-slate-600">{group.label}</p>
+                  <div className="space-y-px">
                     {group.items.map((item) => {
                       const href = `/dashboard/${guildId}${item.segment}`
                       const active = pathname === href
@@ -602,14 +594,14 @@ export default function GuildShell({
                           href={href}
                           title={item.hint}
                           className={cn(
-                            'group relative flex items-center gap-3 rounded-sm border border-transparent px-3 py-2 text-sm font-medium transition-colors',
+                            'group relative flex items-center gap-2.5 rounded-sm border border-transparent px-2.5 py-1.5 text-[13px] font-medium transition-colors',
                             active
-                              ? 'border-white/[0.08] bg-white/[0.04] text-slate-50'
-                              : 'text-slate-400 hover:bg-white/[0.03] hover:text-slate-100',
+                              ? 'border-white/[0.07] bg-white/[0.05] text-slate-50'
+                              : 'text-slate-400 hover:bg-white/[0.03] hover:text-slate-200',
                           )}
                         >
                           {active ? (
-                            <span className="absolute left-0 top-1/2 h-4 w-[2px] -translate-y-1/2 bg-accent-500" />
+                            <span className="absolute left-0 top-1/2 h-3.5 w-[2px] -translate-y-1/2 bg-accent-500" />
                           ) : null}
                           <Icon
                             className={cn(
@@ -626,46 +618,43 @@ export default function GuildShell({
               ))}
             </nav>
 
-            <div className="border-t border-white/[0.06] p-3">
+            <div className="border-t border-white/[0.07] p-2.5">
               {context.isStaff && activeGuild.premium_status !== 'premium' ? (
                 <Link
                   href={`/dashboard/${guildId}/billing`}
-                  className="mb-3 block rounded-sm border border-accent-500/30 bg-accent-500/[0.05] p-3 transition-colors hover:border-accent-500/60"
+                  className="mb-2 flex items-center justify-between gap-2 border border-white/[0.08] px-2.5 py-2 transition-colors hover:border-white/[0.16]"
                 >
-                  <p className="flex items-center gap-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.1em] text-accent-300">
-                    <Sparkles className="h-3.5 w-3.5" />
+                  <span className="text-[11.5px] text-slate-400">
                     {activeGuild.premium_status === 'trial'
-                      ? `${trialDaysLeft(activeGuild)} days left in trial`
-                      : 'Unlock premium'}
-                  </p>
-                  <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
-                    Keep war and maze tracking running after the trial.
-                  </p>
+                      ? `Trial — ${trialDaysLeft(activeGuild)}d left`
+                      : 'Plan expired'}
+                  </span>
+                  <span className="text-[11.5px] font-medium text-slate-200">Billing</span>
                 </Link>
               ) : null}
 
-              <div className="flex items-center gap-2.5 rounded-xl px-2 py-1.5">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/[0.08] bg-white/[0.06] text-[11px] font-semibold text-slate-200">
+              <div className="flex items-center gap-2.5 px-2 py-1.5">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm border border-white/[0.1] text-[10.5px] font-medium text-slate-300">
                   {initials}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-xs font-medium text-slate-200">
+                  <span className="block truncate text-[12.5px] font-medium text-slate-200">
                     {userLabel}
                   </span>
-                  <span className="block truncate text-[11px] text-slate-600">Discord account</span>
+                  <span className="block truncate text-[10.5px] text-slate-600">Discord</span>
                 </span>
                 <button
                   type="button"
                   onClick={signOutToHome}
-                  className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-white/[0.06] hover:text-slate-50"
+                  className="rounded-sm p-1.5 text-slate-500 transition-colors hover:text-slate-100"
                   aria-label="Sign out"
                   title="Sign out"
                 >
-                  <LogOut className="h-4 w-4" />
+                  <LogOut className="h-3.5 w-3.5" />
                 </button>
               </div>
 
-              <div className="mt-2 flex items-center gap-2">
+              <div className="mt-1.5 flex items-center gap-2">
                 <Link href="/dashboard" className={buttonClass('secondary', 'sm', 'flex-1')}>
                   <ArrowLeft className="h-3.5 w-3.5" />
                   Switch server
@@ -678,38 +667,33 @@ export default function GuildShell({
                   title="Invite the bot"
                   aria-label="Invite the bot"
                 >
-                  <ExternalLink className="h-4 w-4" />
+                  <ExternalLink className="h-3.5 w-3.5" />
                 </a>
               </div>
             </div>
           </aside>
 
-          <div className="lg:pl-[268px]">
-            <header className="sticky top-0 z-20 hidden border-b border-white/[0.1] bg-ink-950 lg:block">
-              <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-4 px-6 xl:px-10">
-                <div className="flex min-w-0 items-center gap-2 text-sm">
-                  <span className="mono-label truncate text-slate-500">{discordGuild?.name ?? 'Server'}</span>
-                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-700" />
-                  <span className="truncate font-mono text-[11px] uppercase tracking-[0.12em] text-slate-200">
+          <div className="lg:pl-[256px]">
+            <header className="sticky top-0 z-20 hidden border-b border-white/[0.08] bg-ink-950 lg:block">
+              <div className="mx-auto flex h-12 max-w-[1400px] items-center justify-between gap-4 px-6 lg:px-8">
+                <div className="flex min-w-0 items-baseline gap-2">
+                  <span className="data-mono truncate text-[11px] text-slate-500">
+                    {discordGuild?.name ?? 'Server'}
+                  </span>
+                  <span className="text-slate-700">/</span>
+                  <span className="truncate text-[12.5px] font-medium text-slate-100">
                     {activeItem?.name}
                   </span>
                 </div>
-                <div className="flex items-center gap-2">
-                  {context.readOnly ? (
-                    <Badge tone="blue" dot>
-                      Read-only member access
-                    </Badge>
-                  ) : isCaptain ? (
-                    <Badge tone="blue" dot>
-                      Team captain
-                    </Badge>
-                  ) : null}
+                <div className="flex items-center gap-4">
+                  {context.readOnly ? <Badge tone="blue">Read-only</Badge> : null}
+                  {isCaptain ? <Badge tone="blue">Captain</Badge> : null}
                   <Badge tone={meta.tone} dot>
                     {meta.label}
                   </Badge>
                   <a
                     href={`mailto:${SUPPORT_EMAIL}`}
-                    className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-400 transition-colors hover:bg-white/[0.06] hover:text-slate-50"
+                    className="inline-flex items-center gap-1.5 text-[12px] text-slate-500 transition-colors hover:text-slate-200"
                   >
                     <LifeBuoy className="h-3.5 w-3.5" />
                     Support
@@ -718,7 +702,7 @@ export default function GuildShell({
               </div>
             </header>
 
-            <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-white/[0.1] bg-ink-950 px-4 py-3 lg:hidden">
+            <header className="sticky top-0 z-20 flex h-12 items-center gap-3 border-b border-white/[0.08] bg-ink-950 px-4 lg:hidden">
               <button
                 type="button"
                 onClick={() => setMenuOpen(true)}
@@ -728,60 +712,53 @@ export default function GuildShell({
                 <Menu className="h-5 w-5" />
               </button>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold text-slate-50">
+                <p className="truncate text-[12.5px] font-medium leading-4 text-slate-100">
                   {discordGuild?.name ?? 'Dashboard'}
                 </p>
-                <p className="mono-label truncate text-slate-500">{activeItem?.name}</p>
+                <p className="truncate text-[10.5px] leading-3 text-slate-500">{activeItem?.name}</p>
               </div>
-              <Badge tone={meta.tone}>{meta.label}</Badge>
+              <Badge tone={meta.tone} dot>
+                {meta.label}
+              </Badge>
             </header>
 
-            <main id="main" className="mx-auto max-w-7xl px-4 py-7 sm:px-6 lg:px-10 lg:py-9">
+            <main id="main" className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
               {context.locked ? (
-                <div className="mb-6 flex items-start gap-2.5 rounded-sm border border-red-500/30 bg-red-500/[0.06] px-4 py-3">
-                  <Lock className="mt-0.5 h-4 w-4 shrink-0 text-red-300" aria-hidden />
+                <div className="mb-4 flex items-start gap-2.5 border border-white/[0.08] border-l-2 border-l-danger-500/70 bg-white/[0.015] px-3.5 py-2.5">
+                  <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-danger-300" aria-hidden />
                   <div className="min-w-0 flex-1">
-                    <p className="font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-red-300">
-                      View only — upgrade to make changes
-                    </p>
-                    <p className="mt-0.5 text-sm text-slate-400">
-                      This server&apos;s trial has ended. You can still look at everything, but
-                      changes can&apos;t be saved and the bot&apos;s commands are paused until a plan is active.
+                    <p className="text-[12.5px] font-medium text-danger-300">View only</p>
+                    <p className="mt-0.5 text-[12.5px] leading-5 text-slate-400">
+                      The trial has ended. Data is visible, saving is locked and the bot is paused.
                     </p>
                     {context.isStaff ? (
                       <Link
                         href={`/dashboard/${guildId}/billing`}
-                        className="mt-2 inline-block font-mono text-[11px] font-medium uppercase tracking-[0.1em] text-accent-300 hover:text-accent-200"
+                        className="mt-1 inline-block text-[12px] font-medium text-accent-300 hover:text-accent-200"
                       >
-                        Upgrade now →
+                        Activate a plan
                       </Link>
                     ) : null}
                   </div>
                 </div>
               ) : null}
               {context.readOnly ? (
-                <div className="mb-6 flex items-start gap-2.5 rounded-sm border border-steel-500/30 bg-steel-500/[0.06] px-4 py-3">
-                  <Eye className="mt-0.5 h-4 w-4 shrink-0 text-steel-300" aria-hidden />
+                <div className="mb-4 flex items-start gap-2.5 border border-white/[0.08] border-l-2 border-l-steel-500/70 bg-white/[0.015] px-3.5 py-2.5">
+                  <Eye className="mt-0.5 h-3.5 w-3.5 shrink-0 text-steel-300" aria-hidden />
                   <div>
-                    <p className="font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-steel-300">
-                      Read-only member access
-                    </p>
-                    <p className="mt-0.5 text-sm text-slate-400">
-                      Staff added an alias for you on this premium server, so you can view its
-                      dashboard. Editing is limited to staff.
+                    <p className="text-[12.5px] font-medium text-steel-300">Read-only</p>
+                    <p className="mt-0.5 text-[12.5px] leading-5 text-slate-400">
+                      Your alias is on this server. Staff manage it.
                     </p>
                   </div>
                 </div>
               ) : isCaptain ? (
-                <div className="mb-6 flex items-start gap-2.5 rounded-sm border border-steel-500/30 bg-steel-500/[0.06] px-4 py-3">
-                  <Crown className="mt-0.5 h-4 w-4 shrink-0 text-steel-300" aria-hidden />
+                <div className="mb-4 flex items-start gap-2.5 border border-white/[0.08] border-l-2 border-l-steel-500/70 bg-white/[0.015] px-3.5 py-2.5">
+                  <Crown className="mt-0.5 h-3.5 w-3.5 shrink-0 text-steel-300" aria-hidden />
                   <div>
-                    <p className="font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-steel-300">
-                      Team captain access
-                    </p>
-                    <p className="mt-0.5 text-sm text-slate-400">
-                      You can manage your own team&apos;s war channel. Server settings,
-                      aliases, maze and other teams stay staff-only.
+                    <p className="text-[12.5px] font-medium text-steel-300">Captain</p>
+                    <p className="mt-0.5 text-[12.5px] leading-5 text-slate-400">
+                      You manage your team&apos;s war channel. Server settings stay staff-only.
                     </p>
                   </div>
                 </div>
@@ -815,14 +792,14 @@ function AccessErrorScreen({
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-ink-950 p-6">
-      <Card className="w-full max-w-lg">
-        <CardBody className="space-y-5 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-danger-500/25 bg-danger-500/10 text-danger-300">
-            <ShieldAlert className="h-6 w-6" />
+      <Card className="w-full max-w-md">
+        <CardBody className="space-y-4 text-center">
+          <div className="mx-auto flex h-9 w-9 items-center justify-center border border-white/[0.1] text-danger-300">
+            <ShieldAlert className="h-4 w-4" />
           </div>
           <div>
-            <h1 className="text-xl font-bold tracking-tight text-slate-50">{title}</h1>
-            <p className="mt-2 text-sm text-slate-400">{error.message}</p>
+            <h1 className="text-[17px] font-medium tracking-tight text-slate-50">{title}</h1>
+            <p className="mt-1.5 text-[12.5px] leading-5 text-slate-400">{error.message}</p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2">
             {error.kind === 'not-added' ? (

@@ -2,16 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  CalendarClock,
   CalendarPlus,
   Check,
-  Map,
   Plus,
   RefreshCw,
   RotateCcw,
   Save,
   Send,
-  SlidersHorizontal,
   Trash2,
   X,
 } from 'lucide-react'
@@ -60,7 +57,6 @@ import {
   currentMazeMoment,
   formatDateTime,
   formatDuration,
-  formatRelative,
   isSnowflake,
   mazeMoments,
   nextMazeMoment,
@@ -106,8 +102,8 @@ function validateWindows(windows: MazeWindow[]): string | null {
 }
 
 const STATUS_META: Record<string, { label: string; tone: 'green' | 'amber' }> = {
-  confirmed: { label: 'Confirmed in game', tone: 'green' },
-  scheduled: { label: 'Predicted from the calendar', tone: 'amber' },
+  confirmed: { label: 'Confirmed', tone: 'green' },
+  scheduled: { label: 'Predicted', tone: 'amber' },
 }
 
 /**
@@ -116,7 +112,6 @@ const STATUS_META: Record<string, { label: string; tone: 'green' | 'amber' }> = 
  */
 function DiscountTimeline({ moments }: { moments: MazeMoment[] }) {
   const live = currentMazeMoment(moments)
-  const next = nextMazeMoment(moments)
 
   const rows: Array<
     | { kind: 'discount'; key: string; moment: MazeMoment }
@@ -136,76 +131,63 @@ function DiscountTimeline({ moments }: { moments: MazeMoment[] }) {
     cursor = moment.end
   }
 
+  const now = Date.now()
+
   return (
-    <div className="space-y-2">
-      <ol className="space-y-2">
-        {rows.map((row) => {
-          if (row.kind === 'gap') {
-            return (
-              <li
-                key={row.key}
-                className="flex items-center justify-between gap-3 rounded-xl border border-dashed border-white/[0.05] px-4 py-2.5"
-              >
-                <p className="text-xs font-medium text-slate-600">No discount</p>
-                <span className="shrink-0 text-[11px] text-slate-600">
-                  {formatDuration(row.end.getTime() - row.start.getTime())}
-                </span>
-              </li>
-            )
-          }
-          const { moment } = row
-          const isLive = live?.start.getTime() === moment.start.getTime()
-          const isNext = next?.start.getTime() === moment.start.getTime()
+    <ol className="divide-y divide-white/[0.06] border-y border-white/[0.07]">
+      {rows.map((row) => {
+        if (row.kind === 'gap') {
           return (
             <li
               key={row.key}
-              className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 ${
-                isLive
-                  ? 'border-accent-400/40 bg-accent-500/10'
-                  : isNext
-                    ? 'border-accent-400/20 bg-white/[0.03]'
-                    : moment.past
-                      ? 'border-white/[0.04] bg-white/[0.01]'
-                      : 'border-white/[0.06] bg-white/[0.02]'
-              }`}
+              className="flex items-center justify-between gap-3 py-2.5 text-[12.5px]"
             >
-              <div className="min-w-0">
-                <p
-                  className={`text-sm font-semibold ${
-                    isLive ? 'text-accent-200' : moment.past ? 'text-slate-600' : 'text-slate-200'
-                  }`}
-                >
-                  {moment.percent} off moves
-                  {isLive ? (
-                    <Badge tone="purple" className="ml-2">
-                      live now
-                    </Badge>
-                  ) : null}
-                </p>
-                <p className="mt-0.5 truncate text-xs text-slate-500">
-                  {formatDateTime(moment.start)} → {formatDateTime(moment.end)}
-                </p>
-              </div>
-              <span
-                className={`shrink-0 text-xs ${
-                  moment.past ? 'text-slate-600' : isLive ? 'text-accent-300' : 'text-slate-400'
-                }`}
-              >
-                {moment.past
-                  ? 'Ended'
-                  : isLive
-                    ? `Ends ${formatRelative(moment.end)}`
-                    : formatRelative(moment.start)}
+              <span className="text-slate-500">No discount</span>
+              <span className="data-mono shrink-0 text-[11.5px] text-slate-600">
+                {formatDuration(row.end.getTime() - row.start.getTime())}
               </span>
             </li>
           )
-        })}
-      </ol>
-      <p className="text-xs leading-relaxed text-slate-500">
-        The maze has four stretches with no discount at all (dashed rows) — the bot is quiet then.
-        Times follow the maze start, so every server sees the same ones.
-      </p>
-    </div>
+        }
+        const { moment } = row
+        const isLive = live?.start.getTime() === moment.start.getTime()
+        return (
+          <li key={row.key} className="flex items-center justify-between gap-3 py-2.5">
+            <div className="min-w-0">
+              <p className="flex items-center gap-2 text-[12.5px]">
+                <span
+                  className={`data-mono ${
+                    isLive ? 'text-accent-300' : moment.past ? 'text-slate-600' : 'text-slate-200'
+                  }`}
+                >
+                  {moment.percent}
+                </span>
+                <span className={moment.past ? 'text-slate-600' : 'text-slate-300'}>off moves</span>
+                {isLive ? (
+                  <Badge tone="purple" dot>
+                    Live
+                  </Badge>
+                ) : null}
+              </p>
+              <p className="data-mono mt-0.5 truncate text-[11.5px] text-slate-500">
+                {formatDateTime(moment.start)} → {formatDateTime(moment.end)}
+              </p>
+            </div>
+            <span
+              className={`data-mono shrink-0 text-[11.5px] ${
+                isLive ? 'text-accent-300' : moment.past ? 'text-slate-600' : 'text-slate-400'
+              }`}
+            >
+              {moment.past
+                ? 'Ended'
+                : isLive
+                  ? `Ends in ${formatDuration(moment.end.getTime() - now)}`
+                  : `in ${formatDuration(moment.start.getTime() - now)}`}
+            </span>
+          </li>
+        )
+      })}
+    </ol>
   )
 }
 
@@ -336,7 +318,7 @@ export default function MazePage() {
         ping_mention: mention,
         ping_role_id: roleId.trim() || null,
       })
-      toast.success('Maze alerts saved.', 'The bot picks the change up within 5 minutes.')
+      toast.success('Maze alerts saved.')
       await load('refresh')
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not save the maze alerts.')
@@ -351,7 +333,7 @@ export default function MazePage() {
     setError(null)
     try {
       await deleteMazeSchedule(createClient(), guildId)
-      toast.success('Maze alerts are off for this server.')
+      toast.success('Alerts off for this server.')
       await load('refresh')
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not turn the alerts off.')
@@ -385,10 +367,7 @@ export default function MazePage() {
         event_end: estimatedEnd.toISOString(),
         existing,
       })
-      toast.success(
-        'Shared maze schedule confirmed.',
-        'Every server with alerts on has been re-armed.',
-      )
+      toast.success('Shared maze start confirmed.')
       await load('refresh')
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not confirm the maze.')
@@ -405,7 +384,7 @@ export default function MazePage() {
         event_start: calendarStart.toISOString(),
         event_end: calendarEnd.toISOString(),
       })
-      toast.success('Maze added to the shared calendar.', 'Alerts are armed for it already.')
+      toast.success('Maze added to the calendar.')
       await load('refresh')
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not add the maze.')
@@ -439,7 +418,7 @@ export default function MazePage() {
     setError(null)
     try {
       await saveMazeWindows(createClient(), windowDraft, discordId)
-      toast.success('Discount schedule saved.', 'Every server is re-armed within a minute.')
+      toast.success('Discount schedule saved.')
       await load('refresh')
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not save the schedule.')
@@ -454,7 +433,7 @@ export default function MazePage() {
     setError(null)
     try {
       await saveMazeWindows(createClient(), null, discordId)
-      toast.success('Back to the built-in discount schedule.')
+      toast.success('Built-in schedule restored.')
       await load('refresh')
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not reset the schedule.')
@@ -468,7 +447,7 @@ export default function MazePage() {
     setError(null)
     try {
       await requestMazePing(createClient(), guildId, pingPercent, discordId)
-      toast.success('Ping queued.', 'The bot posts it within about 20 seconds.')
+      toast.success('Ping queued.')
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not queue the ping.')
     } finally {
@@ -479,8 +458,8 @@ export default function MazePage() {
   if (loading) {
     return (
       <div>
-        <PageHeader title="Maze" description="Shared maze event and discount alerts." />
-        <Spinner label="Loading maze alerts…" />
+        <PageHeader title="Maze" description="Shared maze schedule and discount pings" />
+        <Spinner label="Loading maze…" />
       </div>
     )
   }
@@ -488,7 +467,7 @@ export default function MazePage() {
   if (!isStaff) {
     return (
       <div>
-        <PageHeader title="Maze" description="Shared maze event and discount alerts." />
+        <PageHeader title="Maze" description="Shared maze schedule and discount pings" />
         <StaffOnlyPanel area="Maze alerts" />
       </div>
     )
@@ -499,9 +478,8 @@ export default function MazePage() {
   return (
     <div>
       <PageHeader
-        eyebrow="Maze alerts"
         title="Maze"
-        description="One shared maze event drives every server's discount pings. The calendar predicts it; the first staff member who sees the in-game countdown corrects it for everyone."
+        description="Shared maze schedule and discount pings"
         actions={
           <Button variant="secondary" onClick={() => load('refresh')}>
             <RefreshCw className="h-4 w-4" />
@@ -511,336 +489,117 @@ export default function MazePage() {
       />
 
       {error ? (
-        <Alert tone="red" className="mb-6" title="That did not work" onDismiss={() => setError(null)}>
+        <Alert tone="red" className="mb-4" title="That did not work" onDismiss={() => setError(null)}>
           {error}
         </Alert>
       ) : null}
 
-      <div className="grid gap-6 xl:grid-cols-[1.05fr_0.95fr]">
-        <div className="space-y-6">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
+        <div className="space-y-4">
           <Card>
             <CardHeader
               title="Shared maze"
-              description="What every server's alerts are counting down to"
-              icon={<Map className="h-5 w-5" />}
-              action={
-                status ? <Badge tone={status.tone}>{status.label}</Badge> : undefined
-              }
+              action={status ? <Badge tone={status.tone} dot>{status.label}</Badge> : undefined}
             />
             <CardBody className="space-y-4">
               {event && eventStart && eventEnd ? (
                 <>
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-                    <span className="text-slate-300">
+                  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                    <span className="data-mono text-[12.5px] text-slate-200">
                       {formatDateTime(eventStart)} → {formatDateTime(eventEnd)}
                     </span>
                     {event.confirmed_by_guild ? (
-                      <span className="text-xs text-slate-500">
+                      <span className="text-[11.5px] text-slate-500">
                         confirmed by server {String(event.confirmed_by_guild)}
                       </span>
-                    ) : (
-                      <span className="text-xs text-slate-500">
-                        predicted — nobody has pasted the in-game countdown yet
-                      </span>
-                    )}
+                    ) : null}
                   </div>
                   <DiscountTimeline moments={moments} />
                 </>
               ) : (
                 <EmptyState
-                  icon={<CalendarClock className="h-7 w-7" />}
-                  title="No maze on the shared calendar"
-                  description="Add the dates from the in-game monthly calendar below, or paste the countdown once the maze appears. Alerts stay off until there is an event."
+                  title="No maze scheduled"
+                  description="Add the dates from the in-game calendar"
                 />
               )}
             </CardBody>
           </Card>
 
           <Card>
-            <CardHeader
-              title="Tell the bot the maze started"
-              description="Paste the countdown above the maze map — it corrects the shared schedule for every server"
-              icon={<Check className="h-5 w-5" />}
-            />
-            <CardBody className="space-y-5">
-              <div className="space-y-4">
-                <div className="mx-auto flex w-full max-w-sm items-start justify-center gap-2 sm:max-w-none sm:gap-8">
-                  <Wheel
-                    values={DAYS_LEFT}
-                    value={leftDays}
-                    onChange={setLeftDays}
-                    label="Days"
-                    unit="d"
-                  />
-                  <Wheel
-                    values={HOURS}
-                    value={leftHours}
-                    onChange={setLeftHours}
-                    label="Hours"
-                    unit="h"
-                  />
+            <CardHeader title="Maze start" description="Match the in-game countdown" />
+            <CardBody className="space-y-4">
+              <div className="flex items-start justify-center gap-6 sm:gap-10">
+                <div className="flex flex-col items-center gap-2">
+                  <Wheel values={DAYS_LEFT} value={leftDays} onChange={setLeftDays} label="Days" />
+                  <span className="mono-label">days</span>
+                </div>
+                <div className="flex flex-col items-center gap-2">
+                  <Wheel values={HOURS} value={leftHours} onChange={setLeftHours} label="Hours" />
+                  <span className="mono-label">hours</span>
+                </div>
+                <div className="flex flex-col items-center gap-2">
                   <Wheel
                     values={MINUTES}
                     value={leftMinutes}
                     onChange={setLeftMinutes}
                     label="Minutes"
-                    unit="m"
                   />
-                </div>
-                <div className="mx-auto w-full max-w-sm rounded-xl border border-white/[0.06] bg-white/[0.02] px-4 py-3 text-center text-sm">
-                  <p className="font-semibold text-slate-200">
-                    {leftDays}d {leftHours}h {leftMinutes}m left
-                  </p>
-                  <p className="mt-1 text-xs text-slate-500">
-                    Start {formatDateTime(estimatedStart)}
-                  </p>
-                  <p className="text-xs text-slate-500">Ends {formatDateTime(estimatedEnd)}</p>
-                  <p className="mt-1 text-xs text-slate-400">
-                    {estimatedNext
-                      ? `Next: ${estimatedNext.percent} in ${formatRelative(estimatedNext.start, now)}`
-                      : 'No discounts left in this maze'}
-                  </p>
+                  <span className="mono-label">minutes</span>
                 </div>
               </div>
+
+              <div className="mx-auto w-full max-w-sm space-y-1 text-center">
+                <p className="text-[11.5px] text-slate-500">
+                  Starts{' '}
+                  <span className="data-mono text-slate-300">{formatDateTime(estimatedStart)}</span>
+                </p>
+                <p className="text-[11.5px] text-slate-500">
+                  Ends <span className="data-mono text-slate-300">{formatDateTime(estimatedEnd)}</span>
+                </p>
+                <p className="text-[12.5px] text-slate-400">
+                  {estimatedNext ? (
+                    <>
+                      Next discount{' '}
+                      <span className="data-mono text-slate-200">{estimatedNext.percent}</span> in{' '}
+                      <span className="data-mono text-slate-200">
+                        {formatDuration(estimatedNext.start.getTime() - now.getTime())}
+                      </span>
+                    </>
+                  ) : (
+                    'No discounts left in this maze'
+                  )}
+                </p>
+              </div>
+
               {needsCorrection ? (
-                <Alert tone="amber" title="This corrects the shared schedule">
-                  The current event differs from this countdown by more than 15 minutes. Confirming
-                  re-times every server's alerts.
-                </Alert>
-              ) : null}
-              <Button onClick={confirmStart} loading={busy === 'confirm'} className="w-full">
-                <Check className="h-4 w-4" />
-                Confirm for every server
-              </Button>
-            </CardBody>
-          </Card>
-
-          {isPlatformAdmin ? (
-            <Card>
-              <CardHeader
-                title="Platform calendar"
-                description="Maze weeks from the in-game monthly calendar; alerts are armed as soon as one is added"
-                icon={<CalendarPlus className="h-5 w-5" />}
-                action={<Badge tone="purple">Owner</Badge>}
-              />
-              <CardBody className="space-y-5">
-                {events.length ? (
-                  <ul className="space-y-2">
-                    {events.map((item) => {
-                      const start = toDate(item.event_start)
-                      const end = toDate(item.event_end)
-                      const meta = STATUS_META[item.status]
-                      return (
-                        <li
-                          key={String(item.id)}
-                          className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.06] bg-white/[0.02] px-4 py-3"
-                        >
-                          <div className="min-w-0">
-                            <p className="truncate text-sm font-semibold text-slate-200">
-                              {formatDateTime(start)} → {formatDateTime(end)}
-                            </p>
-                            <p className="text-xs text-slate-500">
-                              {meta ? meta.label : item.status}
-                              {item.confirmed_by_guild
-                                ? ` · server ${String(item.confirmed_by_guild)}`
-                                : ''}
-                            </p>
-                          </div>
-                          <Button
-                            variant="danger"
-                            onClick={() => removeFromCalendar(item.id)}
-                            loading={busy === `calendar-${item.id}`}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                            Remove
-                          </Button>
-                        </li>
-                      )
-                    })}
-                  </ul>
-                ) : (
-                  <p className="text-sm text-slate-500">The calendar is empty.</p>
-                )}
-
-                <div className="border-t border-white/[0.06] pt-5">
-                  <p className="text-sm font-semibold text-slate-200">Add a maze week</p>
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    Starts in {aheadDays} day{aheadDays === 1 ? '' : 's'} at{' '}
-                    {String(aheadHour).padStart(2, '0')}:{String(aheadMinute).padStart(2, '0')} —
-                    your local time.
-                  </p>
-                  <div className="mx-auto mt-4 flex w-full max-w-sm items-start justify-center gap-2 sm:max-w-none sm:gap-8">
-                    <Wheel
-                      values={DAYS_AHEAD}
-                      value={aheadDays}
-                      onChange={setAheadDays}
-                      label="Days from today"
-                      unit="d"
-                    />
-                    <Wheel
-                      values={HOURS}
-                      value={aheadHour}
-                      onChange={setAheadHour}
-                      label="Hours"
-                      unit="h"
-                    />
-                    <Wheel
-                      values={MINUTES}
-                      value={aheadMinute}
-                      onChange={setAheadMinute}
-                      label="Minutes"
-                      unit="m"
-                    />
-                  </div>
-                  <p className="mt-3 text-center text-xs text-slate-500">
-                    {formatDateTime(calendarStart)} → {formatDateTime(calendarEnd)}
-                  </p>
-                  <Button
-                    onClick={addToCalendar}
-                    loading={busy === 'calendar'}
-                    className="mt-3 w-full"
-                  >
-                    <CalendarPlus className="h-4 w-4" />
-                    Add to calendar
-                  </Button>
-                </div>
-              </CardBody>
-            </Card>
-          ) : null}
-        </div>
-
-        <div className="space-y-6">
-          <Card>
-            <CardHeader
-              title="Alerts for this server"
-              description="Where the bot posts discount pings, and who it mentions"
-              icon={<CalendarClock className="h-5 w-5" />}
-              action={
-                <Badge tone={settings?.ping_enabled_global ? 'green' : 'slate'}>
-                  {settings ? (settings.ping_enabled_global ? 'On' : 'Off') : 'Not set up'}
-                </Badge>
-              }
-            />
-            <CardBody className="space-y-5">
-              {!settings ? (
-                <Alert tone="amber" title="Alerts are not set up yet">
-                  Save a channel below to subscribe this server. The pings then follow the shared
-                  maze automatically, including maze weeks added to the calendar.
+                <Alert tone="amber" title="Corrects the shared schedule">
+                  Differs from the current event by more than 15 minutes.
                 </Alert>
               ) : null}
 
-              <Toggle
-                checked={enabled}
-                onChange={setEnabled}
-                label="Maze discount pings"
-                description="Pings go out when each discount window opens (50%, 20% and the 10% path discounts)."
-              />
-
-              <Field
-                label="Alert channel ID"
-                hint={
-                  guild.maze_channel_id
-                    ? 'Leave blank to use this server\'s maze channel from Server setup.'
-                    : 'Required until this server has a maze channel on the Server setup page.'
-                }
-              >
-                <TextInput
-                  value={channelId}
-                  onChange={(event) => setChannelId(event.target.value)}
-                  placeholder="e.g. 123456789012345678"
-                  inputMode="numeric"
-                />
-              </Field>
-
-              <Field label="Mention">
-                <Select
-                  value={mention}
-                  onChange={(event) => setMention(event.target.value as MazePingMention)}
-                >
-                  {MENTION_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-
-              {mention === 'role' ? (
-                <Field label="Role ID" hint="The role the bot pings.">
-                  <TextInput
-                    value={roleId}
-                    onChange={(event) => setRoleId(event.target.value)}
-                    placeholder="e.g. 123456789012345678"
-                    inputMode="numeric"
-                  />
-                </Field>
-              ) : null}
-
-              <div className="flex flex-wrap gap-2">
-                <Button onClick={saveAlerts} loading={busy === 'alerts'} className="flex-1">
-                  <Save className="h-4 w-4" />
-                  Save alerts
+              <div className="mx-auto w-full max-w-sm">
+                <Button onClick={confirmStart} loading={busy === 'confirm'} className="w-full">
+                  <Check className="h-4 w-4" />
+                  Confirm for every server
                 </Button>
-                {settings ? (
-                  <Button
-                    variant="danger"
-                    onClick={removeAlerts}
-                    loading={busy === 'remove'}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                    Turn off
-                  </Button>
-                ) : null}
               </div>
-            </CardBody>
-          </Card>
-
-          <Card>
-            <CardHeader
-              title="Manual ping"
-              description="Post a discount ping to this server right now"
-              icon={<Send className="h-5 w-5" />}
-            />
-            <CardBody className="space-y-4">
-              <Field label="Discount">
-                <Select
-                  value={pingPercent}
-                  onChange={(event) => setPingPercent(event.target.value)}
-                >
-                  {MAZE_WINDOW_PERCENTS.map((percent) => (
-                    <option key={percent} value={percent}>
-                      {percent}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <Button onClick={sendPing} loading={busy === 'ping'} className="w-full">
-                <Send className="h-4 w-4" />
-                Send ping now
-              </Button>
-              <p className="text-xs leading-relaxed text-slate-500">
-                Posted within about 20 seconds. Staff can also use !maze ping 20% in Discord.
-              </p>
             </CardBody>
           </Card>
 
           <Card>
             <CardHeader
               title="Discount schedule"
-              description="Hours after the maze start — edit it when the game changes the timings"
-              icon={<SlidersHorizontal className="h-5 w-5" />}
+              description="Hours after the maze start"
               action={
-                <Badge tone={savedWindows ? 'purple' : 'slate'}>
-                  {savedWindows ? 'Edited' : 'Built-in'}
-                </Badge>
+                <Badge tone="slate">{savedWindows ? 'Edited' : 'Built-in'}</Badge>
               }
             />
             <CardBody className="space-y-4">
               <div className="space-y-2">
-                <div className="flex items-center gap-2 px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                  <span className="w-16">From h</span>
-                  <span className="w-16">To h</span>
-                  <span className="flex-1">Discount</span>
+                <div className="flex items-center gap-2 px-1">
+                  <span className="mono-label w-16">Start</span>
+                  <span className="mono-label w-16">End</span>
+                  <span className="mono-label flex-1">Discount</span>
                   <span className="w-9" />
                 </div>
                 {windowDraft.map((window, index) => (
@@ -921,7 +680,7 @@ export default function MazePage() {
               </div>
 
               <Button
-                variant="secondary"
+                variant="ghost"
                 className="w-full"
                 onClick={() =>
                   setWindowDraft((current) => {
@@ -938,17 +697,22 @@ export default function MazePage() {
                 }
               >
                 <Plus className="h-4 w-4" />
-                Add discount window
+                Add window
               </Button>
 
               <div className="flex flex-wrap gap-2">
-                <Button onClick={saveLadder} loading={busy === 'ladder'} className="flex-1">
+                <Button
+                  variant="secondary"
+                  onClick={saveLadder}
+                  loading={busy === 'ladder'}
+                  className="flex-1"
+                >
                   <Save className="h-4 w-4" />
                   Save schedule
                 </Button>
                 {savedWindows ? (
                   <Button
-                    variant="secondary"
+                    variant="ghost"
                     onClick={resetLadder}
                     loading={busy === 'reset-ladder'}
                   >
@@ -957,10 +721,205 @@ export default function MazePage() {
                   </Button>
                 ) : null}
               </div>
-              <p className="text-xs leading-relaxed text-slate-500">
-                Every server gets the same schedule. Discord staff can change it there too with
-                !maze windows set 0-5:50 5-13:20 ...
-              </p>
+
+              <div className="text-[11.5px] leading-4 text-slate-500">
+                <p>Same for every server.</p>
+                <p className="data-mono mt-0.5 text-slate-400">
+                  !maze windows set 0-5:50 5-13:20
+                </p>
+              </div>
+            </CardBody>
+          </Card>
+
+          {isPlatformAdmin ? (
+            <Card>
+              <CardHeader
+                title="Calendar"
+                description="Shared maze weeks"
+                action={<Badge tone="slate">Platform</Badge>}
+              />
+              <CardBody className="space-y-4">
+                {events.length ? (
+                  <ul className="divide-y divide-white/[0.06] border-y border-white/[0.07]">
+                    {events.map((item) => {
+                      const start = toDate(item.event_start)
+                      const end = toDate(item.event_end)
+                      const meta = STATUS_META[item.status]
+                      return (
+                        <li
+                          key={String(item.id)}
+                          className="flex items-center justify-between gap-3 py-2.5"
+                        >
+                          <div className="min-w-0">
+                            <p className="data-mono truncate text-[12.5px] text-slate-200">
+                              {formatDateTime(start)} → {formatDateTime(end)}
+                            </p>
+                            <p className="text-[11.5px] text-slate-500">
+                              {meta ? meta.label : item.status}
+                              {item.confirmed_by_guild
+                                ? ` · server ${String(item.confirmed_by_guild)}`
+                                : ''}
+                            </p>
+                          </div>
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            onClick={() => removeFromCalendar(item.id)}
+                            loading={busy === `calendar-${item.id}`}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Remove
+                          </Button>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                ) : (
+                  <p className="text-[12.5px] text-slate-500">No maze weeks in the calendar.</p>
+                )}
+
+                <div className="border-t border-white/[0.07] pt-4">
+                  <p className="mono-label mb-3">Add a maze week</p>
+                  <div className="flex items-start justify-center gap-6 sm:gap-10">
+                    <div className="flex flex-col items-center gap-2">
+                      <Wheel
+                        values={DAYS_AHEAD}
+                        value={aheadDays}
+                        onChange={setAheadDays}
+                        label="Days from today"
+                      />
+                      <span className="mono-label">days ahead</span>
+                    </div>
+                    <div className="flex flex-col items-center gap-2">
+                      <Wheel values={HOURS} value={aheadHour} onChange={setAheadHour} label="Hours" />
+                      <span className="mono-label">hours</span>
+                    </div>
+                    <div className="flex flex-col items-center gap-2">
+                      <Wheel
+                        values={MINUTES}
+                        value={aheadMinute}
+                        onChange={setAheadMinute}
+                        label="Minutes"
+                      />
+                      <span className="mono-label">minutes</span>
+                    </div>
+                  </div>
+                  <p className="data-mono mt-3 text-center text-[11.5px] text-slate-500">
+                    {formatDateTime(calendarStart)} → {formatDateTime(calendarEnd)}
+                  </p>
+                  <Button
+                    variant="secondary"
+                    onClick={addToCalendar}
+                    loading={busy === 'calendar'}
+                    className="mt-3 w-full"
+                  >
+                    <CalendarPlus className="h-4 w-4" />
+                    Add to calendar
+                  </Button>
+                </div>
+              </CardBody>
+            </Card>
+          ) : null}
+        </div>
+
+        <div className="space-y-4 lg:sticky lg:top-16">
+          <Card>
+            <CardHeader
+              title="Alerts"
+              action={
+                <Badge tone={settings?.ping_enabled_global ? 'green' : 'slate'} dot>
+                  {settings ? (settings.ping_enabled_global ? 'On' : 'Off') : 'Not set up'}
+                </Badge>
+              }
+            />
+            <CardBody className="space-y-5">
+              <Toggle
+                checked={enabled}
+                onChange={setEnabled}
+                label="Discount pings"
+                description="Post when a discount window opens"
+              />
+
+              <Field
+                label="Alert channel ID"
+                hint={
+                  guild.maze_channel_id
+                    ? 'Blank uses the maze channel from Server setup.'
+                    : 'Required until a maze channel is set in Server setup.'
+                }
+              >
+                <TextInput
+                  value={channelId}
+                  onChange={(event) => setChannelId(event.target.value)}
+                  placeholder="e.g. 123456789012345678"
+                  inputMode="numeric"
+                />
+              </Field>
+
+              <Field label="Mention">
+                <Select
+                  value={mention}
+                  onChange={(event) => setMention(event.target.value as MazePingMention)}
+                >
+                  {MENTION_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+
+              {mention === 'role' ? (
+                <Field label="Role ID">
+                  <TextInput
+                    value={roleId}
+                    onChange={(event) => setRoleId(event.target.value)}
+                    placeholder="e.g. 123456789012345678"
+                    inputMode="numeric"
+                  />
+                </Field>
+              ) : null}
+
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={saveAlerts} loading={busy === 'alerts'} className="flex-1">
+                  <Save className="h-4 w-4" />
+                  Save
+                </Button>
+                {settings ? (
+                  <Button variant="danger" onClick={removeAlerts} loading={busy === 'remove'}>
+                    <Trash2 className="h-4 w-4" />
+                    Turn off
+                  </Button>
+                ) : null}
+              </div>
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader title="Manual ping" />
+            <CardBody className="space-y-4">
+              <Field label="Discount">
+                <Select
+                  value={pingPercent}
+                  onChange={(event) => setPingPercent(event.target.value)}
+                >
+                  {MAZE_WINDOW_PERCENTS.map((percent) => (
+                    <option key={percent} value={percent}>
+                      {percent}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Button
+                variant="secondary"
+                onClick={sendPing}
+                loading={busy === 'ping'}
+                className="w-full"
+              >
+                <Send className="h-4 w-4" />
+                Send ping
+              </Button>
+              <p className="text-[11.5px] leading-4 text-slate-500">Posts within about 20 seconds.</p>
             </CardBody>
           </Card>
         </div>
