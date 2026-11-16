@@ -97,6 +97,11 @@ def _seed_maze(db, now, *, pass_overrides=None, sub=None, status="confirmed",
     return start + timedelta(hours=window_hours)
 
 
+def _seed_windows(db, windows):
+    """The operator-edited discount ladder stored on ``maze_settings`` row id=1."""
+    db.seed("maze_settings", {"id": 1, "windows": windows})
+
+
 def test_maze_player_dm_reaches_a_trial_holder_without_a_guild(clean_db):
     db = clean_db
     now = datetime.now(timezone.utc)
@@ -225,6 +230,92 @@ def test_maze_player_dm_records_last_error_when_discord_rejects_it(clean_db):
     assert sub is not None
     assert sub["sent_moments"] == []
     assert "DMs are closed" in sub["last_error"]
+
+
+# --------------------------------------------------------------------------
+# The operator's maze_settings.windows table drives player alerts too.
+# Layout: [[start_hour, end_hour, "percent"], ...]; NULL = built-in table.
+# --------------------------------------------------------------------------
+
+
+def test_maze_player_dm_uses_the_operator_window_table(clean_db):
+    db = clean_db
+    now = datetime.now(timezone.utc)
+    player = FakeMember(42, "Trial Player")
+    start = now - timedelta(hours=6, minutes=1)
+    _seed_maze(db, now, start=start)
+    _seed_windows(db, [[0, 2, "40%"], [6, 7, "15%"]])
+    cog = PlayerAlerts(_DmBot([player]))
+
+    asyncio.run(cog._reconcile())
+    asyncio.run(cog._reconcile())
+
+    assert len(player.dms) == 1
+    assert "15%" in (player.dms[0][0] or "")
+    sub = db.one("maze_subscriptions", discord_id=42, event_id=5)
+    assert sub["sent_moments"] == [
+        moment_key(5, "15%", _iso(start + timedelta(hours=6)))
+    ]
+
+
+def test_maze_player_dm_falls_back_when_windows_are_null(clean_db):
+    db = clean_db
+    now = datetime.now(timezone.utc)
+    player = FakeMember(42, "Trial Player")
+    moment_at = _seed_maze(db, now)
+    _seed_windows(db, None)
+
+    asyncio.run(PlayerAlerts(_DmBot([player]))._reconcile())
+
+    assert len(player.dms) == 1
+    assert "20%" in (player.dms[0][0] or "")
+    sub = db.one("maze_subscriptions", discord_id=42, event_id=5)
+    assert sub["sent_moments"] == [moment_key(5, "20%", _iso(moment_at))]
+
+
+def test_maze_player_dm_falls_back_on_malformed_windows(clean_db):
+    db = clean_db
+    now = datetime.now(timezone.utc)
+    player = FakeMember(42, "Trial Player")
+    moment_at = _seed_maze(db, now)
+    _seed_windows(db, [["0", "2"]])
+
+    asyncio.run(PlayerAlerts(_DmBot([player]))._reconcile())
+
+    assert len(player.dms) == 1
+    assert "20%" in (player.dms[0][0] or "")
+    sub = db.one("maze_subscriptions", discord_id=42, event_id=5)
+    assert sub["sent_moments"] == [moment_key(5, "20%", _iso(moment_at))]
+
+
+def test_maze_player_dm_falls_back_on_impossible_windows(clean_db):
+    db = clean_db
+    now = datetime.now(timezone.utc)
+    player = FakeMember(42, "Trial Player")
+    moment_at = _seed_maze(db, now)
+    # Out of order (the 10% block starts before the 15% block ends): unusable.
+    _seed_windows(db, [[7, 8, "15%"], [6, 7, "10%"]])
+
+    asyncio.run(PlayerAlerts(_DmBot([player]))._reconcile())
+
+    assert len(player.dms) == 1
+    assert "20%" in (player.dms[0][0] or "")
+    sub = db.one("maze_subscriptions", discord_id=42, event_id=5)
+    assert sub["sent_moments"] == [moment_key(5, "20%", _iso(moment_at))]
+
+
+def test_maze_player_dm_works_when_the_settings_row_is_missing(clean_db):
+    db = clean_db
+    now = datetime.now(timezone.utc)
+    player = FakeMember(42, "Trial Player")
+    moment_at = _seed_maze(db, now)
+
+    asyncio.run(PlayerAlerts(_DmBot([player]))._reconcile())
+
+    assert len(player.dms) == 1
+    assert "20%" in (player.dms[0][0] or "")
+    sub = db.one("maze_subscriptions", discord_id=42, event_id=5)
+    assert sub["sent_moments"] == [moment_key(5, "20%", _iso(moment_at))]
 
 
 if __name__ == "__main__":

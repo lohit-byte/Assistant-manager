@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
-import { STAFF_COOKIE, STAFF_COOKIE_MAX_AGE, checkServerStaff } from '@/lib/staff'
 
 /** Local paths only: `//host` would be a protocol-relative redirect off-site. */
 function safeNextPath(value: string | null): string | null {
@@ -40,38 +39,15 @@ export async function GET(request: Request) {
     },
   )
 
-  const { data, error } = await supabase.auth.exchangeCodeForSession(code)
+  const { error } = await supabase.auth.exchangeCodeForSession(code)
   if (error) {
     return NextResponse.redirect(`${origin}/auth/auth-code-error`)
   }
 
-  // The Player door says where it is going; honour it without another lookup.
-  if (next?.startsWith('/player')) {
-    return NextResponse.redirect(`${origin}${next}`)
-  }
-
-  // The Server door (or no explicit intent) asks the role check: staff pick their
-  // door at /choose, everyone else lands straight in the Player Hub.
-  const staffCheck = await checkServerStaff(supabase, data.session)
-  if (staffCheck === 'staff') {
-    const response = NextResponse.redirect(`${origin}/choose`)
-    // No privilege lives in this cookie (both doors are protected); it only lets
-    // /choose recognise staff after a refresh drops provider_token.
-    response.cookies.set(STAFF_COOKIE, '1', {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
-      path: '/',
-      maxAge: STAFF_COOKIE_MAX_AGE,
-    })
-    return response
-  }
-
-  const response = NextResponse.redirect(`${origin}/player/hub`)
-  // A completed non-staff check invalidates the old cookie; an unknown check
-  // (no token / Discord failure) leaves it for /choose to retry with.
-  if (staffCheck === 'player') {
-    response.cookies.set(STAFF_COOKIE, '', { path: '/', maxAge: 0 })
-  }
-  return response
+  // The Player door goes straight to the Player Hub. The Server door (and any
+  // other entry) goes to the chooser, which reads the Discord roles in the
+  // browser and decides between the dashboard and the Player Hub — the OAuth
+  // provider token is not reliably available inside this server callback.
+  const destination = next?.startsWith('/player') ? next : '/choose'
+  return NextResponse.redirect(`${origin}${destination}`)
 }

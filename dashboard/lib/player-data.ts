@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { IslandLadder, IslandStep } from './island.ts'
-import { buildMazeMoments, type MazeMoment, type MazeType } from './maze.ts'
+import { MAZE_WINDOWS, type MazeWindow } from './constants.ts'
+import { buildMazeMoments, parseMazeWindows, type MazeMoment, type MazeType } from './maze.ts'
 import { PASS_DURATION_DAYS, type PlayerPlanKey } from './player-pricing.ts'
 
 function throwIfError(error: { message: string } | null, context: string): void {
@@ -59,8 +60,27 @@ export function isMazeEventLive(
 /** Shared discount windows for a calendar row (mirrors bot/maze_timing.py). */
 export function mazeEventMoments(
   row: Pick<MazeEventRow, 'event_start' | 'event_end' | 'maze_type'>,
+  windows: MazeWindow[] = MAZE_WINDOWS,
 ): MazeMoment[] {
-  return buildMazeMoments(row.event_start, row.event_end, row.maze_type)
+  return buildMazeMoments(row.event_start, row.event_end, row.maze_type, windows)
+}
+
+/**
+ * The operator's editable discount ladder (`maze_settings` row 1), shared with
+ * the team product. `null` in the database means the built-in table.
+ */
+export async function getMazeWindowSetting(supabase: SupabaseClient): Promise<MazeWindow[] | null> {
+  const { data } = await supabase
+    .from('maze_settings')
+    .select('windows')
+    .eq('id', 1)
+    .limit(1)
+    .maybeSingle()
+  return parseMazeWindows(data?.windows)
+}
+
+export async function getMazeWindows(supabase: SupabaseClient): Promise<MazeWindow[]> {
+  return (await getMazeWindowSetting(supabase)) ?? MAZE_WINDOWS
 }
 
 export async function listPublishedMazeEvents(supabase: SupabaseClient): Promise<MazeEventRow[]> {

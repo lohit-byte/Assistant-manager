@@ -69,3 +69,36 @@ for owner review and a final push.
   (the bot re-checks the pass, so no DMs). Move entitlement checks into RLS/server routes.
 - Paddle guild branch now refuses transactions whose price id is not a known team plan; the
   customData fallback remains only for transactions with no price id.
+
+## Hotfix round (owner report: "doors only open the player page")
+
+- **Server door always fell through to /player/hub.** The server callback tried to run the
+  Discord staff check with the OAuth provider token there, and that token is not reliably
+  present server-side right after the PKCE exchange — the check returned `unknown/false`, so
+  every Server login ended in the Player Hub. Fixed by moving the check to the browser:
+  the callback now redirects the Server door to `/choose`, and `/choose` reads the provider
+  token from the client session (the same path the existing server picker already uses),
+  intersects manageable guilds with the bot's `guilds`, shows both doors to staff, sends a
+  definite non-staff visitor to `/player/hub`, and shows both doors plus "Sign in again" when
+  the check cannot run. The server-only `staff.ts` and its cookie were removed.
+- **Player maze pages ignored the operator's real ladder.** The web player pages and the bot
+  player-alert cog used only the hard-coded window table. Both now read
+  `maze_settings.windows` (row 1, the same ladder the team maze page and `!maze windows set`
+  edit), fall back to the built-in table for NULL/invalid/missing data, and the player pages
+  derive their window count and hour span from the active ladder. `/player/admin` now shows
+  the active ladder and explains where it is edited.
+- **Operator access.** Inserted the owner Discord id (`704623764008075284`) into
+  `player_admins` on the live project (the documented setup row), so `/player/admin` is usable.
+- **Verified with real data:** seeded a confirmed maze event and a custom 4-window ladder,
+  rendered `/player` and `/player/maze` (`40% / 25% / 10% / 15%`, event dates, local times,
+  correct "4 discount windows" copy), then removed the seeded event and restored the ladder to
+  `NULL`. Gates re-run: tsc 0, node tests 21/21, `next build` 0, player bot tests 35 pass, full
+  bot suite unchanged (24 pre-existing), py_compile 0.
+- **Unslop pass on the live landing:** removed the decorative blueprint grid, header reduced to
+  one quiet "Sign in", one primary CTA per door with a quiet returning-user link, fractional
+  type sizes consolidated to an 11/12/13/15/16 scale, headline trailing periods removed, icons
+  normalised to 16px.
+
+Still needs the owner: run `supabase-push-5.sql` (adds anonymous read of confirmed maze events
+and of the shared ladder so signed-out previews are populated; signed-in players already read
+them), and publish a real maze/island event from `/player/admin` or the server maze page.

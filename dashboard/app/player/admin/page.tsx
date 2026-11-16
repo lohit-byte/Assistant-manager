@@ -9,12 +9,15 @@ import ScheduleGenerator from '@/components/player/schedule-generator'
 import { createClient } from '@/lib/supabase/client'
 import { FIXTURE_LADDER } from '@/lib/island-fixture'
 import { parseLadder, type IslandLadder } from '@/lib/island'
+import { mazeWindowSpan } from '@/lib/maze'
 import type { MazeType } from '@/lib/maze'
+import { MAZE_WINDOWS, type MazeWindow } from '@/lib/constants'
 import {
   deleteIslandEvent,
   deleteMazeEvent,
   listAllIslandEvents,
   listAllMazeEvents,
+  getMazeWindows,
   isMazeEventConfirmed,
   listIslandSchedules,
   mazeEventMoments,
@@ -74,6 +77,7 @@ function AdminContent() {
   const [feedback, setFeedback] = useState<string | null>(null)
 
   const [mazeEvents, setMazeEvents] = useState<MazeEventRow[]>([])
+  const [mazeWindows, setMazeWindows] = useState<MazeWindow[]>(MAZE_WINDOWS)
   const [islandEvents, setIslandEvents] = useState<IslandEventRow[]>([])
   const [schedules, setSchedules] = useState<IslandScheduleRow[]>([])
   const [activeIslandId, setActiveIslandId] = useState<number | null>(null)
@@ -113,12 +117,14 @@ function AdminContent() {
     setError(null)
     const supabase = createClient()
     try {
-      const [mazeRows, islandRows] = await Promise.all([
+      const [mazeRows, islandRows, windows] = await Promise.all([
         listAllMazeEvents(supabase),
         listAllIslandEvents(supabase),
+        getMazeWindows(supabase),
       ])
       setMazeEvents(mazeRows)
       setIslandEvents(islandRows)
+      setMazeWindows(windows)
       const firstIsland = activeIslandId ?? islandRows[0]?.id ?? null
       setActiveIslandId(firstIsland)
       if (firstIsland) setSchedules(await listIslandSchedules(supabase, firstIsland))
@@ -382,7 +388,7 @@ function AdminContent() {
                       <p className="text-sm font-semibold text-white">{mazeEventTitle(event)}</p>
                       <p className="text-xs text-slate-500">
                         {formatDate(event.event_start)} → {formatDate(event.event_end)} ·{' '}
-                        {mazeEventMoments(event).length} discount moments
+                        {mazeEventMoments(event, mazeWindows).length} discount moments
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
@@ -413,6 +419,32 @@ function AdminContent() {
                   </div>
                 ))
               )}
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader
+              title="Discount windows"
+              description={`${mazeWindows.length} windows · hour 0 to hour ${mazeWindowSpan(mazeWindows)} · shared with the team calendar`}
+              icon={<Layers className="h-4 w-4" />}
+            />
+            <CardBody className="space-y-2">
+              {mazeWindows.map((window) => (
+                <div
+                  key={`${window.start}-${window.end}`}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.06] bg-white/[0.02] px-3 py-2 text-sm"
+                >
+                  <span className="text-slate-300">
+                    Hour {window.start} → {window.end}
+                  </span>
+                  <span className="data-mono text-slate-100">{window.percent}</span>
+                </div>
+              ))}
+              <p className="pt-1 text-xs leading-5 text-slate-500">
+                Players get one DM at the start of each window. Staff edit this ladder on the
+                server maze page or with <span className="data-mono">!maze windows set</span>; the
+                player pages and DMs follow the same table.
+              </p>
             </CardBody>
           </Card>
         </div>

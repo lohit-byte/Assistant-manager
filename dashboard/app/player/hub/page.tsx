@@ -24,6 +24,7 @@ import {
   listMyPasses,
   listPublishedIslandEvents,
   listPublishedIslandSchedules,
+  getMazeWindows,
   listPublishedMazeEvents,
   upsertIslandSubscription,
   upsertMazeSubscription,
@@ -36,6 +37,7 @@ import {
 } from '@/lib/player-data'
 import { upcomingPings, type IslandStep } from '@/lib/island'
 import { buildMazeMoments, upcomingMazeMoments, type MazeMoment } from '@/lib/maze'
+import { MAZE_WINDOWS, type MazeWindow } from '@/lib/constants'
 import { formatDate, formatDateTime } from '@/lib/format'
 import { useNow } from '@/lib/hooks'
 import { isPassActive, isTrialPass, trialDaysLeft } from '@/lib/player-trial'
@@ -79,6 +81,7 @@ export default function PlayerHubPage() {
   const [admin, setAdmin] = useState(false)
   const [passes, setPasses] = useState<PlayerPassRow[]>([])
   const [mazeEvents, setMazeEvents] = useState<MazeEventRow[]>([])
+  const [mazeWindows, setMazeWindows] = useState<MazeWindow[]>(MAZE_WINDOWS)
   const [islandEvents, setIslandEvents] = useState<IslandEventRow[]>([])
   const [schedules, setSchedules] = useState<Record<number, IslandScheduleRow[]>>({})
   const [mazeSubs, setMazeSubs] = useState<MazeSubscriptionRow[]>([])
@@ -119,13 +122,16 @@ export default function PlayerHubPage() {
         }
       }
 
-      const [adminFlag, mazeRows, islandRows, mazeSubRows, islandSubRows] = await Promise.all([
-        isPlayerAdmin(supabase),
-        listPublishedMazeEvents(supabase),
-        listPublishedIslandEvents(supabase),
-        listMyMazeSubscriptions(supabase, id),
-        listMyIslandSubscriptions(supabase, id),
-      ])
+      const [adminFlag, mazeRows, islandRows, mazeSubRows, islandSubRows, windows] =
+        await Promise.all([
+          isPlayerAdmin(supabase),
+          listPublishedMazeEvents(supabase),
+          listPublishedIslandEvents(supabase),
+          listMyMazeSubscriptions(supabase, id),
+          listMyIslandSubscriptions(supabase, id),
+          getMazeWindows(supabase),
+        ])
+      setMazeWindows(windows)
 
       const upcomingIsland = islandRows.filter(
         (event) => new Date(event.event_end).getTime() >= Date.now(),
@@ -240,8 +246,11 @@ export default function PlayerHubPage() {
   }, [mazeEvents])
 
   const mazeMoments: MazeMoment[] = useMemo(
-    () => (liveMaze ? buildMazeMoments(liveMaze.event_start, liveMaze.event_end, liveMaze.maze_type) : []),
-    [liveMaze],
+    () =>
+      liveMaze
+        ? buildMazeMoments(liveMaze.event_start, liveMaze.event_end, liveMaze.maze_type, mazeWindows)
+        : [],
+    [liveMaze, mazeWindows],
   )
   const nextMaze = upcomingMazeMoments(mazeMoments, new Date(), 3)
 

@@ -2,11 +2,13 @@ import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import {
+  getMazeWindows,
   listPublishedIslandEvents,
   listPublishedMazeEvents,
   mazeEventMoments,
   mazeEventTitle,
 } from '@/lib/player-data'
+import { MAZE_WINDOWS, type MazeWindow } from '@/lib/constants'
 import MazeTimeline from '@/components/player/maze-timeline'
 import LocalDate from '@/components/player/local-date'
 import PlanPicker from '@/components/player/plan-picker'
@@ -28,18 +30,21 @@ export default async function PlayerLandingPage() {
 
   let mazeEvent = null
   let islandEvents: Awaited<ReturnType<typeof listPublishedIslandEvents>> = []
+  let mazeWindows: MazeWindow[] = MAZE_WINDOWS
   try {
-    const [mazeEvents, events] = await Promise.all([
+    const [mazeEvents, events, windows] = await Promise.all([
       listPublishedMazeEvents(supabase),
       listPublishedIslandEvents(supabase),
+      getMazeWindows(supabase),
     ])
     mazeEvent = mazeEvents[0] ?? null
     islandEvents = events.filter((event) => new Date(event.event_end).getTime() >= now)
+    mazeWindows = windows
   } catch {
     // Public pages stay useful even when the database is unreachable.
   }
 
-  const moments = mazeEvent ? mazeEventMoments(mazeEvent) : []
+  const moments = mazeEvent ? mazeEventMoments(mazeEvent, mazeWindows) : []
   const nextEvent = islandEvents[0] ?? null
 
   return (
@@ -159,7 +164,7 @@ export default async function PlayerLandingPage() {
               items={[
                 {
                   label: 'Maze discounts',
-                  detail: 'A DM as each of the six discount windows opens while the event is live',
+                  detail: `A DM as each of the ${mazeWindows.length} discount windows opens while the event is live`,
                 },
                 {
                   label: 'Island skips',

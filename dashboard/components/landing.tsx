@@ -39,23 +39,23 @@ const DOORS = {
   player: {
     label: 'For players',
     product: 'Player pass',
-    title: 'Maze discounts and island skips, as DMs.',
+    title: 'Maze discounts and island skips, as DMs',
     body: 'One pass for one player. The bot DMs you when a maze discount opens and at every island skip you pick.',
     trial: `${TRIAL_DAYS} days free, full access`,
     card: 'No card for the trial',
     cta: 'Start 7 days free',
-    login: 'Player login',
+    login: 'Returning? Sign in',
     note: `Then ${PRICE_LINE}. Paused on day 8 until you pay.`,
   },
   server: {
     label: 'For server staff',
     product: 'War board',
-    title: 'The alliance war board, live.',
+    title: 'The alliance war board, live',
     body: 'A 48-hour defence and attack clock, missing-attack lists and aliases, with the bot pinging the channel at every switch.',
     trial: `${TRIAL_DAYS} days free for the server`,
     card: 'No card for the trial',
     cta: 'Start server trial',
-    login: 'Server login',
+    login: 'Returning? Sign in',
     note: 'Needs Manage Server or Administrator in a Discord server.',
   },
 } as const
@@ -136,11 +136,6 @@ export default function Landing() {
 
   return (
     <div className="relative min-h-screen overflow-x-clip bg-ink-950">
-      <div
-        className="bg-blueprint pointer-events-none absolute inset-x-0 top-0 h-[620px] opacity-70"
-        aria-hidden
-      />
-
       <header className="frame relative z-30 flex items-center justify-between gap-4 py-5">
         <Wordmark subtitle="War board and player pass" />
         <nav className="hidden items-center gap-7 lg:flex" aria-label="Main">
@@ -154,26 +149,14 @@ export default function Landing() {
             </a>
           ))}
         </nav>
-        <div className="hidden items-center gap-2 lg:flex">
-          <button
-            type="button"
-            onClick={() => signIn('player')}
-            disabled={pending !== null}
-            className={buttonClass('secondary', 'sm')}
-          >
-            <LogIn className="h-3.5 w-3.5" aria-hidden />
-            {busy('player') ? 'Opening…' : 'Player login'}
-          </button>
-          <button
-            type="button"
-            onClick={() => signIn('server')}
-            disabled={pending !== null}
-            className={buttonClass('secondary', 'sm')}
-          >
-            <DiscordIcon className="h-3.5 w-3.5" />
-            {busy('server') ? 'Opening…' : 'Server login'}
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => signIn('server')}
+          disabled={pending !== null}
+          className="hidden text-[13px] font-medium text-slate-400 transition-colors hover:text-slate-50 disabled:opacity-60 lg:block"
+        >
+          {pending !== null ? 'Opening…' : 'Sign in'}
+        </button>
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -196,7 +179,7 @@ export default function Landing() {
             aria-label="Open menu"
             onClick={() => setMenuOpen(true)}
           >
-            <Menu className="h-5 w-5" />
+            <Menu className="h-4 w-4" aria-hidden />
           </button>
         </div>
       </header>
@@ -219,7 +202,7 @@ export default function Landing() {
               aria-label="Close menu"
               onClick={() => setMenuOpen(false)}
             >
-              <X className="h-5 w-5" />
+              <X className="h-4 w-4" aria-hidden />
             </button>
           </div>
           <nav className="mt-12 flex flex-col" aria-label="Mobile">
@@ -235,28 +218,17 @@ export default function Landing() {
             ))}
           </nav>
           <div className="mt-auto space-y-3 pt-10">
-            <Button
-              size="lg"
-              onClick={() => signIn('player')}
-              loading={busy('player')}
-              className="w-full"
-            >
-              <LogIn className="h-4 w-4" aria-hidden />
-              Player login
-            </Button>
-            <Button
-              size="lg"
-              variant="secondary"
+            <button
+              type="button"
               onClick={() => signIn('server')}
-              loading={busy('server')}
-              className="w-full"
+              disabled={pending !== null}
+              className="inline-flex min-h-11 items-center text-[18px] font-medium text-slate-200 transition-colors hover:text-slate-50 disabled:opacity-60"
             >
-              <DiscordIcon className="h-4 w-4" />
-              Server login
-            </Button>
+              {pending !== null ? 'Opening…' : 'Sign in'}
+            </button>
             <p className="text-[12px] leading-5 text-slate-500">
-              The player door opens your Player Hub. The server door opens the two-door chooser if
-              you manage a server, and the Player Hub otherwise.
+              One Discord sign-in. Staff choose the dashboard or the Player Hub; players go
+              straight to their hub.
             </p>
             <p className="mono-label text-slate-500">
               {TRIAL_DAYS}-day trial / no card required
@@ -275,7 +247,7 @@ export default function Landing() {
                 Two doors, one assistant
               </p>
               <h1 className="display mt-4 max-w-[26ch] text-[clamp(2.2rem,4.6vw,3.9rem)] text-slate-50">
-                Run the war. Catch the alerts.
+                Run the war. Catch the alerts
               </h1>
               <p className="mt-5 max-w-[58ch] text-[15px] leading-6 text-slate-400 sm:text-[16px]">
                 Server staff get the 48-hour war board. Players get maze discount and island skip
@@ -292,15 +264,15 @@ export default function Landing() {
             <div className="relative pt-4">
               <Sheet pinned className="flex h-full flex-col p-4 sm:p-5">
                 <div className="flex items-baseline justify-between gap-3">
-                  <p className="text-[11.5px] font-medium leading-4 text-sheet-muted">
+                  <p className="text-[12px] font-medium leading-4 text-sheet-muted">
                     {DOORS.player.label}
                   </p>
-                  <p className="text-[11.5px] leading-4 text-sheet-muted">{DOORS.player.product}</p>
+                  <p className="text-[12px] leading-4 text-sheet-muted">{DOORS.player.product}</p>
                 </div>
                 <h2 className="display mt-3 text-[clamp(1.5rem,2.3vw,1.9rem)] text-sheet-ink">
                   {DOORS.player.title}
                 </h2>
-                <p className="mt-2.5 max-w-[44ch] text-[13.5px] leading-5 text-sheet-ink">
+                <p className="mt-2.5 max-w-[44ch] text-[15px] leading-5 text-sheet-ink">
                   {DOORS.player.body}
                 </p>
 
@@ -316,7 +288,7 @@ export default function Landing() {
                     ].map(([at, what]) => (
                       <li
                         key={at}
-                        className="flex items-baseline justify-between gap-3 px-1 py-1 text-[12.5px] leading-5"
+                        className="flex items-baseline justify-between gap-3 px-1 py-1 text-[13px] leading-5"
                       >
                         <span className="data-mono text-[11px] text-sheet-muted">{at}</span>
                         <span className="text-sheet-ink">{what}</span>
@@ -325,7 +297,7 @@ export default function Landing() {
                   </ul>
                 </div>
 
-                <ul className="mt-3.5 space-y-1 text-[12.5px] leading-5">
+                <ul className="mt-3.5 space-y-1 text-[13px] leading-5">
                   <li className="flex items-start gap-2 text-sheet-ink">
                     <span aria-hidden className="mt-[8px] h-1 w-1 shrink-0 bg-sheet-mark" />
                     {DOORS.player.trial}
@@ -337,12 +309,12 @@ export default function Landing() {
                 </ul>
 
                 <div className="mt-auto pt-5">
-                  <div className="flex flex-col gap-2 sm:flex-row">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                     <button
                       type="button"
                       onClick={() => signIn('player')}
                       disabled={pending !== null}
-                      className={sheetButtonClass('ink', 'lg', 'flex-1')}
+                      className={sheetButtonClass('ink', 'lg', 'w-full sm:w-auto')}
                     >
                       {busy('player') ? 'Opening Discord…' : DOORS.player.cta}
                       {!busy('player') ? <ArrowRight className="h-4 w-4" aria-hidden /> : null}
@@ -351,12 +323,12 @@ export default function Landing() {
                       type="button"
                       onClick={() => signIn('player')}
                       disabled={pending !== null}
-                      className={sheetButtonClass('quiet', 'lg', 'flex-1')}
+                      className="inline-flex min-h-9 items-center text-[12px] font-medium text-sheet-mark-ink hover:underline disabled:opacity-60"
                     >
                       {DOORS.player.login}
                     </button>
                   </div>
-                  <p className="mt-2.5 text-[11.5px] leading-4 text-sheet-muted">
+                  <p className="mt-2.5 text-[12px] leading-4 text-sheet-muted">
                     {DOORS.player.note}
                   </p>
                 </div>
@@ -367,17 +339,17 @@ export default function Landing() {
             <div className="relative pt-4">
               <div className="war-board flex h-full flex-col">
                 <div className="board-head">
-                  <p className="flex items-center gap-2 text-[11.5px] leading-4 text-slate-400">
+                  <p className="flex items-center gap-2 text-[12px] leading-4 text-slate-400">
                     <span className="live-dot" aria-hidden />
                     {DOORS.server.label}
                   </p>
-                  <p className="text-[11.5px] leading-4 text-slate-500">{DOORS.server.product}</p>
+                  <p className="text-[12px] leading-4 text-slate-500">{DOORS.server.product}</p>
                 </div>
                 <div className="flex flex-1 flex-col p-4 sm:p-5">
                   <h2 className="display text-[clamp(1.5rem,2.3vw,1.9rem)] text-slate-50">
                     {DOORS.server.title}
                   </h2>
-                  <p className="mt-2.5 max-w-[44ch] text-[13.5px] leading-5 text-slate-400">
+                  <p className="mt-2.5 max-w-[44ch] text-[15px] leading-5 text-slate-400">
                     {DOORS.server.body}
                   </p>
 
@@ -408,7 +380,7 @@ export default function Landing() {
                     </p>
                   </div>
 
-                  <ul className="mt-3.5 space-y-1 text-[12.5px] leading-5">
+                  <ul className="mt-3.5 space-y-1 text-[13px] leading-5">
                     <li className="flex items-start gap-2 text-slate-200">
                       <span aria-hidden className="mt-[8px] h-1 w-1 shrink-0 bg-accent-500" />
                       {DOORS.server.trial}
@@ -423,27 +395,26 @@ export default function Landing() {
                   </ul>
 
                   <div className="mt-auto pt-5">
-                    <div className="flex flex-col gap-2 sm:flex-row">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                       <Button
                         size="lg"
                         onClick={() => signIn('server')}
                         loading={busy('server')}
-                        className="flex-1"
+                        className="w-full sm:w-auto"
                       >
                         {!busy('server') ? <DiscordIcon className="h-4 w-4" /> : null}
                         {DOORS.server.cta}
                       </Button>
-                      <Button
-                        size="lg"
-                        variant="secondary"
+                      <button
+                        type="button"
                         onClick={() => signIn('server')}
-                        loading={busy('server')}
-                        className="flex-1"
+                        disabled={pending !== null}
+                        className="inline-flex min-h-9 items-center text-[13px] font-medium text-slate-400 hover:text-slate-50 disabled:opacity-60"
                       >
                         {DOORS.server.login}
-                      </Button>
+                      </button>
                     </div>
-                    <p className="mt-2.5 text-[11.5px] leading-4 text-slate-500">
+                    <p className="mt-2.5 text-[12px] leading-4 text-slate-500">
                       {DOORS.server.note}
                     </p>
                   </div>
@@ -471,7 +442,7 @@ export default function Landing() {
             <div className="grid gap-12 lg:grid-cols-[1.02fr_0.98fr] lg:items-start lg:gap-16">
               <div>
                 <h2 className="display text-[clamp(2rem,4vw,3.4rem)] text-slate-50">
-                  The maze week, on the alert clock.
+                  The maze week, on the alert clock
                 </h2>
                 <p className="mt-5 max-w-[54ch] text-[15px] leading-6 text-slate-400">
                   A maze event runs for seven days and its discounts open in six short windows.
@@ -513,7 +484,7 @@ export default function Landing() {
                     Player login
                   </button>
                 </div>
-                <p className="mt-3 max-w-[52ch] text-[12.5px] leading-5 text-slate-500">
+                <p className="mt-3 max-w-[52ch] text-[13px] leading-5 text-slate-500">
                   On day 8 the pass pauses until you pay. Nothing is charged automatically.
                 </p>
               </div>
@@ -522,10 +493,10 @@ export default function Landing() {
                 <SheetHead
                   left={
                     <div>
-                      <p className="text-[11.5px] font-medium leading-4 text-sheet-muted">
+                      <p className="text-[12px] font-medium leading-4 text-sheet-muted">
                         Maze schedule
                       </p>
-                      <p className="mt-0.5 text-[11.5px] leading-4 text-sheet-muted">
+                      <p className="mt-0.5 text-[12px] leading-4 text-sheet-muted">
                         Fixed windows, from the event start
                       </p>
                     </div>
@@ -536,7 +507,7 @@ export default function Landing() {
                   <MazeTimeline moments={[]} />
                 </div>
                 <div className="border-t border-sheet-line/12 px-4 py-3 sm:px-5">
-                  <p className="text-[11.5px] leading-4 text-sheet-muted">
+                  <p className="text-[12px] leading-4 text-sheet-muted">
                     The operator publishes the start date; the percentages and offsets are the
                     same every maze. The bot DMs you as each window opens.
                   </p>
@@ -556,7 +527,7 @@ export default function Landing() {
             <div className="grid gap-12 lg:grid-cols-[1.05fr_0.95fr] lg:items-start lg:gap-16">
               <div className="lg:order-2">
                 <h2 className="display text-[clamp(2rem,4vw,3.4rem)] text-slate-50">
-                  The board keeps the war, not your memory.
+                  The board keeps the war, not your memory
                 </h2>
                 <p className="mt-5 max-w-[54ch] text-[15px] leading-6 text-slate-400">
                   Defence holds the first 24 hours, attack takes the last 24. Missing attacks,
@@ -574,14 +545,14 @@ export default function Landing() {
                       key={name}
                       className="flex flex-col gap-1 border-b border-white/[0.08] py-3 sm:flex-row sm:items-baseline sm:justify-between sm:gap-6"
                     >
-                      <span className="text-[13.5px] font-medium text-slate-100">{name}</span>
-                      <span className="text-[12.5px] leading-5 text-slate-500 sm:text-right">
+                      <span className="text-[15px] font-medium text-slate-100">{name}</span>
+                      <span className="text-[13px] leading-5 text-slate-500 sm:text-right">
                         {detail}
                       </span>
                     </li>
                   ))}
                 </ul>
-                <p className="mt-4 max-w-[52ch] text-[12.5px] leading-5 text-slate-500">
+                <p className="mt-4 max-w-[52ch] text-[13px] leading-5 text-slate-500">
                   Maze and island alerts belong to the Player Pass, not the server plan.
                 </p>
                 <div className="mt-7 flex flex-col gap-2 sm:flex-row">
@@ -604,7 +575,7 @@ export default function Landing() {
                     Server login
                   </Button>
                 </div>
-                <p className="mt-3 text-[12.5px] leading-5 text-slate-500">
+                <p className="mt-3 text-[13px] leading-5 text-slate-500">
                   {TRIAL_DAYS} days free for the server, no card required.
                 </p>
               </div>
@@ -650,8 +621,8 @@ export default function Landing() {
                         {String(index + 1).padStart(2, '0')}
                       </span>
                       <div>
-                        <p className="text-[13.5px] font-medium text-slate-100">{title}</p>
-                        <p className="mt-1 max-w-[52ch] text-[12.5px] leading-5 text-slate-500">
+                        <p className="text-[15px] font-medium text-slate-100">{title}</p>
+                        <p className="mt-1 max-w-[52ch] text-[13px] leading-5 text-slate-500">
                           {body}
                         </p>
                       </div>
@@ -696,12 +667,12 @@ export default function Landing() {
                         {String(index + 1).padStart(2, '0')}
                       </span>
                       <div className="min-w-0">
-                        <p className="text-[13.5px] font-medium text-slate-100">{title}</p>
-                        <p className="mt-1 max-w-[52ch] text-[12.5px] leading-5 text-slate-500">
+                        <p className="text-[15px] font-medium text-slate-100">{title}</p>
+                        <p className="mt-1 max-w-[52ch] text-[13px] leading-5 text-slate-500">
                           {body}
                         </p>
                         {index === 1 ? (
-                          <pre className="mt-2 overflow-x-auto border border-white/[0.12] bg-ink-950 px-2.5 py-1.5 font-mono text-[11.5px] text-accent-300">
+                          <pre className="mt-2 overflow-x-auto border border-white/[0.12] bg-ink-950 px-2.5 py-1.5 font-mono text-[12px] text-accent-300">
                             <code>!war defence ends 24h</code>
                           </pre>
                         ) : null}
@@ -742,7 +713,7 @@ export default function Landing() {
                   <span className="mono-label text-accent-400">04 / Questions</span>
                 </div>
                 <h2 className="display text-[clamp(2rem,3.6vw,3.1rem)] text-slate-50">
-                  The things people ask before they open a door.
+                  The things people ask before they open a door
                 </h2>
                 <p className="mt-4 max-w-[36ch] text-[13px] leading-5 text-slate-500">
                   Both doors start with a {TRIAL_DAYS}-day trial and neither asks for a card.
@@ -780,7 +751,7 @@ export default function Landing() {
                   },
                 ].map((item) => (
                   <details key={item.q} className="group border-b border-white/[0.08] py-5">
-                    <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-[13.5px] font-semibold text-slate-200">
+                    <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-[15px] font-semibold text-slate-200">
                       {item.q}
                       <span
                         aria-hidden
@@ -805,7 +776,7 @@ export default function Landing() {
             <div className="grid items-end gap-10 lg:grid-cols-[1.2fr_0.8fr]">
               <div>
                 <h2 className="display display-wide text-[clamp(2.6rem,7vw,5.6rem)] text-slate-50">
-                  Pick your door.
+                  Pick your door
                 </h2>
                 <p className="mt-5 max-w-[46ch] text-[15px] leading-6 text-slate-400">
                   One assistant, two ways in. Open the one that matches what you are here to

@@ -22,7 +22,7 @@ from discord.ext import commands
 from database import supabase
 from island_logic import due_steps, parse_time, ping_key
 from maze_logic import due_moments, moment_key, parse_time as parse_discount_time
-from maze_timing import WINDOWS_7D, windows
+from maze_timing import WINDOWS_7D, parse_windows, validate_windows, windows
 from pass_logic import active_holder_ids, pass_active
 
 RECONCILE_SECONDS = 60
@@ -92,6 +92,37 @@ class PlayerAlerts(commands.Cog):
             .data
             or []
         )
+
+    @staticmethod
+    def _fetch_windows_spec():
+        """The operator's discount ladder from ``maze_settings`` row id=1.
+
+        Same source the team ``MazeTracker`` uses: staff edit it from the
+        dashboard / `!maze windows set`, and NULL or an invalid table means the
+        built-in ``WINDOWS_7D``. A missing table (deploy before the migration)
+        also falls back instead of breaking alerts.
+        """
+        try:
+            rows = (
+                supabase.table("maze_settings")
+                .select("windows")
+                .eq("id", 1)
+                .limit(1)
+                .execute()
+                .data
+                or []
+            )
+        except Exception as error:
+            print(f"Maze settings lookup failed ({error!r}); using the built-in schedule.")
+            return WINDOWS_7D
+        spec = parse_windows(rows[0].get("windows")) if rows else None
+        if spec is None:
+            return WINDOWS_7D
+        problem = validate_windows(spec)
+        if problem:
+            print(f"Ignoring the edited maze windows ({problem}); using the built-in schedule.")
+            return WINDOWS_7D
+        return spec
 
     @staticmethod
     def _fetch_passes() -> list[dict]:
@@ -197,15 +228,15 @@ class PlayerAlerts(commands.Cog):
             return f"{label} maze"
 
     @staticmethod
-    def _maze_moments(event: dict) -> list[dict]:
-        """Discount moments of a calendar event, from the built-in maze ladder."""
+    def _maze_moments(event: dict, spec=None) -> list[dict]:
+        """Discount moments of a calendar event, from the operator's ladder or the built-in one."""
         try:
             start = parse_time(event.get("event_start"))
         except (TypeError, ValueError):
             return []
         return [
             {"percent": window.percent, "at": window.start.isoformat()}
-            for window in windows(start, WINDOWS_7D)
+            for window in windows(start, spec or WINDOWS_7D)
         ]
 
     @staticmethod
@@ -248,11 +279,11 @@ class PlayerAlerts(commands.Cog):
         await self._reconcile_islands(now)
 
     async def _reconcile_maze(self, now: datetime):
-        events = [
-            event
-            for event in await asyncio.to_thread(self._fetch_confirmed_maze_events)
-            if _live_event(event, now)
-        ]
+        events, spec = await asyncio.gather(
+            asyncio.to_thread(self._fetch_confirmed_maze_events),
+            asyncio.to_thread(self._fetch_windows_spec),
+        )
+        events = [event for event in events if _live_event(event, now)]
         if not events:
             return
 
@@ -273,7 +304,7 @@ class PlayerAlerts(commands.Cog):
         for event in events:
             event_id = int(event["id"])
             due = due_moments(
-                self._maze_moments(event), now, [], GRACE_MINUTES, event_id
+                self._maze_moments(event, spec), now, [], GRACE_MINUTES, event_id
             )
             if not due:
                 continue

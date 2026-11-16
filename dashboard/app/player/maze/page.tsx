@@ -1,11 +1,14 @@
 import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
+import { mazeWindowSpan } from '@/lib/maze'
 import {
+  getMazeWindows,
   listPublishedMazeEvents,
   mazeEventMoments,
   mazeEventTitle,
 } from '@/lib/player-data'
+import { MAZE_WINDOWS, type MazeWindow } from '@/lib/constants'
 import MazeTimeline from '@/components/player/maze-timeline'
 import LocalDate from '@/components/player/local-date'
 import PlanPicker from '@/components/player/plan-picker'
@@ -23,21 +26,24 @@ export const dynamic = 'force-dynamic'
 export default async function PlayerMazePage() {
   const supabase = createClient()
   let events: Awaited<ReturnType<typeof listPublishedMazeEvents>> = []
+  let windows: MazeWindow[] = MAZE_WINDOWS
   try {
-    events = await listPublishedMazeEvents(supabase)
+    const [rows, ladder] = await Promise.all([listPublishedMazeEvents(supabase), getMazeWindows(supabase)])
+    events = rows
+    windows = ladder
   } catch {
     // Keep the page honest with the fixed schedule.
   }
 
   const event = events[0] ?? null
-  const moments = event ? mazeEventMoments(event) : []
+  const moments = event ? mazeEventMoments(event, windows) : []
 
   return (
     <div>
       <PlayerMast
         label="Maze alerts"
         title="Never miss a discount window."
-        lede="A maze event runs for seven days, and its discounts only open in six short windows. The bot DMs you as each window starts, with the percentage, in your local time. The full schedule is visible before you pay."
+        lede={`A maze event runs for seven days, and its discounts only open in ${windows.length} short windows. The bot DMs you as each window starts, with the percentage, in your local time. The full schedule is visible before you pay.`}
         actions={
           <Link href="/player" className={boardButtonClass('lg')}>
             All products
@@ -76,7 +82,7 @@ export default async function PlayerMazePage() {
                         <LocalDate value={event.event_end} mode="dateTime" />
                       </>
                     ) : (
-                      'Six discount windows, from hour 0 to hour 164'
+                      `${windows.length} discount windows, from hour 0 to hour ${mazeWindowSpan(windows)}`
                     )}
                   </p>
                 </div>
@@ -90,7 +96,7 @@ export default async function PlayerMazePage() {
               <p className="mt-3 border-t border-sheet-line/12 pt-3 text-[11.5px] leading-4 text-sheet-muted">
                 {event
                   ? 'Times are shown in your local timezone. Past windows stay on the sheet so you can see what you missed and what is next.'
-                  : 'The windows are fixed to the event clock. When the operator publishes the next event, its start date turns these six rows into exact local times.'}
+                  : `The windows are fixed to the event clock. When the operator publishes the next event, its start date turns these ${windows.length} rows into exact local times.`}
               </p>
             </div>
           </Sheet>

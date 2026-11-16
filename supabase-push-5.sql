@@ -33,6 +33,14 @@ CREATE POLICY maze_events_public_read ON public.maze_events
 
 GRANT SELECT ON public.maze_events TO anon, authenticated;
 
+-- The player pages also read the shared discount ladder (maze_settings row 1)
+-- so the public schedule matches what the team dashboard/Discord configured.
+ALTER TABLE public.maze_settings ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS maze_settings_public_read ON public.maze_settings;
+CREATE POLICY maze_settings_public_read ON public.maze_settings
+    FOR SELECT TO anon, authenticated USING (true);
+GRANT SELECT ON public.maze_settings TO anon, authenticated;
+
 -- The player admin pages write confirmed events; keep the operator path
 -- writable when the permissive team policy is ever tightened.
 DROP POLICY IF EXISTS maze_events_player_admin_write ON public.maze_events;

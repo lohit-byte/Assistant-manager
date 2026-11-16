@@ -140,8 +140,11 @@ war/maze pings fail silently; re-invite with that URL after granting the two int
    (`NEXT_PUBLIC_SUPABASE_*`, `SUPABASE_SERVICE_ROLE_KEY`, and — for Player Pass checkout —
    `PADDLE_*`). Then open **Overview → Setup**, add each team (or import the channels the bot
    already tracks), assign captains, and save.
-5. **Player Pass operator:** insert one row into `player_admins` with your Discord user id, then
-   publish a maze or island event from `/player/admin`.
+5. **Player Pass operator:** insert one row into `player_admins` with your Discord user id (the
+   live project already has the owner id `704623764008075284`), then publish a maze or island
+   event from `/player/admin`. The maze discount ladder itself is shared with the team calendar
+   (`maze_settings` row 1, edited from the server maze page or `!maze windows set`); the player
+   pages and DMs follow whatever ladder is stored there.
 
 **Security model:** the bot talks to Supabase with the service-role key (it bypasses RLS);
 the dashboard uses the anon key with a signed-in Supabase user. Every dashboard table now has
@@ -159,10 +162,9 @@ before using the service role.
 
 **Known follow-ups:** the shared `maze_events` calendar still uses the legacy "any signed-in
 user may write" policy while player DMs make a forged confirmed event more visible — a
-staff-checked RPC/server route for calendar writes is the next hardening step. Player alert
-timings use the built-in 7-day window table (a `!maze windows set` override is not mirrored
-yet), and the trial lock is a UI gate — the bot re-checks the pass before every DM, but RLS does
-not yet enforce pass-active on subscription writes.
+staff-checked RPC/server route for calendar writes is the next hardening step. The trial lock is
+a UI gate — the bot re-checks the pass before every DM, but RLS does not yet enforce pass-active
+on subscription writes.
 
 ## 🧪 Tests
 The bot tests run fully offline — no Discord/Supabase keys and no network
