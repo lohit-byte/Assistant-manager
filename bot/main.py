@@ -129,6 +129,11 @@ async def premium_gate(ctx):
         # is answered in on_command_error (global checks run before those).
         return True
 
+    # `!island status` is a player command: a Player Pass holder does not need a
+    # paid server plan to check their own alerts, so it bypasses the guild gate.
+    if ctx.command is not None and getattr(ctx.command, "qualified_name", None) == "island":
+        return True
+
     try:
         ok = await asyncio.to_thread(check_premium_status, ctx.guild.id)
     except Exception as e:

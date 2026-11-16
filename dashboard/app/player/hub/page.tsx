@@ -8,6 +8,7 @@ import {
   CalendarClock,
   CheckCircle2,
   Circle,
+  Lock,
   LogOut,
   Map,
   Moon,
@@ -37,6 +38,7 @@ import { upcomingPings, type IslandStep } from '@/lib/island'
 import { buildMazeMoments, upcomingMazeMoments, type MazeMoment } from '@/lib/maze'
 import { formatDate, formatDateTime } from '@/lib/format'
 import { useNow } from '@/lib/hooks'
+import { isPassActive, isTrialPass, trialDaysLeft } from '@/lib/player-trial'
 import PlanPicker from '@/components/player/plan-picker'
 import MazeTimeline from '@/components/player/maze-timeline'
 import {
@@ -53,10 +55,17 @@ import {
   buttonClass,
 } from '@/components/ui'
 
-function isActive(pass: PlayerPassRow, now: number): boolean {
-  if (pass.status !== 'active') return false
-  if (!pass.expires_at) return true
-  return new Date(pass.expires_at).getTime() > now
+/**
+ * First visit for a signed-in player: the server starts the one-time 7-day trial
+ * (service role). Idempotent, so a failed or repeated call is harmless.
+ */
+async function startTrial(): Promise<boolean> {
+  try {
+    const response = await fetch('/api/player/trial', { method: 'POST' })
+    return response.ok
+  } catch {
+    return false
+  }
 }
 
 export default function PlayerHubPage() {
@@ -99,15 +108,24 @@ export default function PlayerHubPage() {
     }
 
     try {
-      const [passRows, adminFlag, mazeRows, islandRows, mazeSubRows, islandSubRows] =
-        await Promise.all([
-          listMyPasses(supabase, id),
-          isPlayerAdmin(supabase),
-          listPublishedMazeEvents(supabase),
-          listPublishedIslandEvents(supabase),
-          listMyMazeSubscriptions(supabase, id),
-          listMyIslandSubscriptions(supabase, id),
-        ])
+      // A player with no pass rows gets the free trial on this first visit. Read
+      // passes first so the trial is only requested when there is no history.
+      let passRows = await listMyPasses(supabase, id)
+      if (passRows.length === 0) {
+        const trialStarted = await startTrial()
+        passRows = await listMyPasses(supabase, id)
+        if (!trialStarted && passRows.length === 0) {
+          setError('Your free trial could not start. Refresh to try again, or use a paid pass below.')
+        }
+      }
+
+      const [adminFlag, mazeRows, islandRows, mazeSubRows, islandSubRows] = await Promise.all([
+        isPlayerAdmin(supabase),
+        listPublishedMazeEvents(supabase),
+        listPublishedIslandEvents(supabase),
+        listMyMazeSubscriptions(supabase, id),
+        listMyIslandSubscriptions(supabase, id),
+      ])
 
       const upcomingIsland = islandRows.filter(
         (event) => new Date(event.event_end).getTime() >= Date.now(),
@@ -120,7 +138,7 @@ export default function PlayerHubPage() {
       // active, persist it (or the recommended first variant) so the bot has
       // a subscription to ping — otherwise the paying path never delivers.
       const finalIslandSubs = [...islandSubRows]
-      if (passRows.some((pass) => isActive(pass, Date.now()))) {
+      if (passRows.some((pass) => isPassActive(pass, new Date()))) {
         for (let index = 0; index < upcomingIsland.length; index += 1) {
           const event = upcomingIsland[index]
           const options = scheduleLists[index]
@@ -181,7 +199,7 @@ export default function PlayerHubPage() {
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get('checkout') !== 'success') return
     if (checkoutAttempts >= 6) return
-    if (passes.some((pass) => isActive(pass, Date.now()))) {
+    if (passes.some((pass) => isPassActive(pass, new Date()))) {
       setNotice('Your Player Pass is active. Alerts are ready in your Player Hub.')
       return
     }
@@ -195,17 +213,27 @@ export default function PlayerHubPage() {
   useEffect(() => {
     if (
       checkoutAttempts >= 6 &&
-      !passes.some((pass) => isActive(pass, Date.now())) &&
+      !passes.some((pass) => isPassActive(pass, new Date())) &&
       new URLSearchParams(window.location.search).get('checkout') === 'success'
     ) {
       setNotice('Payment received, but activation is taking longer than usual. Contact support with your receipt.')
     }
   }, [checkoutAttempts, passes])
 
+  // The furthest-reaching active pass wins; a paid pass always outlives a trial.
   const activePass = useMemo(
-    () => passes.filter((pass) => isActive(pass, Date.now())).sort((a, b) => (a.expires_at ?? '').localeCompare(b.expires_at ?? '')).at(-1),
-    [passes],
+    () =>
+      passes
+        .filter((pass) => isPassActive(pass, now))
+        .sort((a, b) => (a.expires_at ?? '').localeCompare(b.expires_at ?? ''))
+        .at(-1),
+    [passes, now],
   )
+  const trialActive = Boolean(activePass && isTrialPass(activePass))
+  const trialLeft = trialActive ? trialDaysLeft(activePass?.expires_at, now) : null
+  const trialHistory = useMemo(() => passes.some(isTrialPass), [passes])
+  // No active pass means the trial (or a paid pass) ran out: the hub locks.
+  const locked = !loading && !activePass
 
   const liveMaze = useMemo(() => {
     return mazeEvents.find((event) => new Date(event.event_end).getTime() > Date.now()) ?? null
@@ -218,7 +246,7 @@ export default function PlayerHubPage() {
   const nextMaze = upcomingMazeMoments(mazeMoments, new Date(), 3)
 
   const toggleMaze = async (eventId: number, enabled: boolean) => {
-    if (!discordId) return
+    if (!discordId || locked) return
     setBusy(`maze-${eventId}`)
     try {
       await upsertMazeSubscription(createClient(), { discordId, eventId, alertsEnabled: enabled })
@@ -246,7 +274,7 @@ export default function PlayerHubPage() {
   }
 
   const chooseSchedule = async (event: IslandEventRow, scheduleId: number, enabled: boolean) => {
-    if (!discordId) return
+    if (!discordId || locked) return
     setBusy(`island-${event.id}`)
     try {
       await upsertIslandSubscription(createClient(), {
@@ -341,7 +369,15 @@ export default function PlayerHubPage() {
     <div className="space-y-8">
       <PageHeader
         eyebrow="Player Hub"
-        title={activePass ? 'Your pass is active' : 'Set up your alerts'}
+        title={
+          trialActive
+            ? 'Your free trial is active'
+            : activePass
+              ? 'Your pass is active'
+              : trialHistory
+                ? 'Your trial has ended'
+                : 'Set up your alerts'
+        }
         description="Maze discounts and Progressive Islands pings, in your local time, delivered by DM."
         actions={
           <div className="flex items-center gap-2">
@@ -370,6 +406,25 @@ export default function PlayerHubPage() {
       {error ? (
         <Alert tone="red" title="Something went wrong" onDismiss={() => setError(null)}>
           {error}
+        </Alert>
+      ) : null}
+      {trialActive ? (
+        <Alert
+          tone="green"
+          title={
+            trialLeft !== null ? `Free trial · ${trialLeft} days left` : 'Free trial active'
+          }
+        >
+          Everything is unlocked — maze alerts, island pings and schedule picks. No card needed and no
+          automatic charge; your trial ends {formatDate(activePass?.expires_at)}.
+        </Alert>
+      ) : null}
+      {locked ? (
+        <Alert tone="amber" title="Alerts are paused">
+          <span className="flex items-center gap-1.5">
+            <Lock className="h-3.5 w-3.5" />
+            Your picks are saved. They resume as soon as a Player Pass is active.
+          </span>
         </Alert>
       ) : null}
 
@@ -427,27 +482,52 @@ export default function PlayerHubPage() {
         />
         <CardBody>
           {activePass ? (
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <p className="text-lg font-semibold text-white">
-                  {activePass.kind === 'player_yearly' ? 'Yearly' : 'Monthly'} Player Pass
-                </p>
-                <p className="mt-1 text-sm text-slate-400">
-                  Active until {formatDate(activePass.expires_at)} ·{' '}
-                  {activePass.kind === 'player_yearly' ? 'yearly' : 'monthly'} renewal
-                </p>
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <p className="flex flex-wrap items-center gap-2 text-lg font-semibold text-white">
+                    {isTrialPass(activePass)
+                      ? 'Free trial'
+                      : activePass.kind === 'player_yearly'
+                        ? 'Yearly'
+                        : 'Monthly'}{' '}
+                    Player Pass
+                    {isTrialPass(activePass) ? <Badge tone="purple">Trial</Badge> : null}
+                  </p>
+                  <p className="mt-1 text-sm text-slate-400">
+                    {isTrialPass(activePass)
+                      ? `Free until ${formatDate(activePass.expires_at)} · ${trialLeft ?? 0} days left — no card, no automatic charge.`
+                      : `Active until ${formatDate(activePass.expires_at)} · ${
+                          activePass.kind === 'player_yearly' ? 'yearly' : 'monthly'
+                        } renewal`}
+                  </p>
+                </div>
+                <div className="text-right text-xs text-slate-500">
+                  {isTrialPass(activePass) ? (
+                    <p>Keep it after the trial with a paid Player Pass.</p>
+                  ) : (
+                    <p>
+                      Manage or cancel from the Paddle receipt email. Access lasts to the end of the
+                      paid period.
+                    </p>
+                  )}
+                </div>
               </div>
-              <div className="text-right text-xs text-slate-500">
-                <p>
-                  Manage or cancel from the Paddle receipt email. Access lasts to the end of the paid
-                  period.
-                </p>
+              <div className="border-t border-white/[0.06] pt-4">
+                <PlanPicker defaultPlan="player_yearly" />
               </div>
             </div>
           ) : (
             <div className="space-y-4">
+              <p className="text-sm font-semibold text-white">
+                {trialHistory
+                  ? 'Your trial ended — unlock with a Player Pass'
+                  : 'No active pass yet'}
+              </p>
               <p className="text-sm text-slate-400">
-                No active pass yet. One plan, exact price, cancel anytime.
+                {trialHistory
+                  ? 'Maze DMs and island pings are paused until you start a pass. Your schedule picks are saved.'
+                  : 'One plan, exact price, cancel anytime.'}
               </p>
               <PlanPicker defaultPlan="player_yearly" />
             </div>
@@ -468,7 +548,7 @@ export default function PlayerHubPage() {
                 <Toggle
                   checked={mazeSub?.alerts_enabled ?? true}
                   onChange={(value) => void toggleMaze(liveMaze.id, value)}
-                  disabled={busy === `maze-${liveMaze.id}`}
+                  disabled={locked || busy === `maze-${liveMaze.id}`}
                   label="Alerts"
                 />
               ) : null
@@ -557,6 +637,7 @@ export default function PlayerHubPage() {
                       <div className="mt-3 space-y-2">
                         <select
                           value={selectedId ?? ''}
+                          disabled={locked}
                           onChange={(change) =>
                             void chooseSchedule(
                               event,
@@ -564,7 +645,7 @@ export default function PlayerHubPage() {
                               sub?.pings_enabled ?? true,
                             )
                           }
-                          className="w-full rounded-lg border border-white/[0.1] bg-ink-900 px-3 py-2 text-sm text-slate-200 outline-none focus:border-indigo-400/60"
+                          className="w-full rounded-lg border border-white/[0.1] bg-ink-900 px-3 py-2 text-sm text-slate-200 outline-none focus:border-indigo-400/60 disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           {options.map((option) => (
                             <option key={option.id} value={option.id}>
@@ -579,7 +660,7 @@ export default function PlayerHubPage() {
                               void chooseSchedule(event, selectedId ?? options[0].id, value)
                             }
                             label="Pings"
-                            disabled={busy === `island-${event.id}`}
+                            disabled={locked || busy === `island-${event.id}`}
                           />
                           <span className="text-xs text-slate-500">
                             {pings.length > 0

@@ -1,13 +1,24 @@
 import Link from 'next/link'
-import { ArrowRight, CalendarClock, Check, Map, Moon, Sparkles, Swords } from 'lucide-react'
+import { ArrowRight } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
-import { listPublishedIslandEvents, listPublishedMazeEvents } from '@/lib/player-data'
-import { buildMazeMoments } from '@/lib/maze'
+import {
+  listPublishedIslandEvents,
+  listPublishedMazeEvents,
+  mazeEventMoments,
+  mazeEventTitle,
+} from '@/lib/player-data'
 import MazeTimeline from '@/components/player/maze-timeline'
 import LocalDate from '@/components/player/local-date'
 import PlanPicker from '@/components/player/plan-picker'
-import { Badge, Card, CardBody, CardHeader, EmptyState, PageHeader } from '@/components/ui'
-import { buttonClass } from '@/lib/styles'
+import { PlayerMast } from '@/components/player/player-mast'
+import {
+  AlertRow,
+  BoardHeading,
+  BoardRows,
+  Sheet,
+  SheetHead,
+  boardButtonClass,
+} from '@/components/player/player-sheet'
 
 export const dynamic = 'force-dynamic'
 
@@ -22,137 +33,168 @@ export default async function PlayerLandingPage() {
       listPublishedMazeEvents(supabase),
       listPublishedIslandEvents(supabase),
     ])
-    mazeEvent =
-      mazeEvents.find((event) => new Date(event.event_end).getTime() > now) ?? mazeEvents[0] ?? null
+    mazeEvent = mazeEvents[0] ?? null
     islandEvents = events.filter((event) => new Date(event.event_end).getTime() >= now)
   } catch {
     // Public pages stay useful even when the database is unreachable.
   }
 
-  const moments = mazeEvent
-    ? buildMazeMoments(mazeEvent.event_start, mazeEvent.event_end, mazeEvent.maze_type)
-    : []
+  const moments = mazeEvent ? mazeEventMoments(mazeEvent) : []
   const nextEvent = islandEvents[0] ?? null
 
   return (
-    <div className="space-y-10">
-      <PageHeader
-        eyebrow="For individual players"
-        title="Maze alerts and island pings, one pass"
-        description="No server admin needed. One pass covers maze discount DMs and Progressive Islands skip-time DMs — in your local time, from the bot."
+    <div>
+      <PlayerMast
+        label="Player pass"
+        title="Maze discounts and island skips, on your time."
+        lede="The bot DMs you when a maze discount opens and at every island skip you choose. No server, no admin, no spreadsheet: one pass for one player, in your own timezone."
         actions={
-          <Link href="/player/hub" className={buttonClass('secondary')}>
+          <Link href="/player/hub" className={boardButtonClass('lg')}>
             My Player Hub
-            <ArrowRight className="h-4 w-4" />
+            <ArrowRight className="h-4 w-4" aria-hidden />
           </Link>
         }
+        terms={[
+          { term: 'Trial', value: '7 days free, full access' },
+          { term: 'Card', value: 'not needed for the trial' },
+          {
+            term: 'Then',
+            value: (
+              <>
+                $6/mo or $49/yr
+                <span className="block text-slate-500">₹299/mo or ₹2499/yr</span>
+              </>
+            ),
+          },
+          { term: 'Day 8', value: 'paused until you pay' },
+        ]}
       />
 
-      <div className="grid gap-6 lg:grid-cols-[1.05fr_0.95fr]">
-        <div className="space-y-5">
-          <Card>
-            <CardHeader
-              title="Live now"
-              description="Value before you sign up: the next windows and events"
-              icon={<CalendarClock className="h-4 w-4" />}
-            />
-            <CardBody className="space-y-4">
-              {mazeEvent ? (
-                <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="flex items-center gap-2 text-sm font-semibold text-white">
-                      <Moon className="h-4 w-4 text-indigo-300" /> {mazeEvent.title}
-                    </p>
-                    <Badge tone="purple">
-                      Ends <LocalDate value={mazeEvent.event_end} />
-                    </Badge>
-                  </div>
-                  <div className="mt-3">
-                    <MazeTimeline moments={moments} />
-                  </div>
+      <div className="grid gap-8 lg:grid-cols-[1.15fr_0.85fr] lg:items-start lg:gap-10">
+        <div className="space-y-8">
+          <Sheet>
+            <SheetHead
+              left={
+                <div>
+                  <h2 className="text-[13px] font-medium leading-5 text-sheet-ink">
+                    Next maze discounts
+                  </h2>
+                  <p className="mt-0.5 text-[11.5px] leading-4 text-sheet-muted">
+                    {mazeEvent ? mazeEventTitle(mazeEvent) : 'The fixed 7-day schedule'}
+                  </p>
                 </div>
-              ) : (
-                <EmptyState
-                  icon={<Moon className="h-7 w-7" />}
-                  title="No maze event published yet"
-                  description="Maze discount alerts start when the operator publishes the next event."
-                />
-              )}
+              }
+              right={
+                mazeEvent ? (
+                  <LocalDate value={mazeEvent.event_end} mode="dateTime" />
+                ) : (
+                  'times from the event start'
+                )
+              }
+            />
+            <div className="px-4 py-3 sm:px-5">
+              <MazeTimeline moments={moments} />
+              <p className="mt-3 border-t border-sheet-line/12 pt-3 text-[11.5px] leading-4 text-sheet-muted">
+                Times are shown in your local timezone. The bot DMs you as each window opens, so a
+                window during the night is still waiting for you in the morning.
+              </p>
+            </div>
+          </Sheet>
 
+          <Sheet>
+            <SheetHead
+              left={
+                <div>
+                  <h2 className="text-[13px] font-medium leading-5 text-sheet-ink">
+                    Progressive Islands
+                  </h2>
+                  <p className="mt-0.5 text-[11.5px] leading-4 text-sheet-muted">
+                    Skip schedules, pinged at the right minute
+                  </p>
+                </div>
+              }
+              right={nextEvent ? nextEvent.kind : 'next event'}
+            />
+            <div className="px-4 py-3 sm:px-5">
               {nextEvent ? (
-                <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="flex items-center gap-2 text-sm font-semibold text-white">
-                      <Map className="h-4 w-4 text-indigo-300" /> {nextEvent.title}
-                    </p>
-                    <Badge tone="green" dot>
-                      {nextEvent.kind}
-                    </Badge>
-                  </div>
-                  <p className="mt-1 text-xs text-slate-500">
-                    <LocalDate value={nextEvent.event_start} /> → <LocalDate value={nextEvent.event_end} />
+                <>
+                  <p className="text-[15px] leading-6 text-sheet-ink">{nextEvent.title}</p>
+                  <p className="mt-1 text-[12px] leading-5 text-sheet-muted">
+                    <LocalDate value={nextEvent.event_start} mode="dateTime" /> →{' '}
+                    <LocalDate value={nextEvent.event_end} mode="dateTime" />
                   </p>
                   <Link
                     href={`/player/islands/${nextEvent.slug}`}
-                    className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-indigo-300 hover:text-indigo-200"
+                    className="mt-4 inline-flex items-center gap-1.5 text-[13px] font-medium text-sheet-mark-ink hover:underline"
                   >
-                    Preview my island schedule <ArrowRight className="h-4 w-4" />
+                    Preview every ping time
+                    <ArrowRight className="h-4 w-4" aria-hidden />
                   </Link>
-                </div>
+                </>
               ) : (
-                <EmptyState
-                  icon={<Map className="h-7 w-7" />}
-                  title="No island event published yet"
-                  description="When the next Progressive Islands event opens, its skip schedules appear here."
-                />
+                <ul>
+                  <AlertRow
+                    time="Open"
+                    label="Pick the schedule that fits your play time"
+                    note="appears when the operator publishes the event"
+                  />
+                  <AlertRow
+                    time="Ping"
+                    label="Every skip and collect appears with its time"
+                    note="in your local timezone"
+                  />
+                  <AlertRow
+                    time="Sign-in"
+                    label="The bot DMs you 2 minutes after each step"
+                    note="one ping channel"
+                  />
+                </ul>
               )}
-            </CardBody>
-          </Card>
+            </div>
+          </Sheet>
 
-          <Card>
-            <CardHeader
-              title="How the pings work"
-              description="Factual, no pressure"
-              icon={<Sparkles className="h-4 w-4" />}
+          <section>
+            <BoardHeading title="What the bot sends" note="Player pass" />
+            <BoardRows
+              items={[
+                {
+                  label: 'Maze discounts',
+                  detail: 'A DM as each of the six discount windows opens while the event is live',
+                },
+                {
+                  label: 'Island skips',
+                  detail: 'A DM 2 minutes after each step in the schedule you chose',
+                },
+                {
+                  label: 'Local time',
+                  detail: 'Stored in UTC, shown in your own timezone everywhere',
+                },
+                {
+                  label: 'One channel',
+                  detail: 'One DM channel and one renewal date for both products',
+                },
+              ]}
             />
-            <CardBody>
-              <ul className="space-y-2.5 text-sm text-slate-300">
-                {[
-                  'Maze: a DM at each 10%, 20% and 30% discount window while the event is live.',
-                  'Islands: a DM at every skip time +2 minutes for the schedule you choose.',
-                  'Times are stored in UTC and shown in your local timezone everywhere.',
-                  'One tap to connect Discord is all it takes for the bot to DM you.',
-                  'Cancel anytime: access runs to the end of the paid period.',
-                ].map((item) => (
-                  <li key={item} className="flex items-start gap-2">
-                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-300" />
-                    {item}
-                  </li>
-                ))}
-              </ul>
-            </CardBody>
-          </Card>
+          </section>
         </div>
 
-        <div className="space-y-5">
+        <div className="space-y-8">
           <PlanPicker />
-          <Card>
-            <CardBody className="text-sm text-slate-400">
-              <p className="flex items-center gap-2 font-semibold text-slate-200">
-                <Swords className="h-4 w-4 text-indigo-300" /> Run a team server?
-              </p>
-              <p className="mt-2 leading-relaxed">
-                War tracking, warnings and aliases are on the team dashboard. Maze and Islands stay
-                on the Player Pass — teams no longer pay for them.
-              </p>
-              <Link
-                href="/dashboard"
-                className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-indigo-300 hover:text-indigo-200"
-              >
-                Team dashboard <ArrowRight className="h-4 w-4" />
-              </Link>
-            </CardBody>
-          </Card>
+
+          <div className="border border-white/[0.12] p-5">
+            <p className="text-[11.5px] font-medium leading-4 text-slate-500">Server staff</p>
+            <h2 className="mt-1.5 font-display text-lg font-semibold tracking-tight text-slate-100">
+              Run a team server?
+            </h2>
+            <p className="mt-2 max-w-[42ch] text-[13px] leading-5 text-slate-400">
+              War phase timers, missing attacks and aliases are on the team dashboard, billed per
+              server. The Player Pass only covers maze and island alerts for you.
+            </p>
+            <Link href="/#server" className={boardButtonClass('md', 'mt-4')}>
+              Open the war board
+              <ArrowRight className="h-4 w-4" aria-hidden />
+            </Link>
+          </div>
         </div>
       </div>
     </div>

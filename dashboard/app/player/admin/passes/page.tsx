@@ -12,6 +12,7 @@ import {
   type PlayerPassRow,
 } from '@/lib/player-data'
 import { PLAYER_PLANS, PLAYER_PLAN_KEYS, type PlayerPlanKey } from '@/lib/player-pricing'
+import { isTrialPass } from '@/lib/player-trial'
 import { formatDate } from '@/lib/format'
 import { isSnowflake } from '@/lib/format'
 import {
@@ -197,7 +198,14 @@ function PassesContent() {
                           {String(pass.discord_id)}
                         </td>
                         <td className="px-2 py-2 text-slate-300">
-                          {PLAYER_PLANS[pass.kind]?.label ?? pass.kind}
+                          {isTrialPass(pass) ? (
+                            <span className="inline-flex items-center gap-2">
+                              Free trial
+                              <Badge tone="purple">Trial</Badge>
+                            </span>
+                          ) : (
+                            PLAYER_PLANS[pass.kind]?.label ?? pass.kind
+                          )}
                         </td>
                         <td className="px-2 py-2">
                           <Badge

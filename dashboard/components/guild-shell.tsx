@@ -31,6 +31,7 @@ import {
   ServerCog,
   Settings,
   ShieldAlert,
+  Sparkles,
   Swords,
   Users,
   X,
@@ -653,6 +654,14 @@ export default function GuildShell({
                 <Link href="/dashboard" className={buttonClass('secondary', 'sm', 'flex-1')}>
                   <ArrowLeft className="h-3.5 w-3.5" />
                   Switch server
+                </Link>
+                <Link
+                  href="/player/hub"
+                  className={buttonClass('ghost', 'sm')}
+                  title="Player Hub"
+                  aria-label="Player Hub"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
                 </Link>
                 <a
                   href={BOT_INVITE_URL}

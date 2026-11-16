@@ -1,8 +1,10 @@
 'use client'
 
 import { useState } from 'react'
+import { Loader2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui'
+import { sheetButtonClass } from '@/components/player/player-sheet'
 import type { PlayerPlanKey } from '@/lib/player-pricing'
 
 /**
@@ -14,11 +16,14 @@ export default function BuyButton({
   label,
   className,
   variant = 'primary',
+  appearance = 'board',
 }: {
   planKey: PlayerPlanKey
   label: string
   className?: string
   variant?: 'primary' | 'secondary'
+  /** `board` is the dark console; `sheet` is the paper Player Pass surface. */
+  appearance?: 'board' | 'sheet'
 }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -61,10 +66,26 @@ export default function BuyButton({
 
   return (
     <div>
-      <Button onClick={start} loading={loading} className={className} variant={variant}>
-        {label}
-      </Button>
-      {error ? <p className="mt-2 text-xs text-rose-300">{error}</p> : null}
+      {appearance === 'sheet' ? (
+        <button
+          type="button"
+          onClick={start}
+          disabled={loading}
+          className={sheetButtonClass('quiet', 'md', className)}
+        >
+          {loading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
+          {label}
+        </button>
+      ) : (
+        <Button onClick={start} loading={loading} className={className} variant={variant}>
+          {label}
+        </Button>
+      )}
+      {error ? (
+        <p className="mt-2 text-[12px] leading-5 text-danger-400" role="alert">
+          {error}
+        </p>
+      ) : null}
     </div>
   )
 }

@@ -53,25 +53,19 @@ export function canManageGuild(guild: DiscordGuild): boolean {
 }
 
 /**
- * The Discord user id behind the Supabase session. GoTrue exposes it as
- * `user_metadata.provider_id` (and `sub`); older sessions only carry it on the
- * provider identity, so fall back to the Discord identity id.
- */
-/**
- * Discord user id from a Supabase user, preferring the immutable identity `sub`
- * (the same value RLS functions use) over user-writable metadata.
+ * The Discord user id behind the Supabase session.
+ *
+ * Only the immutable provider identity is trusted (`auth.identities.identity_data->>'sub'`,
+ * the same value the RLS helpers use). `user_metadata` is writable through
+ * `supabase.auth.updateUser()`, so it is never an identity source here.
  */
 export function getDiscordUserId(user: Session['user'] | null | undefined): string | null {
   if (!user) return null
-  const metadata = (user.user_metadata ?? {}) as Record<string, unknown>
+
+  const identities = user.identities ?? []
   const candidates: unknown[] = [
-    ...(user.identities ?? []).flatMap((identity) =>
-      identity.provider === 'discord' ? [identity.identity_data?.sub] : [],
-    ),
-    metadata.provider_id,
-    metadata.sub,
-    ...(user.identities ?? []).flatMap((identity) => [identity.identity_data?.sub]),
-    ...(user.identities ?? []).flatMap((identity) => [identity.id]),
+    ...identities.filter((identity) => identity.provider === 'discord').map((identity) => identity.identity_data?.sub),
+    ...identities.map((identity) => identity.identity_data?.sub),
   ]
 
   for (const candidate of candidates) {
@@ -81,15 +75,7 @@ export function getDiscordUserId(user: Session['user'] | null | undefined): stri
   return null
 }
 
+/** Backwards-compatible alias used by the server picker and dashboard shell. */
 export function discordIdFromSession(user: Session['user'] | null | undefined): string | null {
-  if (!user) return null
-  const metadata = (user.user_metadata ?? {}) as Record<string, unknown>
-  const identityId = user.identities?.find((identity) => identity.provider === 'discord')?.id
-  const candidates: unknown[] = [metadata.provider_id, metadata.sub, identityId, user.identities?.[0]?.id]
-
-  for (const candidate of candidates) {
-    const value = typeof candidate === 'number' ? String(candidate) : candidate
-    if (typeof value === 'string' && isSnowflake(value)) return value.trim()
-  }
-  return null
+  return getDiscordUserId(user)
 }

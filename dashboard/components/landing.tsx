@@ -1,9 +1,9 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import Link from 'next/link'
 import {
-  ArrowDown,
+  ArrowRight,
   ArrowUpRight,
   LogIn,
   Menu,
@@ -11,28 +11,54 @@ import {
   Sun,
   X,
 } from 'lucide-react'
-import { createClient } from '@/lib/supabase/client'
+import { beginDiscordSignIn, type SignInMode } from '@/lib/auth-actions'
 import { useTheme } from '@/lib/theme'
 import { BOT_INVITE_URL, SUPPORT_EMAIL, TRIAL_DAYS } from '@/lib/constants'
+import { sampleBoard } from '@/lib/marketing'
 import { Alert, Button, buttonClass } from '@/components/ui'
 import { Wordmark } from '@/components/brand'
 import { WarBoard } from '@/components/war-board'
+import MazeTimeline from '@/components/player/maze-timeline'
 import {
-  clock,
-  faq,
-  features,
-  finale,
-  footer,
-  hero,
-  start,
-} from '@/lib/marketing'
+  Sheet,
+  SheetHead,
+  sheetButtonClass,
+} from '@/components/player/player-sheet'
 
 const NAV = [
-  { label: 'The clock', href: '#clock' },
-  { label: 'What it tracks', href: '#board' },
-  { label: 'Start', href: '#start' },
+  { label: 'Players', href: '#players' },
+  { label: 'Server staff', href: '#server' },
+  { label: 'How it works', href: '#how' },
   { label: 'Questions', href: '#questions' },
 ]
+
+const PRICE_LINE = '$6/mo or $49/yr · ₹299 or ₹2499'
+
+/** The two front doors. One title, one plain sentence each, and the action that opens it. */
+const DOORS = {
+  player: {
+    label: 'For players',
+    product: 'Player pass',
+    title: 'Maze discounts and island skips, as DMs.',
+    body: 'One pass for one player. The bot DMs you when a maze discount opens and at every island skip you pick.',
+    trial: `${TRIAL_DAYS} days free, full access`,
+    card: 'No card for the trial',
+    cta: 'Start 7 days free',
+    login: 'Player login',
+    note: `Then ${PRICE_LINE}. Paused on day 8 until you pay.`,
+  },
+  server: {
+    label: 'For server staff',
+    product: 'War board',
+    title: 'The alliance war board, live.',
+    body: 'A 48-hour defence and attack clock, missing-attack lists and aliases, with the bot pinging the channel at every switch.',
+    trial: `${TRIAL_DAYS} days free for the server`,
+    card: 'No card for the trial',
+    cta: 'Start server trial',
+    login: 'Server login',
+    note: 'Needs Manage Server or Administrator in a Discord server.',
+  },
+} as const
 
 function DiscordIcon({ className = 'h-4 w-4' }: { className?: string }) {
   return (
@@ -43,7 +69,7 @@ function DiscordIcon({ className = 'h-4 w-4' }: { className?: string }) {
 }
 
 export default function Landing() {
-  const [loading, setLoading] = useState(false)
+  const [pending, setPending] = useState<SignInMode | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const { resolved, setTheme } = useTheme()
@@ -93,33 +119,30 @@ export default function Landing() {
     }
   }, [menuOpen])
 
-  const signIn = async () => {
-    setLoading(true)
+  const signIn = async (mode: SignInMode) => {
+    setPending(mode)
     setError(null)
-    const supabase = createClient()
-    const { error: authError } = await supabase.auth.signInWithOAuth({
-      provider: 'discord',
-      options: {
-        redirectTo: `${window.location.origin}/auth/callback`,
-        scopes: 'identify guilds',
-      },
-    })
-
-    if (authError) {
-      setError(authError.message)
-      setLoading(false)
+    try {
+      await beginDiscordSignIn(mode)
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : 'Could not reach Discord. Please try again.',
+      )
+      setPending(null)
     }
   }
+
+  const busy = (mode: SignInMode) => pending === mode
 
   return (
     <div className="relative min-h-screen overflow-x-clip bg-ink-950">
       <div
-        className="bg-blueprint pointer-events-none absolute inset-x-0 top-0 h-[680px] opacity-70"
+        className="bg-blueprint pointer-events-none absolute inset-x-0 top-0 h-[620px] opacity-70"
         aria-hidden
       />
 
       <header className="frame relative z-30 flex items-center justify-between gap-4 py-5">
-        <Wordmark />
+        <Wordmark subtitle="War board and player pass" />
         <nav className="hidden items-center gap-7 lg:flex" aria-label="Main">
           {NAV.map((item) => (
             <a
@@ -134,22 +157,21 @@ export default function Landing() {
         <div className="hidden items-center gap-2 lg:flex">
           <button
             type="button"
-            onClick={signIn}
-            disabled={loading}
+            onClick={() => signIn('player')}
+            disabled={pending !== null}
             className={buttonClass('secondary', 'sm')}
-            title="Already have a dashboard? Sign in with Discord"
           >
             <LogIn className="h-3.5 w-3.5" aria-hidden />
-            {hero.loginCta}
+            {busy('player') ? 'Opening…' : 'Player login'}
           </button>
           <button
             type="button"
-            onClick={signIn}
-            disabled={loading}
-            className={buttonClass('primary', 'sm')}
+            onClick={() => signIn('server')}
+            disabled={pending !== null}
+            className={buttonClass('secondary', 'sm')}
           >
             <DiscordIcon className="h-3.5 w-3.5" />
-            {loading ? 'Redirecting…' : hero.primaryCta}
+            {busy('server') ? 'Opening…' : 'Server login'}
           </button>
         </div>
         <div className="flex items-center gap-2">
@@ -189,7 +211,7 @@ export default function Landing() {
           className="fixed inset-0 z-50 flex flex-col bg-ink-950 px-6 pb-8 pt-5"
         >
           <div className="flex items-center justify-between">
-            <Wordmark />
+            <Wordmark subtitle="War board and player pass" />
             <button
               type="button"
               ref={closeRef}
@@ -200,7 +222,7 @@ export default function Landing() {
               <X className="h-5 w-5" />
             </button>
           </div>
-          <nav className="mt-14 flex flex-col" aria-label="Mobile">
+          <nav className="mt-12 flex flex-col" aria-label="Mobile">
             {NAV.map((item) => (
               <a
                 key={item.href}
@@ -213,21 +235,29 @@ export default function Landing() {
             ))}
           </nav>
           <div className="mt-auto space-y-3 pt-10">
-            <Button size="lg" onClick={signIn} loading={loading} className="w-full">
-              <DiscordIcon className="h-4 w-4" />
-              {hero.primaryCta}
+            <Button
+              size="lg"
+              onClick={() => signIn('player')}
+              loading={busy('player')}
+              className="w-full"
+            >
+              <LogIn className="h-4 w-4" aria-hidden />
+              Player login
             </Button>
             <Button
               size="lg"
               variant="secondary"
-              onClick={signIn}
-              loading={loading}
+              onClick={() => signIn('server')}
+              loading={busy('server')}
               className="w-full"
             >
-              <LogIn className="h-4 w-4" aria-hidden />
-              {hero.loginCta} to your dashboard
+              <DiscordIcon className="h-4 w-4" />
+              Server login
             </Button>
-            <p className="text-xs leading-relaxed text-slate-500">{hero.loginNote}</p>
+            <p className="text-[12px] leading-5 text-slate-500">
+              The player door opens your Player Hub. The server door opens the two-door chooser if
+              you manage a server, and the Player Hub otherwise.
+            </p>
             <p className="mono-label text-slate-500">
               {TRIAL_DAYS}-day trial / no card required
             </p>
@@ -236,212 +266,469 @@ export default function Landing() {
       ) : null}
 
       <main id="main">
-        {/* 01 / hero */}
+        {/* 01 / hero: two doors */}
         <section className="frame pb-16 pt-6 sm:pt-10 lg:pb-24">
-          <div className="grid items-start gap-12 lg:grid-cols-[1.02fr_0.98fr] lg:gap-14">
-            <div>
-              <p className="mono-label flex items-center gap-2 text-accent-400">
+          <div className="grid items-end gap-6 lg:grid-cols-[1fr_auto] lg:gap-12">
+            <div className="min-w-0">
+              <p className="mono-label flex items-center gap-2 text-slate-400">
                 <span className="live-dot" aria-hidden />
-                {hero.stamp}
+                Two doors, one assistant
               </p>
-              <h1 className="display mt-5 text-[clamp(2.2rem,4.4vw,3.6rem)] text-slate-50">
-                {hero.title.replace(hero.titleAccent, '')}
-                <span className="block text-accent-500">{hero.titleAccent}</span>
+              <h1 className="display mt-4 max-w-[26ch] text-[clamp(2.2rem,4.6vw,3.9rem)] text-slate-50">
+                Run the war. Catch the alerts.
               </h1>
-              <p className="mt-6 max-w-[46ch] text-[17px] leading-relaxed text-slate-400">
-                {hero.lede}
+              <p className="mt-5 max-w-[58ch] text-[15px] leading-6 text-slate-400 sm:text-[16px]">
+                Server staff get the 48-hour war board. Players get maze discount and island skip
+                DMs. Same Discord login, two doors: pick yours.
               </p>
-              <div className="mt-8 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center">
-                <Button size="lg" loading={loading} onClick={signIn} className="w-full sm:w-auto">
-                  <DiscordIcon className="h-4 w-4" />
-                  {hero.primaryCta}
-                </Button>
-                <a href="#board" className={buttonClass('secondary', 'lg', 'w-full sm:w-auto')}>
-                  {hero.secondaryCta}
-                  <ArrowDown className="h-4 w-4" aria-hidden />
-                </a>
-              </div>
-              <p className="mt-3 max-w-[48ch] text-[13px] leading-relaxed text-slate-500">
-                {hero.loginNote}
-              </p>
-              {error ? (
-                <Alert tone="red" className="mt-6 max-w-xl" title="Sign-in failed">
-                  {error}
-                </Alert>
-              ) : null}
             </div>
-            <div className="lg:pt-1">
-              <WarBoard />
+            <p className="mono-label hidden max-w-[26ch] text-slate-500 lg:block lg:pb-1">
+              {TRIAL_DAYS}-day trial on both doors. No card to start either.
+            </p>
+          </div>
+
+          <div className="mt-9 grid gap-6 lg:grid-cols-2 lg:gap-8">
+            {/* The player door: a schedule pinned to the board. */}
+            <div className="relative pt-4">
+              <Sheet pinned className="flex h-full flex-col p-4 sm:p-5">
+                <div className="flex items-baseline justify-between gap-3">
+                  <p className="text-[11.5px] font-medium leading-4 text-sheet-muted">
+                    {DOORS.player.label}
+                  </p>
+                  <p className="text-[11.5px] leading-4 text-sheet-muted">{DOORS.player.product}</p>
+                </div>
+                <h2 className="display mt-3 text-[clamp(1.5rem,2.3vw,1.9rem)] text-sheet-ink">
+                  {DOORS.player.title}
+                </h2>
+                <p className="mt-2.5 max-w-[44ch] text-[13.5px] leading-5 text-sheet-ink">
+                  {DOORS.player.body}
+                </p>
+
+                <div className="mt-4 border-y border-sheet-line/15 py-1.5">
+                  <p className="px-1 pb-1 text-[11px] leading-4 text-sheet-muted">
+                    Maze discounts, from the event start
+                  </p>
+                  <ul>
+                    {[
+                      ['Hour 0', '50% window opens'],
+                      ['Hour 5', '20% window opens'],
+                      ['Day 1', '10% window opens'],
+                    ].map(([at, what]) => (
+                      <li
+                        key={at}
+                        className="flex items-baseline justify-between gap-3 px-1 py-1 text-[12.5px] leading-5"
+                      >
+                        <span className="data-mono text-[11px] text-sheet-muted">{at}</span>
+                        <span className="text-sheet-ink">{what}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <ul className="mt-3.5 space-y-1 text-[12.5px] leading-5">
+                  <li className="flex items-start gap-2 text-sheet-ink">
+                    <span aria-hidden className="mt-[8px] h-1 w-1 shrink-0 bg-sheet-mark" />
+                    {DOORS.player.trial}
+                  </li>
+                  <li className="flex items-start gap-2 text-sheet-muted">
+                    <span aria-hidden className="mt-[8px] h-1 w-1 shrink-0 bg-sheet-line/40" />
+                    {DOORS.player.card}
+                  </li>
+                </ul>
+
+                <div className="mt-auto pt-5">
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <button
+                      type="button"
+                      onClick={() => signIn('player')}
+                      disabled={pending !== null}
+                      className={sheetButtonClass('ink', 'lg', 'flex-1')}
+                    >
+                      {busy('player') ? 'Opening Discord…' : DOORS.player.cta}
+                      {!busy('player') ? <ArrowRight className="h-4 w-4" aria-hidden /> : null}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => signIn('player')}
+                      disabled={pending !== null}
+                      className={sheetButtonClass('quiet', 'lg', 'flex-1')}
+                    >
+                      {DOORS.player.login}
+                    </button>
+                  </div>
+                  <p className="mt-2.5 text-[11.5px] leading-4 text-sheet-muted">
+                    {DOORS.player.note}
+                  </p>
+                </div>
+              </Sheet>
+            </div>
+
+            {/* The server door: the board itself. */}
+            <div className="relative pt-4">
+              <div className="war-board flex h-full flex-col">
+                <div className="board-head">
+                  <p className="flex items-center gap-2 text-[11.5px] leading-4 text-slate-400">
+                    <span className="live-dot" aria-hidden />
+                    {DOORS.server.label}
+                  </p>
+                  <p className="text-[11.5px] leading-4 text-slate-500">{DOORS.server.product}</p>
+                </div>
+                <div className="flex flex-1 flex-col p-4 sm:p-5">
+                  <h2 className="display text-[clamp(1.5rem,2.3vw,1.9rem)] text-slate-50">
+                    {DOORS.server.title}
+                  </h2>
+                  <p className="mt-2.5 max-w-[44ch] text-[13.5px] leading-5 text-slate-400">
+                    {DOORS.server.body}
+                  </p>
+
+                  <div className="mt-4 border-y border-white/[0.1] py-3">
+                    <div className="flex items-center justify-between">
+                      <span className="mono-label text-steel-400">Defence / 24h</span>
+                      <span className="mono-label text-accent-400">Attack / 24h</span>
+                    </div>
+                    <div className="rail mt-2" aria-hidden>
+                      <span className="rail__seg rail__seg--defence" />
+                      <span className="rail__seg rail__seg--attack" />
+                      <span className="rail__marker" style={{ '--p': 69 } as CSSProperties} />
+                    </div>
+                    <div className="mt-2 grid grid-cols-3 gap-2">
+                      {[
+                        ['Missing', sampleBoard.counts.missing],
+                        ['Excused', sampleBoard.counts.excused],
+                        ['Logged', sampleBoard.counts.logged],
+                      ].map(([label, value]) => (
+                        <div key={label} className="board-count">
+                          <p className="mono-label text-slate-500">{label}</p>
+                          <p className="board-count__value mt-1">{value}</p>
+                        </div>
+                      ))}
+                    </div>
+                    <p className="mono-label mt-2 text-slate-600">
+                      Sample board. The clock runs live on the page below.
+                    </p>
+                  </div>
+
+                  <ul className="mt-3.5 space-y-1 text-[12.5px] leading-5">
+                    <li className="flex items-start gap-2 text-slate-200">
+                      <span aria-hidden className="mt-[8px] h-1 w-1 shrink-0 bg-accent-500" />
+                      {DOORS.server.trial}
+                    </li>
+                    <li className="flex items-start gap-2 text-slate-400">
+                      <span
+                        aria-hidden
+                        className="mt-[8px] h-1 w-1 shrink-0 bg-white/[0.22]"
+                      />
+                      {DOORS.server.card}
+                    </li>
+                  </ul>
+
+                  <div className="mt-auto pt-5">
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <Button
+                        size="lg"
+                        onClick={() => signIn('server')}
+                        loading={busy('server')}
+                        className="flex-1"
+                      >
+                        {!busy('server') ? <DiscordIcon className="h-4 w-4" /> : null}
+                        {DOORS.server.cta}
+                      </Button>
+                      <Button
+                        size="lg"
+                        variant="secondary"
+                        onClick={() => signIn('server')}
+                        loading={busy('server')}
+                        className="flex-1"
+                      >
+                        {DOORS.server.login}
+                      </Button>
+                    </div>
+                    <p className="mt-2.5 text-[11.5px] leading-4 text-slate-500">
+                      {DOORS.server.note}
+                    </p>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
+
+          {error ? (
+            <Alert tone="red" className="mt-6 max-w-2xl" title="Sign-in failed">
+              {error}
+            </Alert>
+          ) : null}
         </section>
 
-        {/* 02 / clock */}
-        <section id="clock" className="border-t border-white/[0.1]">
+        {/* 02 / player product */}
+        <section id="players" className="border-t border-white/[0.1]">
           <div className="frame py-16 lg:py-24">
             <div className="section-head">
-              <span className="mono-label text-accent-400">{clock.stamp}</span>
-              <span className="mono-label hidden sm:block">48h / 24h / 24h / 0h</span>
+              <span className="mono-label text-accent-400">01 / Player pass</span>
+              <span className="mono-label hidden sm:block">
+                {TRIAL_DAYS} days free / then {PRICE_LINE}
+              </span>
             </div>
-            <div className="grid gap-12 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16">
+            <div className="grid gap-12 lg:grid-cols-[1.02fr_0.98fr] lg:items-start lg:gap-16">
               <div>
-                <h2 className="display text-[clamp(2rem,4vw,3.5rem)] text-slate-50">
-                  {clock.title}
+                <h2 className="display text-[clamp(2rem,4vw,3.4rem)] text-slate-50">
+                  The maze week, on the alert clock.
                 </h2>
-                <p className="mt-5 max-w-[58ch] text-[15px] leading-relaxed text-slate-400">
-                  {clock.body}
+                <p className="mt-5 max-w-[54ch] text-[15px] leading-6 text-slate-400">
+                  A maze event runs for seven days and its discounts open in six short windows.
+                  The bot knows exactly when each one starts. The same pass covers Progressive
+                  Islands: pick a schedule and get a DM two minutes after every skip you chose.
                 </p>
-              </div>
-              <div className="border border-white/[0.14] p-5">
-                <div className="flex items-center justify-between">
-                  <span className="mono-label text-steel-400">{clock.rail.defence}</span>
-                  <span className="mono-label text-accent-400">{clock.rail.attack}</span>
-                </div>
-                <div className="mt-3 grid grid-cols-2 gap-1" aria-hidden>
-                  <div className="flex h-12 items-end border border-steel-500/30 bg-steel-500/[0.08] p-2">
-                    <span className="mono-label text-steel-400">24h</span>
-                  </div>
-                  <div className="flex h-12 items-end border border-accent-500/40 bg-accent-500/[0.1] p-2">
-                    <span className="mono-label text-accent-400">24h</span>
-                  </div>
-                </div>
-                <div className="mt-2 flex items-center justify-between">
-                  <span className="mono-label text-slate-600">{clock.rail.start}</span>
-                  <span className="mono-label text-slate-600">{clock.rail.mid}</span>
-                  <span className="mono-label text-slate-600">{clock.rail.end}</span>
-                </div>
-                <dl className="mt-6 space-y-0">
+                <dl className="mt-8 border-t border-white/[0.14]">
                   {[
-                    ['Phase switch', 'Automatic at 24h left'],
-                    ['Channel ping', 'At the switch and the last hour'],
-                    ['Missing list', 'Carried into attack, not reset'],
+                    ['Maze', 'Six discount windows, from hour 0 to hour 164'],
+                    ['Islands', 'Every skip time plus a 2 minute cushion'],
+                    ['Timezone', 'Stored in UTC, shown in your local time'],
+                    ['Trial', `${TRIAL_DAYS} days free with full access, no card`],
                   ].map(([term, detail]) => (
                     <div
                       key={term}
-                      className="flex items-baseline justify-between gap-4 border-t border-white/[0.08] py-2.5"
+                      className="flex items-baseline justify-between gap-4 border-b border-white/[0.08] py-3"
                     >
-                      <dt className="mono-label text-slate-500">
-                        {term}
-                      </dt>
-                      <dd className="text-right text-xs text-slate-300">{detail}</dd>
+                      <dt className="mono-label text-slate-500">{term}</dt>
+                      <dd className="text-right text-[13px] leading-5 text-slate-300">{detail}</dd>
                     </div>
                   ))}
                 </dl>
-              </div>
-            </div>
-
-            <dl className="mt-14 grid grid-cols-2 gap-px border-t border-white/[0.14] bg-white/[0.08] lg:grid-cols-4">
-              {clock.facts.map((fact) => (
-                <div key={fact.label} className="bg-ink-950 py-6 pr-4">
-                  <dt className="sr-only">{fact.label}</dt>
-                  <dd>
-                    <span className="block font-display text-[clamp(2rem,3.4vw,3rem)] font-semibold leading-none tracking-tight text-slate-100">
-                      {fact.value}
-                    </span>
-                    <span className="mono-label mt-2 block text-slate-500">{fact.label}</span>
-                  </dd>
+                <div className="mt-7 flex flex-col gap-2 sm:flex-row">
+                  <button
+                    type="button"
+                    onClick={() => signIn('player')}
+                    disabled={pending !== null}
+                    className={buttonClass('primary', 'lg', 'sm:w-auto')}
+                  >
+                    <LogIn className="h-4 w-4" aria-hidden />
+                    {busy('player') ? 'Opening Discord…' : 'Start 7 days free'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => signIn('player')}
+                    disabled={pending !== null}
+                    className={buttonClass('secondary', 'lg', 'sm:w-auto')}
+                  >
+                    Player login
+                  </button>
                 </div>
-              ))}
-            </dl>
+                <p className="mt-3 max-w-[52ch] text-[12.5px] leading-5 text-slate-500">
+                  On day 8 the pass pauses until you pay. Nothing is charged automatically.
+                </p>
+              </div>
+
+              <Sheet>
+                <SheetHead
+                  left={
+                    <div>
+                      <p className="text-[11.5px] font-medium leading-4 text-sheet-muted">
+                        Maze schedule
+                      </p>
+                      <p className="mt-0.5 text-[11.5px] leading-4 text-sheet-muted">
+                        Fixed windows, from the event start
+                      </p>
+                    </div>
+                  }
+                  right="7-day event"
+                />
+                <div className="px-4 py-2 sm:px-5">
+                  <MazeTimeline moments={[]} />
+                </div>
+                <div className="border-t border-sheet-line/12 px-4 py-3 sm:px-5">
+                  <p className="text-[11.5px] leading-4 text-sheet-muted">
+                    The operator publishes the start date; the percentages and offsets are the
+                    same every maze. The bot DMs you as each window opens.
+                  </p>
+                </div>
+              </Sheet>
+            </div>
           </div>
         </section>
 
-        {/* 03 / board */}
-        <section id="board" className="border-t border-white/[0.1]">
+        {/* 03 / server product */}
+        <section id="server" className="border-t border-white/[0.1]">
           <div className="frame py-16 lg:py-24">
             <div className="section-head">
-              <span className="mono-label text-accent-400">{features.stamp}</span>
-              <span className="mono-label hidden sm:block">Five tools, one board</span>
+              <span className="mono-label text-accent-400">02 / War board</span>
+              <span className="mono-label hidden sm:block">48h / 24h / 24h / 0h</span>
             </div>
-            <div className="max-w-[62ch]">
-              <h2 className="display text-[clamp(2rem,4vw,3.5rem)] text-slate-50">
-                {features.title}
-              </h2>
-              <p className="mt-5 text-[15px] leading-relaxed text-slate-400">{features.lede}</p>
+            <div className="grid gap-12 lg:grid-cols-[1.05fr_0.95fr] lg:items-start lg:gap-16">
+              <div className="lg:order-2">
+                <h2 className="display text-[clamp(2rem,4vw,3.4rem)] text-slate-50">
+                  The board keeps the war, not your memory.
+                </h2>
+                <p className="mt-5 max-w-[54ch] text-[15px] leading-6 text-slate-400">
+                  Defence holds the first 24 hours, attack takes the last 24. Missing attacks,
+                  excuses and aliases hang off the same clock, and the bot pings the channel at
+                  every switch and at the last hour.
+                </p>
+                <ul className="mt-8 border-t border-white/[0.14]">
+                  {[
+                    ['War phase timers', 'Defence and attack countdowns that follow the 48h clock'],
+                    ['Missing attacks', 'The missing and excused lists, player by player'],
+                    ['Attack log', 'Players log in Discord; staff approve, undo or correct'],
+                    ['Aliases', 'In-game names mapped to Discord members once'],
+                  ].map(([name, detail]) => (
+                    <li
+                      key={name}
+                      className="flex flex-col gap-1 border-b border-white/[0.08] py-3 sm:flex-row sm:items-baseline sm:justify-between sm:gap-6"
+                    >
+                      <span className="text-[13.5px] font-medium text-slate-100">{name}</span>
+                      <span className="text-[12.5px] leading-5 text-slate-500 sm:text-right">
+                        {detail}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-4 max-w-[52ch] text-[12.5px] leading-5 text-slate-500">
+                  Maze and island alerts belong to the Player Pass, not the server plan.
+                </p>
+                <div className="mt-7 flex flex-col gap-2 sm:flex-row">
+                  <Button
+                    size="lg"
+                    onClick={() => signIn('server')}
+                    loading={busy('server')}
+                    className="sm:w-auto"
+                  >
+                    {!busy('server') ? <DiscordIcon className="h-4 w-4" /> : null}
+                    Start server trial
+                  </Button>
+                  <Button
+                    size="lg"
+                    variant="secondary"
+                    onClick={() => signIn('server')}
+                    loading={busy('server')}
+                    className="sm:w-auto"
+                  >
+                    Server login
+                  </Button>
+                </div>
+                <p className="mt-3 text-[12.5px] leading-5 text-slate-500">
+                  {TRIAL_DAYS} days free for the server, no card required.
+                </p>
+              </div>
+              <div className="lg:order-1">
+                <WarBoard />
+              </div>
             </div>
-
-            <ul className="mt-12 border-t border-white/[0.14]">
-              {features.items.map((item) => (
-                <li
-                  key={item.id}
-                  className="group -mx-2 border-b border-white/[0.08] px-2 transition-colors duration-200 hover:bg-white/[0.025]"
-                >
-                  <div className="grid gap-3 py-6 sm:grid-cols-[60px_1fr_auto] sm:items-baseline sm:gap-8">
-                    <span className="font-mono text-[11px] tracking-[0.12em] text-slate-600 transition-colors group-hover:text-accent-400">
-                      {item.id}
-                    </span>
-                    <div>
-                      <h3 className="font-display text-xl font-semibold tracking-tight text-slate-100 sm:text-2xl">
-                        {item.name}
-                      </h3>
-                      <p className="mt-1.5 max-w-[56ch] text-sm leading-relaxed text-slate-500">
-                        {item.description}
-                      </p>
-                    </div>
-                    <span className="mono-label text-slate-600 sm:text-right">{item.tag}</span>
-                  </div>
-                </li>
-              ))}
-            </ul>
           </div>
         </section>
 
-        {/* 04 / start */}
-        <section id="start" className="border-t border-white/[0.1]">
+        {/* 04 / how it works */}
+        <section id="how" className="border-t border-white/[0.1]">
           <div className="frame py-16 lg:py-24">
-            <div className="grid gap-12 lg:grid-cols-[0.75fr_1.25fr] lg:gap-16">
-              <div className="lg:sticky lg:top-10 lg:self-start">
-                <div className="section-head">
-                  <span className="mono-label text-accent-400">{start.stamp}</span>
-                </div>
-                <h2 className="display text-[clamp(2rem,4vw,3.5rem)] text-slate-50">
-                  {start.title}
+            <div className="section-head">
+              <span className="mono-label text-accent-400">03 / How it works</span>
+              <span className="mono-label hidden sm:block">Two doors, three steps each</span>
+            </div>
+            <div className="grid gap-12 lg:grid-cols-2 lg:gap-16">
+              <div>
+                <h2 className="display text-[clamp(1.7rem,3vw,2.4rem)] text-slate-50">
+                  If you play
                 </h2>
-                <p className="mt-5 max-w-[42ch] text-[15px] leading-relaxed text-slate-400">
-                  The board comes up empty. The first war command fills it. If tracking starts
-                  mid-war, name the time left in the phase and the bot back-dates the war clock.
-                </p>
-                <a
-                  href={BOT_INVITE_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={buttonClass('secondary', 'md', 'mt-7')}
+                <ol className="mt-7 border-t border-white/[0.14]">
+                  {[
+                    [
+                      'Sign in with Discord',
+                      'One tap. The trial starts on its own, with every alert already on.',
+                    ],
+                    [
+                      'Pick your island schedule',
+                      'Maze alerts need no setup: they cover every discount window.',
+                    ],
+                    [
+                      'Get the DMs',
+                      'Discounts and skips arrive in your own timezone. Day 8 asks before it charges.',
+                    ],
+                  ].map(([title, body], index) => (
+                    <li
+                      key={title}
+                      className="grid grid-cols-[36px_1fr] gap-4 border-b border-white/[0.08] py-4"
+                    >
+                      <span className="font-display text-[13px] font-semibold text-slate-600">
+                        {String(index + 1).padStart(2, '0')}
+                      </span>
+                      <div>
+                        <p className="text-[13.5px] font-medium text-slate-100">{title}</p>
+                        <p className="mt-1 max-w-[52ch] text-[12.5px] leading-5 text-slate-500">
+                          {body}
+                        </p>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+                <button
+                  type="button"
+                  onClick={() => signIn('player')}
+                  disabled={pending !== null}
+                  className={buttonClass('primary', 'md', 'mt-6')}
                 >
-                  Add the bot
-                  <ArrowUpRight className="h-4 w-4" />
-                </a>
+                  <LogIn className="h-4 w-4" aria-hidden />
+                  Start 7 days free
+                </button>
               </div>
 
-              <ol className="border-t border-white/[0.14]">
-                {start.steps.map((step) => (
-                  <li
-                    key={step.id}
-                    className="grid grid-cols-[40px_1fr] gap-5 border-b border-white/[0.08] py-7 sm:gap-8"
-                  >
-                    <span className="font-display text-lg font-semibold text-slate-600">
-                      {step.id}
-                    </span>
-                    <div>
-                      <h3 className="font-display text-xl font-semibold tracking-tight text-slate-100">
-                        {step.title}
-                      </h3>
-                      <p className="mt-2 max-w-[58ch] text-sm leading-relaxed text-slate-500">
-                        {step.body}
-                      </p>
-                      {step.command ? (
-                        <div className="mt-4 space-y-1.5">
-                          <pre className="overflow-x-auto border border-white/[0.12] bg-ink-950 px-3 py-2 font-mono text-xs text-accent-300">
-                            <code>{step.command}</code>
+              <div>
+                <h2 className="display text-[clamp(1.7rem,3vw,2.4rem)] text-slate-50">
+                  If you run a server
+                </h2>
+                <ol className="mt-7 border-t border-white/[0.14]">
+                  {[
+                    [
+                      'Put the bot in the server',
+                      'You need Manage Server or Administrator. The bot only needs the channel you use for war calls.',
+                    ],
+                    [
+                      'Start the war in Discord',
+                      'Name the phase and the time left; the bot back-dates the start so the board matches.',
+                    ],
+                    [
+                      'Open the board',
+                      'Sign in and your server appears. The dashboard checks your permissions first.',
+                    ],
+                  ].map(([title, body], index) => (
+                    <li
+                      key={title}
+                      className="grid grid-cols-[36px_1fr] gap-4 border-b border-white/[0.08] py-4"
+                    >
+                      <span className="font-display text-[13px] font-semibold text-slate-600">
+                        {String(index + 1).padStart(2, '0')}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-[13.5px] font-medium text-slate-100">{title}</p>
+                        <p className="mt-1 max-w-[52ch] text-[12.5px] leading-5 text-slate-500">
+                          {body}
+                        </p>
+                        {index === 1 ? (
+                          <pre className="mt-2 overflow-x-auto border border-white/[0.12] bg-ink-950 px-2.5 py-1.5 font-mono text-[11.5px] text-accent-300">
+                            <code>!war defence ends 24h</code>
                           </pre>
-                          <p className="mono-label text-slate-600">
-                            Or mid-war: {step.altCommand}
-                          </p>
-                        </div>
-                      ) : null}
-                    </div>
-                  </li>
-                ))}
-              </ol>
+                        ) : null}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+                <div className="mt-6 flex flex-wrap items-center gap-2">
+                  <Button
+                    size="md"
+                    onClick={() => signIn('server')}
+                    loading={busy('server')}
+                  >
+                    <DiscordIcon className="h-4 w-4" />
+                    Start server trial
+                  </Button>
+                  <a
+                    href={BOT_INVITE_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={buttonClass('secondary', 'md')}
+                  >
+                    Add the bot
+                    <ArrowUpRight className="h-4 w-4" aria-hidden />
+                  </a>
+                </div>
+              </div>
             </div>
           </div>
         </section>
@@ -449,19 +736,51 @@ export default function Landing() {
         {/* 05 / questions */}
         <section id="questions" className="border-t border-white/[0.1]">
           <div className="frame py-16 lg:py-24">
-            <div className="grid gap-10 lg:grid-cols-[0.7fr_1.3fr] lg:gap-16">
+            <div className="grid gap-10 lg:grid-cols-[0.68fr_1.32fr] lg:gap-16">
               <div>
                 <div className="section-head">
-                  <span className="mono-label text-accent-400">{faq.stamp}</span>
+                  <span className="mono-label text-accent-400">04 / Questions</span>
                 </div>
                 <h2 className="display text-[clamp(2rem,3.6vw,3.1rem)] text-slate-50">
-                  {faq.title}
+                  The things people ask before they open a door.
                 </h2>
+                <p className="mt-4 max-w-[36ch] text-[13px] leading-5 text-slate-500">
+                  Both doors start with a {TRIAL_DAYS}-day trial and neither asks for a card.
+                </p>
               </div>
               <div className="border-t border-white/[0.14]">
-                {faq.items.map((item) => (
+                {[
+                  {
+                    q: 'Is it free?',
+                    a: `Both doors start with a ${TRIAL_DAYS}-day trial with every feature unlocked, and neither asks for a card. After that the server plan and the player pass are paid products.`,
+                  },
+                  {
+                    q: 'What happens on day 8?',
+                    a: 'The player pass locks: alerts stop and the hub asks for payment. Nothing is charged automatically, and a trial record stays as history.',
+                  },
+                  {
+                    q: 'What does the player pass cost?',
+                    a: '$6/mo or $49/yr, or ₹299 and ₹2499 in India. One pass covers maze discount DMs and Progressive Islands skip pings.',
+                  },
+                  {
+                    q: 'Does the player pass need a server?',
+                    a: 'No. Sign in with Discord and the bot DMs you directly. The server dashboard is a separate product for staff who run alliances.',
+                  },
+                  {
+                    q: 'Which permissions does it ask for?',
+                    a: 'Discord identify and guilds, so sign-in can list the servers you manage. The dashboard does not read messages or member data; the bot reads only the channel it is configured to track.',
+                  },
+                  {
+                    q: 'Which parts of the game does it track?',
+                    a: 'Alliance wars, maze island discounts, Progressive Islands skips and player aliases.',
+                  },
+                  {
+                    q: 'Does the bot play the game for us?',
+                    a: 'No. It tracks what you and your staff report in Discord: attack calls, absences and maze timings. It does not automate gameplay.',
+                  },
+                ].map((item) => (
                   <details key={item.q} className="group border-b border-white/[0.08] py-5">
-                    <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-sm font-semibold text-slate-200">
+                    <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-[13.5px] font-semibold text-slate-200">
                       {item.q}
                       <span
                         aria-hidden
@@ -470,7 +789,7 @@ export default function Landing() {
                         +
                       </span>
                     </summary>
-                    <p className="mt-3 max-w-[62ch] pr-8 text-sm leading-relaxed text-slate-500">
+                    <p className="mt-3 max-w-[62ch] pr-8 text-[13px] leading-5 text-slate-500">
                       {item.a}
                     </p>
                   </details>
@@ -485,22 +804,33 @@ export default function Landing() {
           <div className="frame py-20 lg:py-28">
             <div className="grid items-end gap-10 lg:grid-cols-[1.2fr_0.8fr]">
               <div>
-                <h2 className="display display-wide text-[clamp(2.6rem,7.4vw,6rem)] text-slate-50">
-                  {finale.title}
+                <h2 className="display display-wide text-[clamp(2.6rem,7vw,5.6rem)] text-slate-50">
+                  Pick your door.
                 </h2>
-                <p className="mt-5 max-w-[46ch] text-[15px] leading-relaxed text-slate-400">
-                  {finale.body}
+                <p className="mt-5 max-w-[46ch] text-[15px] leading-6 text-slate-400">
+                  One assistant, two ways in. Open the one that matches what you are here to
+                  track, and the {TRIAL_DAYS}-day trial starts with it.
                 </p>
               </div>
               <div className="flex flex-col items-start gap-3 lg:items-end">
-                <Button size="lg" loading={loading} onClick={signIn}>
-                  <DiscordIcon className="h-4 w-4" />
-                  {finale.cta}
-                </Button>
-                <Button size="lg" variant="secondary" loading={loading} onClick={signIn}>
+                <button
+                  type="button"
+                  onClick={() => signIn('player')}
+                  disabled={pending !== null}
+                  className={buttonClass('primary', 'lg')}
+                >
                   <LogIn className="h-4 w-4" aria-hidden />
-                  {finale.secondaryCta}
-                </Button>
+                  {busy('player') ? 'Opening Discord…' : 'Start 7 days free'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => signIn('server')}
+                  disabled={pending !== null}
+                  className={buttonClass('secondary', 'lg')}
+                >
+                  <DiscordIcon className="h-4 w-4" />
+                  {busy('server') ? 'Opening Discord…' : 'Start server trial'}
+                </button>
                 <span className="mono-label text-slate-500">
                   {TRIAL_DAYS}-day trial / no card required
                 </span>
@@ -512,72 +842,116 @@ export default function Landing() {
 
       <footer className="border-t border-white/[0.14]">
         <div className="frame py-12">
-          <div className="grid gap-10 lg:grid-cols-[1.3fr_0.7fr]">
+          <div className="grid gap-10 lg:grid-cols-[1.2fr_0.8fr]">
             <div>
-              <p className="display text-[clamp(2.2rem,5.4vw,4.4rem)] text-slate-200">
+              <p className="display text-[clamp(2.2rem,5.2vw,4.2rem)] text-slate-200">
                 Legends
                 <br />
                 Assistant
               </p>
-              <p className="mt-4 max-w-[44ch] text-sm leading-relaxed text-slate-500">
-                The alliance board for Monster Legends staff. Built to replace the pinned
-                spreadsheet, not the conversation.
+              <p className="mt-4 max-w-[44ch] text-[13px] leading-5 text-slate-500">
+                Two doors, one assistant. The war board for alliance staff, the alert timeline for
+                individual players.
               </p>
             </div>
-            <div className="grid grid-cols-2 gap-x-8 gap-y-6 text-sm">
+            <div className="grid grid-cols-2 gap-x-8 gap-y-8 text-[13px] sm:grid-cols-3">
               <div>
-                <p className="mono-label mb-3 text-slate-600">Board</p>
-                <ul className="space-y-2">
+                <p className="mono-label mb-3 text-slate-600">Players</p>
+                <ul className="space-y-1">
+                  <li>
+                    <Link
+                      href="/player"
+                      className="inline-block py-1.5 text-slate-300 hover:text-accent-400"
+                    >
+                      Player pass
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      href="/player/maze"
+                      className="inline-block py-1.5 text-slate-300 hover:text-accent-400"
+                    >
+                      Maze alerts
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      href="/player/islands"
+                      className="inline-block py-1.5 text-slate-300 hover:text-accent-400"
+                    >
+                      Island schedules
+                    </Link>
+                  </li>
                   <li>
                     <button
                       type="button"
-                      onClick={signIn}
-                      className="py-1.5 text-left text-slate-300 hover:text-accent-400"
+                      onClick={() => signIn('player')}
+                      className="inline-block py-1.5 text-left text-slate-300 hover:text-accent-400"
                     >
-                      Sign in with Discord
+                      Player login
                     </button>
+                  </li>
+                </ul>
+              </div>
+              <div>
+                <p className="mono-label mb-3 text-slate-600">Server staff</p>
+                <ul className="space-y-1">
+                  <li>
+                    <a
+                      href="#server"
+                      className="inline-block py-1.5 text-slate-300 hover:text-accent-400"
+                    >
+                      The war board
+                    </a>
                   </li>
                   <li>
                     <a
                       href={BOT_INVITE_URL}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-block py-2.5 text-slate-300 hover:text-accent-400"
+                      className="inline-block py-1.5 text-slate-300 hover:text-accent-400"
                     >
                       Add the bot
                     </a>
                   </li>
                   <li>
-                    <a
-                      href="#clock"
-                      className="inline-block py-2.5 text-slate-300 hover:text-accent-400"
+                    <button
+                      type="button"
+                      onClick={() => signIn('server')}
+                      className="inline-block py-1.5 text-left text-slate-300 hover:text-accent-400"
                     >
-                      War clock
-                    </a>
+                      Server login
+                    </button>
                   </li>
                 </ul>
               </div>
               <div>
                 <p className="mono-label mb-3 text-slate-600">Support</p>
-                <ul className="space-y-2">
+                <ul className="space-y-1">
                   <li>
                     <a
                       href={`mailto:${SUPPORT_EMAIL}`}
-                      className="inline-block py-2.5 text-slate-300 hover:text-accent-400"
+                      className="inline-block py-1.5 break-words text-slate-300 hover:text-accent-400"
                     >
                       {SUPPORT_EMAIL}
                     </a>
                   </li>
-                  {footer.links.map((link) => (
-                    <li key={link.label}>
-                      <Link
-                        href={link.href}
-                        className="inline-block py-2.5 text-slate-300 hover:text-accent-400"
-                      >
-                        {link.label}
-                      </Link>
-                    </li>
-                  ))}
+                  <li>
+                    <Link
+                      href="/legal"
+                      className="inline-block py-1.5 text-slate-300 hover:text-accent-400"
+                    >
+                      Terms and privacy
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      href="/legal#refund"
+                      className="inline-block py-1.5 text-slate-300 hover:text-accent-400"
+                    >
+                      Refund policy
+                    </Link>
+                  </li>
                 </ul>
               </div>
             </div>
@@ -585,9 +959,12 @@ export default function Landing() {
 
           <div className="mt-12 flex flex-col justify-between gap-3 border-t border-white/[0.08] pt-4 sm:flex-row">
             <p className="mono-label text-slate-600">
-              {footer.disclaimer} © {new Date().getFullYear()}
+              Community project. Not affiliated with Monster Legends or Socialpoint. ©{' '}
+              {new Date().getFullYear()}
             </p>
-            <p className="mono-label text-slate-600">{footer.colophon}</p>
+            <p className="mono-label text-slate-600">
+              Type: Archivo and JetBrains Mono. Built with Next.js, Supabase and Discord.
+            </p>
           </div>
         </div>
       </footer>

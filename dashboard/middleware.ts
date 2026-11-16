@@ -1,5 +1,6 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
+import { STAFF_COOKIE } from '@/lib/staff'
 
 export async function middleware(request: NextRequest) {
   let response = NextResponse.next({ request })
@@ -31,12 +32,23 @@ export async function middleware(request: NextRequest) {
     const url = request.nextUrl.clone()
     url.pathname = '/'
     url.search = ''
-    return NextResponse.redirect(url)
+    const redirect = NextResponse.redirect(url)
+    // Signed out: drop the no-privilege staff hint so a shared browser starts clean.
+    redirect.cookies.set(STAFF_COOKIE, '', { path: '/', maxAge: 0 })
+    return redirect
   }
 
   return response
 }
 
 export const config = {
-  matcher: ['/dashboard', '/dashboard/:path*'],
+  // /player/hub stays public so its signed-out sign-in card can render.
+  matcher: [
+    '/dashboard',
+    '/dashboard/:path*',
+    '/choose',
+    '/choose/:path*',
+    '/player/admin',
+    '/player/admin/:path*',
+  ],
 }

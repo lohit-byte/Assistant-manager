@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { IslandLadder, IslandStep } from './island.ts'
-import type { MazeMoment, MazeType } from './maze.ts'
+import { buildMazeMoments, type MazeMoment, type MazeType } from './maze.ts'
 import { PASS_DURATION_DAYS, type PlayerPlanKey } from './player-pricing.ts'
 
 function throwIfError(error: { message: string } | null, context: string): void {
@@ -17,23 +17,59 @@ export async function isPlayerAdmin(supabase: SupabaseClient): Promise<boolean> 
 
 /* ------------------------------------------------------------------- maze */
 
+/**
+ * The maze calendar is shared with the team product (`supabase-push-3.sql`):
+ * one platform event feeds team channel pings and Player Pass DMs.
+ * Columns: event_start, event_end, maze_type, status, source, note.
+ */
 export interface MazeEventRow {
   id: number
-  title: string
   event_start: string
   event_end: string
   maze_type: MazeType
-  moments: MazeMoment[]
-  published: boolean
+  status: 'scheduled' | 'confirmed' | 'cancelled' | string
+  source?: string
+  note?: string | null
   created_at: string
   updated_at: string
 }
 
+/** Player-facing name for a shared calendar row (the calendar stores `note`, not `title`). */
+export function mazeEventTitle(row: Pick<MazeEventRow, 'note' | 'maze_type'>): string {
+  const note = (row.note ?? '').trim()
+  if (note) return note
+  return row.maze_type === '3d' ? '3-day maze' : '7-day maze'
+}
+
+/** The shared calendar's "published" state: a confirmed event. */
+export function isMazeEventConfirmed(row: Pick<MazeEventRow, 'status'>): boolean {
+  return row.status === 'confirmed'
+}
+
+/** A confirmed event whose discount windows are still ahead. */
+export function isMazeEventLive(
+  row: Pick<MazeEventRow, 'status' | 'event_end'>,
+  now: Date,
+): boolean {
+  if (!isMazeEventConfirmed(row)) return false
+  const end = new Date(row.event_end).getTime()
+  return Number.isFinite(end) && end > now.getTime()
+}
+
+/** Shared discount windows for a calendar row (mirrors bot/maze_timing.py). */
+export function mazeEventMoments(
+  row: Pick<MazeEventRow, 'event_start' | 'event_end' | 'maze_type'>,
+): MazeMoment[] {
+  return buildMazeMoments(row.event_start, row.event_end, row.maze_type)
+}
+
 export async function listPublishedMazeEvents(supabase: SupabaseClient): Promise<MazeEventRow[]> {
+  const now = new Date().toISOString()
   const { data, error } = await supabase
     .from('maze_events')
     .select('*')
-    .eq('published', true)
+    .eq('status', 'confirmed')
+    .gt('event_end', now)
     .order('event_start', { ascending: true })
   throwIfError(error, 'Could not load maze events')
   return (data as MazeEventRow[] | null) ?? []
@@ -56,17 +92,19 @@ export async function saveMazeEvent(
     event_start: string
     event_end: string
     maze_type: MazeType
-    moments: MazeMoment[]
     published: boolean
   },
 ): Promise<void> {
   const row = {
-    title: input.title.trim(),
     event_start: input.event_start,
     event_end: input.event_end,
     maze_type: input.maze_type,
-    moments: input.moments,
-    published: input.published,
+    // Unpublished player events must never leak into the team calendar: the team
+    // bot treats any non-cancelled event as the current maze. A draft is stored
+    // as cancelled so only the player-admin list shows it.
+    status: input.published ? 'confirmed' : 'cancelled',
+    source: 'player-admin',
+    note: input.title.trim(),
   }
   const { error } = input.id
     ? await supabase.from('maze_events').update(row).eq('id', input.id)

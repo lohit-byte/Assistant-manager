@@ -18,7 +18,17 @@ export function BrandMark({ className = 'h-9 w-9' }: { className?: string }) {
   )
 }
 
-export function Wordmark({ href = '/' }: { href?: string }) {
+/**
+ * One brand, two doors: the mark and name never change, only the line underneath says which
+ * side of the product you are looking at. `subtitle` is the only variation.
+ */
+export function Wordmark({
+  href = '/',
+  subtitle = 'Alliance operations',
+}: {
+  href?: string
+  subtitle?: string
+}) {
   return (
     <Link href={href} className="group flex items-center gap-2.5">
       <BrandMark />
@@ -26,7 +36,7 @@ export function Wordmark({ href = '/' }: { href?: string }) {
         <span className="text-[13px] font-medium tracking-tight text-slate-100">
           Legends Assistant
         </span>
-        <span className="mt-1 text-[10.5px] text-slate-500">Alliance operations</span>
+        <span className="mt-1 text-[10.5px] text-slate-500">{subtitle}</span>
       </span>
     </Link>
   )

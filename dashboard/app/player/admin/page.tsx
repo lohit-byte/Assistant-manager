@@ -9,13 +9,16 @@ import ScheduleGenerator from '@/components/player/schedule-generator'
 import { createClient } from '@/lib/supabase/client'
 import { FIXTURE_LADDER } from '@/lib/island-fixture'
 import { parseLadder, type IslandLadder } from '@/lib/island'
-import { buildMazeMoments, type MazeType } from '@/lib/maze'
+import type { MazeType } from '@/lib/maze'
 import {
   deleteIslandEvent,
   deleteMazeEvent,
   listAllIslandEvents,
   listAllMazeEvents,
+  isMazeEventConfirmed,
   listIslandSchedules,
+  mazeEventMoments,
+  mazeEventTitle,
   saveIslandEvent,
   saveMazeEvent,
   setIslandEventPublished,
@@ -160,14 +163,12 @@ function AdminContent() {
       const end = fromDateTimeLocal(mazeDraft.event_end)
       if (!start || !end) throw new Error('Set the event start and end')
       if (new Date(end) <= new Date(start)) throw new Error('The end must be after the start')
-      const moments = buildMazeMoments(start, end, mazeDraft.maze_type)
       await saveMazeEvent(createClient(), {
         id: mazeDraft.id,
         title: mazeDraft.title,
         event_start: start,
         event_end: end,
         maze_type: mazeDraft.maze_type,
-        moments,
         published: mazeDraft.published,
       })
       setFeedback(mazeDraft.id ? 'Maze event updated.' : 'Maze event created.')
@@ -181,11 +182,11 @@ function AdminContent() {
   const editMaze = (event: MazeEventRow) => {
     setMazeDraft({
       id: event.id,
-      title: event.title,
+      title: mazeEventTitle(event),
       maze_type: event.maze_type,
       event_start: toDateTimeLocal(event.event_start),
       event_end: toDateTimeLocal(event.event_end),
-      published: event.published,
+      published: isMazeEventConfirmed(event),
     })
     setTab('maze')
   }
@@ -378,15 +379,15 @@ function AdminContent() {
                     className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-white/[0.02] px-3 py-2.5"
                   >
                     <div>
-                      <p className="text-sm font-semibold text-white">{event.title}</p>
+                      <p className="text-sm font-semibold text-white">{mazeEventTitle(event)}</p>
                       <p className="text-xs text-slate-500">
                         {formatDate(event.event_start)} → {formatDate(event.event_end)} ·{' '}
-                        {(event.moments ?? []).length} moments
+                        {mazeEventMoments(event).length} discount moments
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
-                      <Badge tone={event.published ? 'green' : 'slate'}>
-                        {event.published ? 'Published' : 'Draft'}
+                      <Badge tone={isMazeEventConfirmed(event) ? 'green' : 'slate'}>
+                        {isMazeEventConfirmed(event) ? 'Published' : 'Draft'}
                       </Badge>
                       <button
                         type="button"
@@ -399,7 +400,7 @@ function AdminContent() {
                       <button
                         type="button"
                         onClick={async () => {
-                          if (!window.confirm(`Delete “${event.title}”?`)) return
+                          if (!window.confirm(`Delete “${mazeEventTitle(event)}”?`)) return
                           await deleteMazeEvent(createClient(), event.id)
                           await load()
                         }}

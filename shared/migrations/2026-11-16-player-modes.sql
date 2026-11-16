@@ -1,7 +1,7 @@
 -- ============================================================================
--- Player modes: platform maze events, islands events/schedules, player passes.
--- Safe to run repeatedly. Run this file only on a live database; do NOT
--- re-run the full schema.sql until the guild-admin sync follow-up lands.
+-- Player modes: islands events/schedules, player passes, player subscriptions.
+-- Shares the platform `maze_events` calendar with the team product. Safe to run
+-- repeatedly. Run after `shared/schema.sql` / `supabase-push-3.sql`.
 -- ============================================================================
 
 CREATE TABLE IF NOT EXISTS player_admins (
@@ -9,40 +9,12 @@ CREATE TABLE IF NOT EXISTS player_admins (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- A live database from before Player Passes still has the retired dashboard
--- `maze_events` shape (event_start/event_end/status/source/note), and
--- CREATE TABLE IF NOT EXISTS below would silently keep it — leaving the player
--- pages querying columns that do not exist. Reconcile it: drop only when it is
--- the old shape AND empty, otherwise stop so nobody loses real rows.
-DO $$
-BEGIN
-    IF EXISTS (
-        SELECT 1 FROM information_schema.columns
-        WHERE table_schema = 'public' AND table_name = 'maze_events' AND column_name = 'status'
-    ) AND NOT EXISTS (
-        SELECT 1 FROM information_schema.columns
-        WHERE table_schema = 'public' AND table_name = 'maze_events' AND column_name = 'published'
-    ) THEN
-        IF EXISTS (SELECT 1 FROM public.maze_events) THEN
-            RAISE EXCEPTION
-                'public.maze_events still has the retired shape and contains rows. Migrate those rows by hand before re-running this file.';
-        END IF;
-        DROP TABLE public.maze_events CASCADE;
-        RAISE NOTICE 'dropped empty legacy public.maze_events (retired shape)';
-    END IF;
-END $$;
-
-CREATE TABLE IF NOT EXISTS maze_events (
-    id BIGSERIAL PRIMARY KEY,
-    title TEXT NOT NULL,
-    event_start TIMESTAMPTZ NOT NULL,
-    event_end TIMESTAMPTZ NOT NULL,
-    maze_type TEXT NOT NULL DEFAULT '7d' CHECK (maze_type IN ('7d','3d')),
-    moments JSONB NOT NULL DEFAULT '[]'::jsonb,
-    published BOOLEAN NOT NULL DEFAULT FALSE,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
+-- The maze calendar is NOT created here: `maze_events` is the shared platform
+-- calendar owned by the team product (see `shared/schema.sql` and
+-- `supabase-push-3.sql`). One confirmed event feeds both the team channel pings
+-- and the Player Pass DMs, so this migration only adds the player-owned tables.
+-- Player pages treat `status = 'confirmed'` as "published" and derive the
+-- discount moments from `event_start` + the shared window table.
 
 CREATE TABLE IF NOT EXISTS island_events (
     id BIGSERIAL PRIMARY KEY,
@@ -154,7 +126,7 @@ ALTER TABLE island_subscriptions ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS maze_events_public_read ON maze_events;
 CREATE POLICY maze_events_public_read ON maze_events
-    FOR SELECT TO anon, authenticated USING (published OR is_player_admin());
+    FOR SELECT TO anon, authenticated USING (status = 'confirmed' OR is_player_admin());
 DROP POLICY IF EXISTS maze_events_admin_write ON maze_events;
 CREATE POLICY maze_events_admin_write ON maze_events
     FOR ALL TO authenticated USING (is_player_admin()) WITH CHECK (is_player_admin());

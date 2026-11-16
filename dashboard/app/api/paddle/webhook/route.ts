@@ -68,10 +68,10 @@ async function activatePlayerPass(
     return
   }
 
-  // The paid price wins; custom_data is browser-supplied and only a fallback.
+  // The paid price wins; custom_data is browser-supplied and never grants a plan.
   const paidPrice = findPriceId(transaction.items)
   const expected = expectedPlayerPriceId(parsed.planKey)
-  if (expected && paidPrice && paidPrice !== expected) {
+  if (expected && paidPrice !== expected) {
     console.warn('Paddle webhook: player price does not match the plan', transaction.id)
     return
   }
@@ -90,9 +90,9 @@ async function activatePlayerPass(
   })
 
   // Paddle retries webhooks; the (source, external_ref) unique index makes it idempotent.
+  // Any other failure must throw so Paddle retries instead of losing a paid pass.
   if (error && error.code !== '23505') {
-    console.error('Paddle webhook could not activate Player Pass:', error.message)
-    return
+    throw new Error(`Could not activate Player Pass: ${error.message}`)
   }
   console.log(`✅ Paddle Player Pass active for ${parsed.discordId} (${parsed.planKey})`)
 }
@@ -128,15 +128,26 @@ async function activateGuildSubscription(
     return
   }
 
-  // The paid price is authoritative; customData is browser-supplied, so it is only a
-  // fallback when Paddle sends a price id this build does not know yet.
+  // The paid price is authoritative. A transaction that carries a price id which is
+  // not a configured team price is refused outright: a player-price checkout with a
+  // forged `customData.planId` must never upgrade a guild. Only a transaction with no
+  // price id at all (e.g. a manual/one-off invoice) may fall back to customData.
   const paidPlan = planFromPaddleItems(transaction.items as never, null)
-  const planId = paidPlan ?? planFromPaddleItems([], customData?.planId) ?? 'starter_monthly'
-  if (!paidPlan) {
+  const paidPriceId = findPriceId(transaction.items)
+  const fallbackPlan = paidPriceId ? null : planFromPaddleItems([], customData?.planId)
+  const planId = paidPlan ?? fallbackPlan
+  if (!planId) {
     console.error(
-      'Paddle webhook: no known price on transaction',
+      'Paddle webhook: transaction price is not a known team plan, ignoring',
       transaction.id,
-      'falling back to',
+      paidPriceId ?? '(no price id)',
+    )
+    return
+  }
+  if (!paidPlan) {
+    console.warn(
+      'Paddle webhook: no recognised price on transaction, using customData plan',
+      transaction.id,
       planId,
     )
   }

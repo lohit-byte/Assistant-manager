@@ -10,7 +10,9 @@ export default async function HomePage() {
     data: { user },
   } = await supabase.auth.getUser()
 
-  if (user) redirect('/dashboard')
+  // Signed-in visitors are routed by /choose: staff get the two-door chooser,
+  // everyone else is sent to the Player Hub.
+  if (user) redirect('/choose')
 
   return <Landing />
 }

@@ -66,6 +66,18 @@
     --c-accent-ink: 23 10 3;
     /* Small solid elements that should stay light in both themes. */
     --c-paper: 241 236 224;
+    /* Player pass sheets. The individual product is printed on a lit paper sheet pinned
+       to the board, so these ink roles stay dark in both themes. Namespaced; the board
+       tokens above keep their values and names. */
+    --c-sheet: 240 234 220;
+    --c-sheet-ink: 24 22 16;
+    --c-sheet-muted: 92 84 68;
+    --c-sheet-line: 27 26 21;
+    --c-sheet-mark: 255 107 44;
+    --c-sheet-mark-ink: 178 61 11;
+    --c-sheet-fill: 24 22 16;
+    --c-sheet-fill-ink: 245 239 226;
+    --c-sheet-fill-hover: 52 47 38;
     /* Primary action pair. Both colour tokens flip between themes, so the button reads
        from one role that is inverted on paper instead of `bg-paper text-ink-950`. */
     --btn-paper: 241 236 224;
@@ -160,6 +172,17 @@
     --c-white: 27 26 21;
     --c-accent-ink: 23 10 3;
     --c-paper: 255 253 248;
+
+    /* Player pass sheets on warm paper: a sheet a shade warmer than a panel, same dark ink. */
+    --c-sheet: 250 245 235;
+    --c-sheet-ink: 27 26 21;
+    --c-sheet-muted: 107 99 80;
+    --c-sheet-line: 27 26 21;
+    --c-sheet-mark: 226 80 15;
+    --c-sheet-mark-ink: 178 61 11;
+    --c-sheet-fill: 27 26 21;
+    --c-sheet-fill-ink: 245 239 226;
+    --c-sheet-fill-hover: 43 38 30;
     /* On paper ground the primary action is the ink, not a white slab: a white button
        on a warm-paper page has no edge and the cream text disappears. */
     --btn-paper: 27 26 21;
@@ -593,6 +616,45 @@
     border-top: 1px solid var(--line-strong);
     padding-top: 14px;
     margin-bottom: clamp(28px, 4vw, 48px);
+  }
+
+  /* -------------------------------------------------------------------------
+     Player pass sheets
+     The individual product is a schedule printed on a lit paper sheet pinned to
+     the same board. Additive namespace: nothing above is renamed or reset.
+     ------------------------------------------------------------------------- */
+  .sheet {
+    position: relative;
+    border: 1px solid rgb(var(--c-sheet-line) / 0.16);
+    background: rgb(var(--c-sheet));
+    color: rgb(var(--c-sheet-ink));
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.26);
+  }
+
+  /* A strip of tape. Used once per page cluster, never as a texture all over. */
+  .sheet-pinned::before {
+    content: '';
+    position: absolute;
+    top: -10px;
+    left: 28px;
+    width: 66px;
+    height: 16px;
+    border: 1px solid rgb(var(--c-sheet-line) / 0.12);
+    background: rgb(var(--c-sheet-line) / 0.07);
+    transform: rotate(-1.6deg);
+    pointer-events: none;
+  }
+
+  /* Primary action on a sheet: the ink pad, inverted from the board's bone button. */
+  .btn-sheet {
+    border-color: rgb(var(--c-sheet-fill));
+    background-color: rgb(var(--c-sheet-fill));
+    color: rgb(var(--c-sheet-fill-ink));
+  }
+
+  .btn-sheet:hover {
+    border-color: rgb(var(--c-sheet-fill-hover));
+    background-color: rgb(var(--c-sheet-fill-hover));
   }
 }
 

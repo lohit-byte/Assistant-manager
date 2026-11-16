@@ -36,3 +36,31 @@ def pass_active(passes: Iterable[dict], now: datetime) -> bool:
             continue
         return True
     return False
+
+
+def compact_discord_id(value: Any) -> int | None:
+    """Parse a stored Discord id (BIGINT or string) into an int, else None."""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def active_holder_ids(passes: Iterable[dict], now: datetime) -> set[int]:
+    """Discord ids that may receive player DMs at `now`.
+
+    A paid pass and the 7-day trial (``external_ref='trial:<id>'``) are the same
+    entitlement: any row that ``pass_active`` accepts makes its Discord id a
+    holder. Rows with no usable Discord id are ignored.
+    """
+    grouped: dict[int, list[dict]] = {}
+    for row in passes or []:
+        discord_id = compact_discord_id(row.get("discord_id"))
+        if discord_id is None:
+            continue
+        grouped.setdefault(discord_id, []).append(row)
+    return {
+        discord_id
+        for discord_id, rows in grouped.items()
+        if pass_active(rows, now)
+    }

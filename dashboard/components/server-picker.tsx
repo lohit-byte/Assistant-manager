@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
   ArrowRight,
@@ -11,6 +12,7 @@ import {
   RefreshCw,
   Search,
   Server,
+  Sparkles,
   Sun,
 } from 'lucide-react'
 import { createClient, signOutToHome } from '@/lib/supabase/client'
@@ -182,6 +184,11 @@ export default function ServerPicker() {
             title="Choose a server"
             description={`${cards.length} ${cards.length === 1 ? 'server' : 'servers'} · ${botServers} with the bot`}
             actions={
+              <>
+              <Link href="/player/hub" className={buttonClass('ghost')}>
+                <Sparkles className="h-4 w-4" />
+                Player Hub
+              </Link>
               <a
                 href={BOT_INVITE_URL}
                 target="_blank"
@@ -191,6 +198,7 @@ export default function ServerPicker() {
                 <Plus className="h-4 w-4" />
                 Invite the bot
               </a>
+              </>
             }
           />
 

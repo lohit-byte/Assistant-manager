@@ -49,6 +49,17 @@ const config: Config = {
         'accent-ink': token('--c-accent-ink'),
         // Small solid elements that must stay light in both themes (toggle knob, logo ticks).
         paper: token('--c-paper'),
+        // Player pass sheets: the lit paper surface the individual product is printed on.
+        sheet: {
+          DEFAULT: token('--c-sheet'),
+          ink: token('--c-sheet-ink'),
+          muted: token('--c-sheet-muted'),
+          line: token('--c-sheet-line'),
+          mark: token('--c-sheet-mark'),
+          'mark-ink': token('--c-sheet-mark-ink'),
+          fill: token('--c-sheet-fill'),
+          'fill-ink': token('--c-sheet-fill-ink'),
+        },
         steel: {
           200: token('--c-steel-200'),
           300: token('--c-steel-300'),
