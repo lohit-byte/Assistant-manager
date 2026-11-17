@@ -94,15 +94,23 @@ export function passExpiry(planKey: PlayerPlanKey, startsAt: Date): Date {
 
 interface PaddleTransactionResponse {
   data?: {
+    id?: string
     checkout?: { url?: string }
   }
 }
 
+/**
+ * Create the Paddle transaction for one Player Pass.
+ *
+ * The browser opens it with `Paddle.Checkout.open({ transactionId, settings: {
+ * successUrl } })` so the redirect after payment is ours. Never send
+ * `checkout.url` here: Paddle treats it as the checkout page URL, so the customer
+ * would be sent to our return URL instead of a payment page.
+ */
 export async function createPaddleCheckout(input: {
   planKey: PlayerPlanKey
   discordId: string
-  returnUrl: string
-}): Promise<{ url: string }> {
+}): Promise<{ transactionId: string; url: string | null }> {
   const config = paddleConfig()
   if (!config || !config.apiKey) throw new Error('Paddle API key is not configured')
 
@@ -121,7 +129,6 @@ export async function createPaddleCheckout(input: {
     body: JSON.stringify({
       items: [{ price_id: priceId, quantity: 1 }],
       custom_data: { plan_key: input.planKey, discord_id: input.discordId },
-      checkout: { url: input.returnUrl },
     }),
     cache: 'no-store',
   })
@@ -129,10 +136,10 @@ export async function createPaddleCheckout(input: {
   const payload = (await response.json().catch(() => ({}))) as PaddleTransactionResponse & {
     error?: { detail?: string }
   }
-  const url = payload.data?.checkout?.url
-  if (!response.ok || !url) {
+  const transactionId = payload.data?.id
+  if (!response.ok || !transactionId) {
     throw new Error(payload.error?.detail || `Paddle returned ${response.status}`)
   }
 
-  return { url }
+  return { transactionId, url: payload.data?.checkout?.url ?? null }
 }

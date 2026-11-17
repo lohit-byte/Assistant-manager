@@ -44,13 +44,13 @@ export async function POST(request: Request) {
   }
 
   try {
-    const origin = new URL(request.url).origin
-    const { url } = await createPaddleCheckout({
+    // The browser opens this transaction in Paddle's overlay checkout with its
+    // own successUrl; the API must not set checkout.url here.
+    const { transactionId, url } = await createPaddleCheckout({
       planKey: planKey as PlayerPlanKey,
       discordId,
-      returnUrl: `${origin}/player/hub?checkout=success`,
     })
-    return NextResponse.json({ url })
+    return NextResponse.json({ transaction_id: transactionId, url })
   } catch (error) {
     console.error('Paddle checkout failed', error instanceof Error ? error.message : error)
     return NextResponse.json(

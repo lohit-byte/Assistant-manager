@@ -3,11 +3,25 @@
 import { useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { load as loadCashfree } from '@cashfreepayments/cashfree-js'
+import { initializePaddle, type Paddle } from '@paddle/paddle-js'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui'
 import { sheetButtonClass } from '@/components/player/player-sheet'
 import type { PlayerPlanKey } from '@/lib/player-pricing'
 import type { Currency } from '@/lib/pricing'
+
+// Paddle is initialised once per page; every plan on the page shares it.
+let paddlePromise: Promise<Paddle | undefined> | null = null
+
+function getPaddle(): Promise<Paddle | undefined> {
+  if (!paddlePromise) {
+    paddlePromise = initializePaddle({
+      environment: (process.env.NEXT_PUBLIC_PADDLE_ENV as 'sandbox' | 'production') || 'sandbox',
+      token: process.env.NEXT_PUBLIC_PADDLE_CLIENT_TOKEN || '',
+    }).catch(() => undefined)
+  }
+  return paddlePromise
+}
 
 /**
  * Starts the checkout for the selected Player Pass: Cashfree for INR, Paddle for
@@ -65,6 +79,7 @@ export default function BuyButton({
 
       const payload = (await response.json().catch(() => ({}))) as {
         url?: string
+        transaction_id?: string
         payment_session_id?: string
         error?: string
       }
@@ -86,6 +101,23 @@ export default function BuyButton({
           redirectTarget: '_modal',
         })
         return
+      }
+
+      // USD: open Paddle's overlay on this page, with our own successUrl, so a
+      // completed payment returns to the Player Hub instead of Paddle's default
+      // payment-link page.
+      if (payload.transaction_id) {
+        const paddle = await getPaddle()
+        if (paddle) {
+          paddle.Checkout.open({
+            transactionId: payload.transaction_id,
+            settings: {
+              displayMode: 'overlay',
+              successUrl: `${window.location.origin}/player/hub?checkout=success`,
+            },
+          })
+          return
+        }
       }
 
       if (!payload.url) {
