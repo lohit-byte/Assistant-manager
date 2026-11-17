@@ -7,43 +7,72 @@ import { useGuild } from '@/components/guild-shell'
 import { useToast } from '@/lib/toast'
 import {
   Alert,
+  Badge,
   Card,
   CardBody,
   CardHeader,
+  Divider,
+  GoalProgress,
+  LossNotice,
+  MilestoneTimeline,
   PageHeader,
-  ProgressBar,
+  PriceAnchor,
+  Reassurance,
   buttonClass,
 } from '@/components/ui'
+import { ConfirmDialog, SegmentedControl } from '@/components/overlays'
+import { BreakdownBar } from '@/components/charts'
 import { StaffOnlyPanel } from '@/components/staff-only'
 import { formatDate, toDate } from '@/lib/format'
 import {
+  CURRENCY_META,
   PRICING_PLANS,
   PLAN_FEATURES,
   formatPrice,
   detectCurrency,
   perMonthPrice,
   yearlySavings,
-  Currency,
+  type Currency,
+  type PricingPlan,
 } from '@/lib/pricing'
 import { TRIAL_DAYS } from '@/lib/constants'
-import { effectiveTeamLimit, isPremiumActive, planLabel, teamLimitLabel } from '@/lib/plans'
+import {
+  UNLIMITED_TEAMS,
+  effectiveTeamLimit,
+  isPremiumActive,
+  planLabel,
+  teamLimitLabel,
+} from '@/lib/plans'
 import { load as loadCashfree } from '@cashfreepayments/cashfree-js'
 import { initializePaddle, Paddle } from '@paddle/paddle-js'
 
 const linkClass =
   'text-slate-300 underline decoration-white/[0.2] underline-offset-4 transition-colors hover:text-slate-100'
 
+const DAY_MS = 86_400_000
+
+/** Whole days between now and an end date, floored at zero. */
+function daysUntil(end: Date | null, now = Date.now()): number {
+  if (!end) return 0
+  return Math.max(0, Math.ceil((end.getTime() - now) / DAY_MS))
+}
+
 function formatRemainingTime(endDate: Date | null) {
   if (!endDate) return 'Unknown'
   const diff = endDate.getTime() - Date.now()
   if (diff <= 0) return 'Expired'
 
-  const days = Math.floor(diff / (1000 * 60 * 60 * 24))
+  const days = Math.floor(diff / DAY_MS)
   if (days > 30) {
     const months = Math.floor(days / 30)
     return `${months} month${months > 1 ? 's' : ''}`
   }
   return `${days} day${days !== 1 ? 's' : ''}`
+}
+
+/** A date N days before `end`, used for the reminder milestones the bot actually sends. */
+function beforeDate(end: Date, days: number): Date {
+  return new Date(end.getTime() - days * DAY_MS)
 }
 
 export default function BillingPage() {
@@ -56,12 +85,13 @@ function BillingContent() {
   const params = useParams()
   const searchParams = useSearchParams()
   const guildId = params.guildId as string
-  const { guild, refresh } = useGuild()
+  const { guild, refresh, teams } = useGuild()
 
   const [currency, setCurrency] = useState<Currency>('USD')
   const [loadingPlan, setLoadingPlan] = useState<string | null>(null)
   const [paddle, setPaddle] = useState<Paddle | null>(null)
   const [paymentError, setPaymentError] = useState<string | null>(null)
+  const [confirmPlan, setConfirmPlan] = useState<PricingPlan | null>(null)
   const toast = useToast()
   // Keeps the checkout-return toast to one, even while the polling refresh re-renders.
   const paymentToastShown = useRef(false)
@@ -121,12 +151,101 @@ function BillingContent() {
     )
   }, [isPremium, searchParams, toast])
 
-  let daysLeft = 0
-  let trialExpired = false
-  if (isTrial && trialEnd) {
-    daysLeft = Math.max(0, Math.ceil((trialEnd.getTime() - Date.now()) / 86_400_000))
-    if (daysLeft <= 0) trialExpired = true
-  }
+  const daysLeft = isTrial ? daysUntil(trialEnd) : 0
+  const trialActive = isTrial && daysLeft > 0
+  const paused = !isPremium && !trialActive
+
+  const trialStart = trialEnd ? beforeDate(trialEnd, TRIAL_DAYS) : null
+  const trialReminder = trialEnd ? beforeDate(trialEnd, 2) : null
+  const premiumReminder3 = premiumEnd ? beforeDate(premiumEnd, 3) : null
+  const premiumReminder1 = premiumEnd ? beforeDate(premiumEnd, 1) : null
+
+  const now = Date.now()
+  const timeline: Array<{
+    when: string
+    title: string
+    detail?: string
+    state: 'done' | 'now' | 'next'
+  }> = isPremium
+    ? [
+        {
+          when: 'Active',
+          title: 'Premium tracking is on',
+          detail: `${activePlanLabel} · ${teamLimitLabel(teamLimit)} team${teamLimit === 1 ? '' : 's'}`,
+          state: 'done' as const,
+        },
+        ...(premiumReminder3
+          ? [
+              {
+                when: formatDate(premiumReminder3),
+                title: '3-day reminder',
+                detail: 'The bot posts a reminder in Discord and DMs the admins who can renew.',
+                state: (now >= premiumReminder3.getTime() ? 'done' : 'next') as 'done' | 'next',
+              },
+              {
+                when: formatDate(premiumReminder1),
+                title: '1-day reminder',
+                detail: 'Last notice before tracking pauses.',
+                state: (now >= (premiumReminder1?.getTime() ?? 0)
+                  ? 'done'
+                  : 'next') as 'done' | 'next',
+              },
+            ]
+          : []),
+        {
+          when: premiumEnd ? formatDate(premiumEnd) : 'Lifetime',
+          title: premiumEnd ? 'Renewal due' : 'Lifetime access',
+          detail: premiumEnd
+            ? 'Pay before this date to keep tracking uninterrupted. History and roster are kept.'
+            : 'This server has premium with no end date; nothing expires.',
+          state: (premiumEnd && now >= premiumEnd.getTime() ? 'done' : 'now') as
+            | 'done'
+            | 'now',
+        },
+      ]
+    : trialActive
+      ? [
+          {
+            when: trialStart ? formatDate(trialStart) : 'Started',
+            title: 'Trial started',
+            detail: 'No card needed. Every feature is open.',
+            state: 'done' as const,
+          },
+          {
+            when: trialReminder ? formatDate(trialReminder) : 'Day 5',
+            title: 'Reminder',
+            detail: 'The bot posts a reminder in Discord and DMs the admins who can renew.',
+            state: (trialReminder && now >= trialReminder.getTime() ? 'done' : 'next') as
+              | 'done'
+              | 'next',
+          },
+          {
+            when: trialEnd ? formatDate(trialEnd) : 'Day 7',
+            title: 'Trial ends',
+            detail: 'Pick a plan to keep tracking. War history and roster are kept either way.',
+            state: (daysLeft <= 2 ? 'now' : 'next') as 'now' | 'next',
+          },
+        ]
+      : [
+          {
+            when: premiumEnd ? formatDate(premiumEnd) : 'Paused',
+            title: 'Tracking paused',
+            detail: 'War timers, roster edits and maze pings stopped on this date.',
+            state: 'done' as const,
+          },
+          {
+            when: 'Now',
+            title: 'Pick a plan and tracking resumes',
+            detail: 'Paid time starts immediately; nothing else has to be set up again.',
+            state: 'now' as const,
+          },
+          {
+            when: 'Kept',
+            title: 'History and roster are still here',
+            detail: 'War history, aliases, teams and settings have not been deleted.',
+            state: 'next' as const,
+          },
+        ]
 
   // Price-anchor baseline: what the same year would cost on the monthly plan.
   const proMonthlyPrice =
@@ -151,7 +270,7 @@ function BillingContent() {
     </Alert>
   ) : null
 
-  const handlePayment = async (plan: (typeof PRICING_PLANS)[0]) => {
+  const handlePayment = async (plan: PricingPlan) => {
     setLoadingPlan(plan.id)
     setPaymentError(null)
     try {
@@ -185,97 +304,67 @@ function BillingContent() {
       }
     } catch (error) {
       console.error('Payment failed:', error)
-      setPaymentError(error instanceof Error ? error.message : 'Could not start checkout.')
+      const message = error instanceof Error ? error.message : 'Could not start checkout.'
+      setPaymentError(message)
+      toast.error('Checkout could not start', message)
     } finally {
       setLoadingPlan(null)
     }
   }
 
-  const trialActive = isTrial && !trialExpired
-  const paused = !isPremium && !trialActive
+  /** A plan with a lower team cap is a downgrade: confirm before money moves. */
+  const requestPlan = (plan: PricingPlan) => {
+    if (isPremium && plan.max_teams < teamLimit) {
+      setConfirmPlan(plan)
+      return
+    }
+    void handlePayment(plan)
+  }
 
-  const stateRows: Array<{ label: string; value: string }> = isPremium
+  const usedTeams = teams.length
+  const capacityKnown = teamLimit < UNLIMITED_TEAMS
+  const slotsLeft = Math.max(0, teamLimit - usedTeams)
+  const overCap = capacityKnown ? Math.max(0, usedTeams - teamLimit) : 0
+
+  const capacitySegments = capacityKnown
     ? [
-        { label: 'Plan', value: activePlanLabel },
-        { label: 'Teams', value: teamLimitLabel(teamLimit) },
-        { label: 'Expires', value: premiumEnd ? formatDate(premiumEnd) : 'Lifetime access' },
-        { label: 'Reminders', value: '3 days and 1 day before' },
-        { label: 'After expiry', value: 'Tracking pauses, data kept' },
+        { label: 'Teams used', value: Math.min(usedTeams, teamLimit), tone: 'purple' as const },
+        { label: 'Open slots', value: slotsLeft, tone: 'slate' as const },
       ]
-    : trialActive
-      ? [
-          { label: 'Today', value: `${daysLeft} of ${TRIAL_DAYS} days left` },
-          { label: 'Reminders', value: '3 days and 1 day before the end' },
-          { label: formatDate(trialEnd), value: 'Trial ends, tracking pauses' },
-          { label: 'After the trial', value: 'Teams, aliases, settings and history kept' },
-          { label: 'Any time', value: 'Pick a plan, tracking continues' },
-        ]
-      : [
-          { label: 'Bot', value: 'Paused' },
-          { label: 'War timers', value: 'Off' },
-          { label: 'Maze pings', value: 'Off' },
-          { label: 'Teams, aliases, history', value: 'Kept' },
-          { label: 'Paused since', value: premiumEnd ? formatDate(premiumEnd) : 'No paid term' },
-        ]
+    : []
 
   return (
     <div className="max-w-5xl">
       <PageHeader
         title="Billing"
+        description={
+          isPremium
+            ? 'Your plan is active. Paid time stacks on the current term.'
+            : trialActive
+              ? `Trial running. ${daysLeft} day${daysLeft === 1 ? '' : 's'} left — no card needed.`
+              : 'Tracking is paused for this server. Your history and roster are kept.'
+        }
         actions={
-          <a href={supportHref} className={buttonClass('secondary', 'sm')}>
-            <Mail className="h-4 w-4" />
-            Contact support
-          </a>
+          <>
+            <SegmentedControl
+              ariaLabel="Currency"
+              value={currency}
+              onChange={(next) => setCurrency(next as Currency)}
+              size="sm"
+              options={[
+                { id: 'USD', label: `USD ${CURRENCY_META.USD.symbol}` },
+                { id: 'INR', label: `INR ${CURRENCY_META.INR.symbol}` },
+              ]}
+            />
+            <a href={supportHref} className={buttonClass('secondary', 'sm')}>
+              <Mail className="h-4 w-4" />
+              Contact support
+            </a>
+          </>
         }
       />
 
       {paymentErrorAlert}
-
-      <Card className="mb-4">
-        <CardBody className="flex flex-col gap-5 p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0">
-            <p className="mono-label">{trialActive ? 'Trial' : 'Plan'}</p>
-            <p className="mt-1 text-[17px] leading-6 text-slate-100">
-              {isPremium ? activePlanLabel : trialActive ? 'Free trial' : 'Paused'}
-            </p>
-            <p className="mt-1 text-[12.5px] leading-5 text-slate-400">
-              {isPremium
-                ? `${teamLimitLabel(teamLimit)} team${teamLimit === 1 ? '' : 's'}${
-                    premiumEnd
-                      ? ` · active until ${formatDate(premiumEnd)} · ${formatRemainingTime(premiumEnd)} left`
-                      : ' · lifetime access'
-                  }`
-                : trialActive
-                  ? `${daysLeft} of ${TRIAL_DAYS} days left · ends ${formatDate(trialEnd)}`
-                  : premiumEnd
-                    ? `Tracking paused since ${formatDate(premiumEnd)}`
-                    : 'Tracking is paused for this server'}
-            </p>
-            {paused ? (
-              <button
-                type="button"
-                onClick={() =>
-                  document.getElementById('pricing-plans')?.scrollIntoView({ behavior: 'smooth' })
-                }
-                className={buttonClass('secondary', 'sm', 'mt-3')}
-              >
-                Choose a plan
-              </button>
-            ) : null}
-          </div>
-          {trialActive ? (
-            <div className="w-full shrink-0 sm:w-56">
-              <ProgressBar
-                value={daysLeft}
-                max={TRIAL_DAYS}
-                tone="slate"
-                label="Trial days left"
-              />
-            </div>
-          ) : null}
-        </CardBody>
-      </Card>
 
       {trialActive && daysLeft <= 2 ? (
         <Alert
@@ -291,14 +380,19 @@ function BillingContent() {
         <div className="min-w-0 space-y-3">
           <p className="mono-label">Plans</p>
           <div id="pricing-plans" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            <PlanGrid
-              currency={currency}
-              loadingPlan={loadingPlan}
-              isPremium={isPremium}
-              teamLimit={teamLimit}
-              proMonthlyPrice={proMonthlyPrice}
-              onSelect={handlePayment}
-            />
+            {PRICING_PLANS.map((plan) => (
+              <PlanCard
+                key={plan.id}
+                plan={plan}
+                currency={currency}
+                monthlyBaseline={proMonthlyPrice * 12}
+                isPremium={isPremium}
+                trialActive={trialActive}
+                trialEnd={trialEnd}
+                loading={loadingPlan === plan.id}
+                onSelect={() => requestPlan(plan)}
+              />
+            ))}
           </div>
           <PaymentNote
             currency={currency}
@@ -310,14 +404,116 @@ function BillingContent() {
 
         <aside className="min-w-0 space-y-4 lg:sticky lg:top-16">
           <Card>
-            <CardHeader title={isPremium ? 'Plan' : trialActive ? 'Trial' : 'Paused'} />
-            <div className="px-5 py-1">
-              <StateTable rows={stateRows} />
-            </div>
+            <CardHeader
+              title={isPremium ? 'Plan' : trialActive ? 'Trial' : 'Paused'}
+              description={
+                isPremium
+                  ? premiumEnd
+                    ? `${formatRemainingTime(premiumEnd)} left`
+                    : 'Lifetime access'
+                  : trialActive
+                    ? `${daysLeft} of ${TRIAL_DAYS} days left`
+                    : 'Nothing deleted while paused'
+              }
+            />
+            <CardBody className="space-y-4">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <p className="text-[13.5px] font-medium leading-5 text-slate-100">
+                    {isPremium ? activePlanLabel : trialActive ? 'Free trial' : 'Paused'}
+                  </p>
+                  <Badge dot tone={isPremium ? 'green' : trialActive ? 'blue' : 'red'}>
+                    {isPremium ? 'Active' : trialActive ? 'Trial' : 'Paused'}
+                  </Badge>
+                </div>
+                <p className="mt-1 text-[12.5px] leading-5 text-slate-500">
+                  {isPremium
+                    ? `${teamLimitLabel(teamLimit)} team${teamLimit === 1 ? '' : 's'}${
+                        premiumEnd ? ` · ends ${formatDate(premiumEnd)}` : ' · lifetime access'
+                      }`
+                    : trialActive
+                      ? `${teamLimitLabel(teamLimit)} team${teamLimit === 1 ? '' : 's'} · ends ${formatDate(trialEnd)}`
+                      : premiumEnd
+                        ? `Tracking paused since ${formatDate(premiumEnd)}`
+                        : 'Tracking is paused for this server'}
+                </p>
+              </div>
+
+              {trialActive ? (
+                <GoalProgress
+                  value={TRIAL_DAYS - daysLeft}
+                  max={TRIAL_DAYS}
+                  headStart={0.2}
+                  label="Trial progress"
+                  tone="purple"
+                  hint={`${daysLeft} day${daysLeft === 1 ? '' : 's'} left · started ${formatDate(trialStart)}`}
+                />
+              ) : null}
+
+              {paused ? (
+                <LossNotice title="What is on hold right now">
+                  No new war timers, no roster edits and no maze pings until a plan is active. War
+                  history, aliases and teams are kept — they are not deleted.
+                </LossNotice>
+              ) : null}
+
+              <Divider />
+
+              <MilestoneTimeline rows={timeline} />
+
+              {paused ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    document
+                      .getElementById('pricing-plans')
+                      ?.scrollIntoView({ behavior: 'smooth' })
+                  }
+                  className={buttonClass('secondary', 'sm', 'w-full')}
+                >
+                  See plans
+                </button>
+              ) : null}
+            </CardBody>
           </Card>
 
           <Card>
-            <CardHeader title="Included" />
+            <CardHeader title="This server" description="Capacity on the current plan" />
+            <CardBody className="space-y-3">
+              {capacityKnown ? (
+                <>
+                  <p className="text-[12.5px] text-slate-400">
+                    <span className="data-mono text-slate-200">{usedTeams}</span> of{' '}
+                    <span className="data-mono text-slate-200">{teamLimit}</span> teams used
+                  </p>
+                  <BreakdownBar
+                    ariaLabel={`Teams used: ${usedTeams} of ${teamLimit}`}
+                    segments={capacitySegments}
+                  />
+                  {overCap > 0 ? (
+                    <p className="text-[11.5px] leading-4 text-warn-300">
+                      {overCap} team{overCap === 1 ? '' : 's'} above the current cap. Existing
+                      teams stay; adding new ones needs a larger plan.
+                    </p>
+                  ) : null}
+                </>
+              ) : (
+                <p className="text-[12.5px] text-slate-400">
+                  Unlimited teams on this plan ·{' '}
+                  <span className="data-mono text-slate-200">{usedTeams}</span> in use
+                </p>
+              )}
+              <p className="text-[11.5px] leading-4 text-slate-500">
+                Your plan covers every staff member in this server.
+              </p>
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader
+              title="What a plan covers"
+              description="The same tools on every plan; capacity is the only difference"
+            />
             <CardBody>
               <ul className="space-y-2.5">
                 {PLAN_FEATURES.map((feature, idx) => (
@@ -342,113 +538,123 @@ function BillingContent() {
           </p>
         </aside>
       </div>
+
+      <ConfirmDialog
+        open={confirmPlan !== null}
+        onClose={() => setConfirmPlan(null)}
+        onConfirm={() => {
+          const plan = confirmPlan
+          setConfirmPlan(null)
+          if (plan) void handlePayment(plan)
+        }}
+        title="Lower the team cap?"
+        description={
+          confirmPlan
+            ? `Switching to ${confirmPlan.name} lowers this server to ${teamLimitLabel(
+                confirmPlan.max_teams,
+              )} team${confirmPlan.max_teams === 1 ? '' : 's'} immediately; paid time still stacks.`
+            : ''
+        }
+        confirmLabel="Switch plan"
+        tone="danger"
+        loading={loadingPlan !== null}
+      />
     </div>
   )
 }
 
-function PlanGrid({
+function PlanCard({
+  plan,
   currency,
-  loadingPlan,
+  monthlyBaseline,
   isPremium,
-  teamLimit,
-  proMonthlyPrice,
+  trialActive,
+  trialEnd,
+  loading,
   onSelect,
 }: {
+  plan: PricingPlan
   currency: Currency
-  loadingPlan: string | null
+  monthlyBaseline: number
   isPremium: boolean
-  teamLimit: number
-  proMonthlyPrice: number
-  onSelect: (plan: (typeof PRICING_PLANS)[0]) => void
+  trialActive: boolean
+  trialEnd: Date | null
+  loading: boolean
+  onSelect: () => void
 }) {
+  const total = formatPrice(plan.price[currency], currency)
+  const isYearly = plan.cadence === 'year'
+  // Savings are computed from the real catalogue, never printed as a fixed claim.
+  const savings = yearlySavings(currency)
+  const badge = isYearly ? (savings > 0 ? `Save ${savings}%` : plan.badge) : plan.badge
+
+  const ctaLabel = loading
+    ? 'Starting checkout…'
+    : isPremium
+      ? `Extend my plan · ${total}/${plan.cadence}`
+      : trialActive
+        ? `Start my plan · ${total}/${plan.cadence}`
+        : `Keep my war board · ${total}/${plan.cadence}`
+
+  const reassurance = isPremium
+    ? ['Paid time stacks on the current term', 'Your history is kept', 'Card details stay with the provider']
+    : trialActive && trialEnd
+      ? [
+          'No card needed during trial',
+          `Cancel any time before ${formatDate(trialEnd)}`,
+          'Your history is kept',
+        ]
+      : [
+          'Your history and roster are kept',
+          'Card details stay with the provider',
+          'Nothing else has to be set up again',
+        ]
+
   return (
-    <>
-      {PRICING_PLANS.map((plan) => {
-        return (
-        <Card key={plan.id} className="flex flex-col">
-          <CardBody className="flex h-full flex-col p-4">
-            <div className="flex min-w-0 flex-1 items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-[13.5px] font-medium leading-5 text-slate-100">{plan.name}</p>
-                <p className="mt-1 text-[12px] leading-5 text-slate-500">{plan.description}</p>
-              </div>
-              {plan.badge ? (
-                <span className="shrink-0 whitespace-nowrap text-[11px] leading-4 text-slate-400">
-                  {plan.id === 'pro_monthly'
-                    ? 'Best value'
-                    : plan.cadence === 'year'
-                      ? `Save ${yearlySavings(currency)}%`
-                      : plan.badge}
-                </span>
-              ) : null}
-            </div>
-
-            <div className="mt-auto pt-5">
-              <p className="data-mono text-[22px] leading-none text-slate-50">
-                {formatPrice(plan.price[currency], currency)}
-                <span className="text-[12px] text-slate-500"> / {plan.cadence}</span>
-              </p>
-              {plan.cadence === 'year' ? (
-                <p className="mt-1.5 text-[11.5px] leading-4 text-slate-500">
-                  <s className="text-slate-600">{formatPrice(proMonthlyPrice * 12, currency)}</s>{' '}
-                  billed monthly · {formatPrice(perMonthPrice(plan, currency), currency)}/month
-                </p>
-              ) : (
-                <p className="mt-1.5 text-[11.5px] leading-4 text-slate-500">
-                  Billed monthly · cancel any time
-                </p>
-              )}
-
-              <button
-                type="button"
-                onClick={() => onSelect(plan)}
-                disabled={loadingPlan === plan.id}
-                className={buttonClass(
-                  plan.highlight ? 'primary' : 'secondary',
-                  'md',
-                  'mt-4 w-full',
-                )}
-              >
-                {loadingPlan === plan.id ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-                    Processing…
-                  </>
-                ) : (
-                  <>
-                    {isPremium ? 'Extend' : 'Select'} · {formatPrice(plan.price[currency], currency)}
-                  </>
-                )}
-              </button>
-
-              {isPremium && plan.max_teams < teamLimit ? (
-                <p className="mt-2 text-[11.5px] leading-4 text-warn-300">
-                  Switching to {plan.name} lowers this server to {teamLimitLabel(plan.max_teams)}{' '}
-                  team{plan.max_teams === 1 ? '' : 's'} immediately; paid time still stacks.
-                </p>
-              ) : null}
-            </div>
-          </CardBody>
-        </Card>
-        )
-      })}
-    </>
-  )
-}
-
-function StateTable({ rows }: { rows: Array<{ label: string; value: string }> }) {
-  return (
-    <dl>
-      {rows.map((row, idx) => (
-        <div
-          key={`${row.label}-${idx}`}
-          className="flex items-start justify-between gap-4 border-b border-white/[0.07] py-2.5 text-[12.5px] last:border-b-0"
-        >
-          <dt className="text-slate-400">{row.label}</dt>
-          <dd className="text-right text-slate-300">{row.value}</dd>
+    <Card className="flex flex-col">
+      <CardBody className="flex h-full flex-col p-4">
+        <div className="flex min-w-0 flex-1 items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[13.5px] font-medium leading-5 text-slate-100">{plan.name}</p>
+            <p className="mt-1 text-[12px] leading-5 text-slate-500">{plan.description}</p>
+          </div>
+          {badge ? (
+            <span className="shrink-0 whitespace-nowrap text-[11px] leading-4 text-slate-400">
+              {badge}
+            </span>
+          ) : null}
         </div>
-      ))}
-    </dl>
+
+        <div className="mt-auto pt-5">
+          <PriceAnchor
+            amount={total}
+            cadence={plan.cadence}
+            baseline={isYearly ? formatPrice(monthlyBaseline, currency) : undefined}
+            baselineNote={isYearly ? 'billed monthly' : undefined}
+            perUnit={
+              isYearly
+                ? `${formatPrice(perMonthPrice(plan, currency), currency)}/month equivalent`
+                : undefined
+            }
+          />
+          <p className="mt-1 text-[11.5px] leading-4 text-slate-500">
+            {teamLimitLabel(plan.max_teams)} team{plan.max_teams === 1 ? '' : 's'} · all features
+          </p>
+
+          <button
+            type="button"
+            onClick={onSelect}
+            disabled={loading}
+            className={buttonClass(plan.highlight ? 'primary' : 'secondary', 'md', 'mt-4 w-full')}
+          >
+            {loading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
+            {ctaLabel}
+          </button>
+
+          <Reassurance className="mt-3" items={reassurance} />
+        </div>
+      </CardBody>
+    </Card>
   )
 }
 

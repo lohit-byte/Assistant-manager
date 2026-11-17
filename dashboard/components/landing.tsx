@@ -14,8 +14,18 @@ import {
 import { beginDiscordSignIn, type SignInMode } from '@/lib/auth-actions'
 import { useTheme } from '@/lib/theme'
 import { BOT_INVITE_URL, SUPPORT_EMAIL, TRIAL_DAYS } from '@/lib/constants'
+import { PLAYER_PLANS, playerPlanPerMonth } from '@/lib/player-pricing'
+import { formatPrice } from '@/lib/pricing'
 import { sampleBoard } from '@/lib/marketing'
-import { Alert, Button, buttonClass } from '@/components/ui'
+import {
+  Alert,
+  Button,
+  EffortBadge,
+  MilestoneTimeline,
+  PriceAnchor,
+  Reassurance,
+  buttonClass,
+} from '@/components/ui'
 import { Wordmark } from '@/components/brand'
 import { WarBoard } from '@/components/war-board'
 import MazeTimeline from '@/components/player/maze-timeline'
@@ -32,7 +42,18 @@ const NAV = [
   { label: 'Questions', href: '#questions' },
 ]
 
-const PRICE_LINE = '$6/mo or $49/yr · ₹299 or ₹2499'
+/* One exact figure per market, computed from the billing catalogue in
+   lib/player-pricing.ts. No ranges, no "from": the yearly price with the
+   monthly-equivalent baseline struck out beside it. */
+const YEARLY_USD = PLAYER_PLANS.player_yearly.prices.USD
+const YEARLY_INR = PLAYER_PLANS.player_yearly.prices.INR
+const MONTHLY_USD = PLAYER_PLANS.player_monthly.prices.USD
+const MONTHLY_INR = PLAYER_PLANS.player_monthly.prices.INR
+const YEARLY_USD_ANCHOR = formatPrice(MONTHLY_USD * 12, 'USD')
+const YEARLY_INR_ANCHOR = formatPrice(MONTHLY_INR * 12, 'INR')
+const USD_PER_MONTH = `${formatPrice(playerPlanPerMonth('player_yearly', 'USD'), 'USD')}/month equivalent`
+const INR_PER_MONTH = `${formatPrice(playerPlanPerMonth('player_yearly', 'INR'), 'INR')}/month equivalent`
+const PRICE_LINE = `${formatPrice(YEARLY_USD, 'USD')}/yr or ${formatPrice(YEARLY_INR, 'INR')}/yr`
 
 /** The two front doors. One title, one plain sentence each, and the action that opens it. */
 const DOORS = {
@@ -41,20 +62,21 @@ const DOORS = {
     product: 'Player pass',
     title: 'Maze discounts and island skips, as DMs',
     body: 'One pass for one player. The bot DMs you when a maze discount opens and at every island skip you pick.',
+    effort: '2 steps: sign in, alerts on',
     trial: `${TRIAL_DAYS} days free, full access`,
     card: 'No card for the trial',
-    cta: 'Start 7 days free',
+    cta: 'Start my free trial',
     login: 'Returning? Sign in',
-    note: `Then ${PRICE_LINE}. Paused on day 8 until you pay.`,
   },
   server: {
     label: 'For server staff',
     product: 'War board',
     title: 'The alliance war board, live',
     body: 'A 48-hour defence and attack clock, missing-attack lists and aliases, with the bot pinging the channel at every switch.',
+    effort: '3 steps: sign in, pick server, board',
     trial: `${TRIAL_DAYS} days free for the server`,
     card: 'No card for the trial',
-    cta: 'Start server trial',
+    cta: 'Start my server trial',
     login: 'Returning? Sign in',
     note: 'Needs Manage Server or Administrator in a Discord server.',
   },
@@ -67,6 +89,44 @@ function DiscordIcon({ className = 'h-4 w-4' }: { className?: string }) {
     </svg>
   )
 }
+
+/**
+ * The trial as a schedule, not a feature list. These are the real mechanics from
+ * lib/player-trial.ts: the trial is 7 days from first sign-in, nothing is charged
+ * automatically, and the pass pauses rather than rolling into a purchase.
+ */
+const TRIAL_ROWS: {
+  when: string
+  title: string
+  detail?: string
+  state: 'done' | 'now' | 'next'
+}[] = [
+  {
+    when: 'Day 0',
+    title: 'Trial starts',
+    detail: 'One Discord sign-in. Every alert and the full board are unlocked, no card.',
+    state: 'now',
+  },
+  {
+    when: 'Days 1–6',
+    title: 'Everything runs',
+    detail: 'Maze discount DMs, island skip pings, war board and history.',
+    state: 'next',
+  },
+  {
+    when: 'Day 7',
+    title: 'Trial ends',
+    detail: 'Alerts pause. Nothing is charged automatically.',
+    state: 'next',
+  },
+  {
+    when: 'After day 7',
+    title: 'Pay to keep it',
+    detail: 'The exact price is shown in billing first. History and settings stay either way.',
+    state: 'next',
+  },
+]
+
 
 export default function Landing() {
   const [pending, setPending] = useState<SignInMode | null>(null)
@@ -253,6 +313,10 @@ export default function Landing() {
                 Server staff get the 48-hour war board. Players get maze discount and island skip
                 DMs. Same Discord login, two doors: pick yours.
               </p>
+              <div className="mt-5 flex flex-wrap items-center gap-2">
+                <EffortBadge text="Server door: 3 steps — sign in, pick server, board" />
+                <EffortBadge text="Player door: 2 steps — sign in, alerts on" />
+              </div>
             </div>
             <p className="mono-label hidden max-w-[26ch] text-slate-500 lg:block lg:pb-1">
               {TRIAL_DAYS}-day trial on both doors. No card to start either.
@@ -328,9 +392,24 @@ export default function Landing() {
                       {DOORS.player.login}
                     </button>
                   </div>
-                  <p className="mt-2.5 text-[12px] leading-4 text-sheet-muted">
-                    {DOORS.player.note}
-                  </p>
+                  <Reassurance
+                    tone="sheet"
+                    className="mt-2.5"
+                    items={['No card for the trial', 'Alerts on from day one']}
+                  />
+                  <PriceAnchor
+                    tone="sheet"
+                    className="mt-3"
+                    amount={formatPrice(YEARLY_USD, 'USD')}
+                    cadence="year"
+                    baseline={YEARLY_USD_ANCHOR}
+                    baselineNote="billed monthly"
+                    perUnit={USD_PER_MONTH}
+                    note={`India: ${formatPrice(YEARLY_INR, 'INR')}/yr, or ${formatPrice(
+                      MONTHLY_INR * 12,
+                      'INR',
+                    )} if paid monthly. Day 8 asks before payment.`}
+                  />
                 </div>
               </Sheet>
             </div>
@@ -414,7 +493,11 @@ export default function Landing() {
                         {DOORS.server.login}
                       </button>
                     </div>
-                    <p className="mt-2.5 text-[12px] leading-4 text-slate-500">
+                    <Reassurance
+                      className="mt-2.5"
+                      items={['No card for the trial', 'Board and history stay if you stop']}
+                    />
+                    <p className="mt-1.5 text-[12px] leading-4 text-slate-500">
                       {DOORS.server.note}
                     </p>
                   </div>
@@ -428,6 +511,27 @@ export default function Landing() {
               {error}
             </Alert>
           ) : null}
+
+          {/* The trial as a dated schedule, for both doors, before anyone commits. */}
+          <div className="surface mt-8 grid gap-6 p-5 sm:p-6 lg:grid-cols-[0.92fr_1.08fr] lg:gap-10">
+            <div>
+              <p className="mono-label text-accent-400">
+                {TRIAL_DAYS}-day trial / both doors
+              </p>
+              <h2 className="display mt-2 max-w-[22ch] text-[clamp(1.4rem,2.6vw,1.9rem)] text-slate-50">
+                What the trial actually covers, day by day
+              </h2>
+              <p className="mt-2.5 max-w-[46ch] text-[13px] leading-5 text-slate-400">
+                The trial starts on your first Discord sign-in, not when you click a price. Every
+                alert and the whole board are on the schedule below; nothing charges on its own.
+              </p>
+              <Reassurance
+                className="mt-4"
+                items={['No card to start either door', 'Cancel any time', 'Nothing auto-charges']}
+              />
+            </div>
+            <MilestoneTimeline rows={TRIAL_ROWS} />
+          </div>
         </section>
 
         {/* 02 / player product */}
@@ -473,7 +577,7 @@ export default function Landing() {
                     className={buttonClass('primary', 'lg', 'sm:w-auto')}
                   >
                     <LogIn className="h-4 w-4" aria-hidden />
-                    {busy('player') ? 'Opening Discord…' : 'Start 7 days free'}
+                    {busy('player') ? 'Opening Discord…' : 'Start my free trial'}
                   </button>
                   <button
                     type="button"
@@ -481,12 +585,45 @@ export default function Landing() {
                     disabled={pending !== null}
                     className={buttonClass('secondary', 'lg', 'sm:w-auto')}
                   >
-                    Player login
+                    Back to my hub
                   </button>
                 </div>
-                <p className="mt-3 max-w-[52ch] text-[13px] leading-5 text-slate-500">
-                  On day 8 the pass pauses until you pay. Nothing is charged automatically.
-                </p>
+                <Reassurance
+                  className="mt-3"
+                  items={['No card for the trial', 'Cancel any time', `Day ${TRIAL_DAYS + 1} asks before it charges`]}
+                />
+                <div className="mt-5 border-t border-white/[0.09] pt-4">
+                  <p className="mono-label text-accent-400">The exact price</p>
+                  <div className="mt-3 grid gap-5 sm:grid-cols-2">
+                    <div>
+                      <p className="mono-label text-slate-600">US dollars</p>
+                      <PriceAnchor
+                        className="mt-1.5"
+                        amount={formatPrice(YEARLY_USD, 'USD')}
+                        cadence="year"
+                        baseline={YEARLY_USD_ANCHOR}
+                        baselineNote="billed monthly"
+                        perUnit={USD_PER_MONTH}
+                      />
+                    </div>
+                    <div>
+                      <p className="mono-label text-slate-600">India</p>
+                      <PriceAnchor
+                        className="mt-1.5"
+                        amount={formatPrice(YEARLY_INR, 'INR')}
+                        cadence="year"
+                        baseline={YEARLY_INR_ANCHOR}
+                        baselineNote="billed monthly"
+                        perUnit={INR_PER_MONTH}
+                      />
+                    </div>
+                  </div>
+                  <p className="mt-3 max-w-[52ch] text-[12px] leading-4 text-slate-500">
+                    One pass covers maze discount DMs and Progressive Islands skip pings. On day{' '}
+                    {TRIAL_DAYS + 1} the pass pauses until you pay; nothing is charged
+                    automatically.
+                  </p>
+                </div>
               </div>
 
               <Sheet>
@@ -563,7 +700,7 @@ export default function Landing() {
                     className="sm:w-auto"
                   >
                     {!busy('server') ? <DiscordIcon className="h-4 w-4" /> : null}
-                    Start server trial
+                    Start my server trial
                   </Button>
                   <Button
                     size="lg"
@@ -572,11 +709,19 @@ export default function Landing() {
                     loading={busy('server')}
                     className="sm:w-auto"
                   >
-                    Server login
+                    Keep my war board
                   </Button>
                 </div>
-                <p className="mt-3 text-[13px] leading-5 text-slate-500">
-                  {TRIAL_DAYS} days free for the server, no card required.
+                <Reassurance
+                  className="mt-3"
+                  items={[
+                    `${TRIAL_DAYS} days free for the server, no card`,
+                    'Board and history stay if you stop',
+                  ]}
+                />
+                <p className="mt-2 max-w-[52ch] text-[12px] leading-4 text-slate-500">
+                  The server plan price is shown inside billing before you confirm: one exact
+                  figure per server, never a range. Nothing charges during the trial.
                 </p>
               </div>
               <div className="lg:order-1">
@@ -636,7 +781,7 @@ export default function Landing() {
                   className={buttonClass('primary', 'md', 'mt-6')}
                 >
                   <LogIn className="h-4 w-4" aria-hidden />
-                  Start 7 days free
+                  Start my free trial
                 </button>
               </div>
 
@@ -687,7 +832,7 @@ export default function Landing() {
                     loading={busy('server')}
                   >
                     <DiscordIcon className="h-4 w-4" />
-                    Start server trial
+                    Start my server trial
                   </Button>
                   <a
                     href={BOT_INVITE_URL}
@@ -791,7 +936,7 @@ export default function Landing() {
                   className={buttonClass('primary', 'lg')}
                 >
                   <LogIn className="h-4 w-4" aria-hidden />
-                  {busy('player') ? 'Opening Discord…' : 'Start 7 days free'}
+                  {busy('player') ? 'Opening Discord…' : 'Start my free trial'}
                 </button>
                 <button
                   type="button"
@@ -800,11 +945,12 @@ export default function Landing() {
                   className={buttonClass('secondary', 'lg')}
                 >
                   <DiscordIcon className="h-4 w-4" />
-                  {busy('server') ? 'Opening Discord…' : 'Start server trial'}
+                  {busy('server') ? 'Opening Discord…' : 'Keep my war board'}
                 </button>
-                <span className="mono-label text-slate-500">
-                  {TRIAL_DAYS}-day trial / no card required
-                </span>
+                <Reassurance
+                  className="lg:justify-end"
+                  items={['No card required', `${TRIAL_DAYS}-day trial on both doors`, 'One Discord sign-in']}
+                />
               </div>
             </div>
           </div>

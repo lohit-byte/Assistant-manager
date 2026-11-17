@@ -8,13 +8,7 @@ import { isPassActive } from '@/lib/player-trial'
 import LocalDate from '@/components/player/local-date'
 import IslandPlanner from '@/components/player/island-planner'
 import { PlayerMast } from '@/components/player/player-mast'
-import {
-  AlertRow,
-  FactRow,
-  Sheet,
-  SheetHead,
-  boardButtonClass,
-} from '@/components/player/player-sheet'
+import { BoardHeading, BoardRows, boardButtonClass } from '@/components/player/player-sheet'
 
 export const dynamic = 'force-dynamic'
 
@@ -68,74 +62,44 @@ export default async function IslandEventPage({ params }: { params: { slug: stri
           </>
         }
         actions={
-          <Link href="/player/islands" className={boardButtonClass('lg')}>
+          <Link href="/player/islands" className={boardButtonClass('md')}>
             All events
             <ArrowRight className="h-4 w-4" aria-hidden />
           </Link>
         }
         terms={[
-          { term: 'Trial', value: '7 days free, full access' },
-          { term: 'Card', value: 'not needed for the trial' },
-          {
-            term: 'Then',
-            value: (
-              <>
-                $6/mo or $49/yr
-                <span className="block text-slate-500">₹299/mo or ₹2499/yr</span>
-              </>
-            ),
-          },
-          { term: 'Day 8', value: 'paused until you pay' },
+          { term: 'Nodes', value: String(nodeCount) },
+          { term: 'Window', value: durationHours ? `${durationHours} hours` : 'not listed' },
+          { term: 'Ladder', value: event.is_fixture ? 'Fixture ladder' : 'Live ladder' },
+          { term: 'Type', value: KIND_LABEL[event.kind] ?? event.kind },
         ]}
       />
 
-      <div className="grid gap-8 lg:grid-cols-[0.72fr_1.28fr] lg:items-start lg:gap-10">
-        <div className="space-y-8">
-          <Sheet>
-            <SheetHead
-              left={<h2 className="text-[13px] font-medium leading-5 text-sheet-ink">Event</h2>}
-              right={KIND_LABEL[event.kind] ?? event.kind}
-            />
-            <div className="px-4 py-3 sm:px-5">
-              <FactRow term="Nodes">{nodeCount}</FactRow>
-              <FactRow term="Window">{durationHours ? `${durationHours} hours` : 'not listed'}</FactRow>
-              <FactRow term="Ladder">{event.is_fixture ? 'Fixture ladder' : 'Live ladder'}</FactRow>
-              <FactRow term="Ends">
-                <LocalDate value={event.event_end} mode="dateTime" />
-              </FactRow>
-              <p className="mt-4 text-[12.5px] leading-5 text-sheet-muted">
-                The item pools keep filling until the event ends, and you can collect them even
-                when the pool is not full. The plan never reserves time it does not need.
-              </p>
-            </div>
-          </Sheet>
+      <IslandPlanner
+        eventId={event.id}
+        eventSlug={event.slug}
+        eventEnd={event.event_end}
+        ladder={event.ladder}
+        initialPlan={plan}
+        signedIn={Boolean(discordId)}
+        passActive={passActive}
+      />
 
-          <Sheet>
-            <SheetHead
-              left={<h2 className="text-[13px] font-medium leading-5 text-sheet-ink">One pass</h2>}
-              right="maze + every island event"
-            />
-            <div className="px-4 py-3 sm:px-5">
-              <ul>
-                <AlertRow time="This event" label="Your own target node and least-gem plan" />
-                <AlertRow time="Pings" label="A DM at every claim moment, with the gem estimate" />
-                <AlertRow time="Missed one?" label="Re-enter progress and the plan is rebuilt" />
-                <AlertRow time="Maze" label="Discount DMs at each window, included" />
-              </ul>
-            </div>
-          </Sheet>
-        </div>
-
-        <IslandPlanner
-          eventId={event.id}
-          eventSlug={event.slug}
-          eventEnd={event.event_end}
-          ladder={event.ladder}
-          initialPlan={plan}
-          signedIn={Boolean(discordId)}
-          passActive={passActive}
+      <section className="mt-10">
+        <BoardHeading title="One pass" note="Maze + every island event" />
+        <BoardRows
+          items={[
+            { label: 'This event', detail: 'Your own target node and least-gem plan' },
+            { label: 'Pings', detail: 'A DM at every claim moment, with the gem estimate' },
+            { label: 'Missed one?', detail: 'Re-enter progress and the plan is rebuilt' },
+            { label: 'Maze', detail: 'Discount DMs at each window, included' },
+          ]}
         />
-      </div>
+        <p className="mt-4 max-w-[64ch] text-[12.5px] leading-5 text-slate-500">
+          The item pools keep filling until the event ends, and you can collect them even when the
+          pool is not full. The plan never reserves time it does not need.
+        </p>
+      </section>
     </div>
   )
 }

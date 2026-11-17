@@ -14,31 +14,46 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import {
   ArrowLeft,
+  Check,
   ChevronRight,
   ChevronsUpDown,
+  CornerDownLeft,
   CreditCard,
   Crown,
   ExternalLink,
   Eye,
-  Lock,
+  HelpCircle,
   LayoutDashboard,
   LifeBuoy,
+  Lock,
   LogOut,
   Map,
   Menu,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   RefreshCw,
+  Search,
   Server,
   ServerCog,
   Settings,
   ShieldAlert,
   Sparkles,
+  Sun,
   Swords,
+  UserRound,
   Users,
   X,
 } from 'lucide-react'
 import { createClient, signOutToHome } from '@/lib/supabase/client'
 import { syncGuildMembership } from '@/lib/guild-sync'
-import { canManageGuild, DiscordApiError, discordIdFromSession, fetchDiscordGuilds, type DiscordGuild } from '@/lib/discord'
+import {
+  canManageGuild,
+  DiscordApiError,
+  discordIdFromSession,
+  fetchDiscordGuilds,
+  type DiscordGuild,
+} from '@/lib/discord'
 import { BOT_INVITE_URL, DISCORD_GUILD_ICON, PLAN_META, SUPPORT_EMAIL, TRIAL_DAYS } from '@/lib/constants'
 import { getGuild, isAliasMember, listTeamCaptains, listTeams } from '@/lib/data'
 import { cn, isGuildActive, toDate } from '@/lib/format'
@@ -46,6 +61,7 @@ import type { Guild, Team } from '@/lib/types'
 import { Badge, Button, Card, CardBody, Spinner, buttonClass } from '@/components/ui'
 import { BrandMark } from '@/components/brand'
 import { ToastProvider } from '@/lib/toast'
+import { useTheme } from '@/lib/theme'
 
 interface GuildContextValue {
   guildId: string
@@ -128,6 +144,8 @@ const STAFF_ONLY_SEGMENTS = new Set(['/aliases', '/billing', '/setup'])
 // appearance preference is personal, not server configuration.
 const CAPTAIN_SEGMENTS = new Set(['', '/war', '/settings'])
 
+const SIDEBAR_STORAGE_KEY = 'legends-sidebar-collapsed'
+
 type AccessError =
   | { kind: 'discord'; message: string }
   | { kind: 'forbidden'; message: string }
@@ -148,6 +166,27 @@ function Logo() {
   return <BrandMark className="h-9 w-9" />
 }
 
+/** Small helper so the collapsed rail still exposes the icon's meaning to pointer users. */
+function NavIcon({
+  icon: Icon,
+  active,
+  collapsed,
+}: {
+  icon: typeof LayoutDashboard
+  active: boolean
+  collapsed: boolean
+}) {
+  return (
+    <Icon
+      className={cn(
+        'h-4 w-4 shrink-0 transition-colors',
+        active ? 'text-accent-400' : 'text-slate-500 group-hover:text-slate-300',
+        collapsed && 'mx-auto',
+      )}
+    />
+  )
+}
+
 export default function GuildShell({
   guildId,
   children,
@@ -157,6 +196,7 @@ export default function GuildShell({
 }) {
   const router = useRouter()
   const pathname = usePathname()
+  const { resolved, setTheme } = useTheme()
   const [loading, setLoading] = useState(true)
   const [guild, setGuild] = useState<Guild | null>(null)
   const [isStaff, setIsStaff] = useState(false)
@@ -167,9 +207,13 @@ export default function GuildShell({
   const [error, setError] = useState<AccessError | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [isDesktop, setIsDesktop] = useState(false)
+  const [collapsed, setCollapsed] = useState(false)
+  const [profileOpen, setProfileOpen] = useState(false)
+  const [paletteOpen, setPaletteOpen] = useState(false)
   const [userLabel, setUserLabel] = useState('Account')
   const asideRef = useRef<HTMLElement>(null)
   const closeButtonRef = useRef<HTMLButtonElement>(null)
+  const profileRef = useRef<HTMLDivElement>(null)
   /** Discord id of the viewer, kept so `refresh` can re-check captain rows. */
   const discordIdRef = useRef<string | null>(null)
 
@@ -234,7 +278,10 @@ export default function GuildShell({
       let myCaptainTeamIds: number[] = []
       if (discordId && guildTeams.length > 0) {
         try {
-          const captainRows = await listTeamCaptains(supabase, guildTeams.map((team) => team.id))
+          const captainRows = await listTeamCaptains(
+            supabase,
+            guildTeams.map((team) => team.id),
+          )
           myCaptainTeamIds = Array.from(
             new Set(
               captainRows
@@ -344,6 +391,7 @@ export default function GuildShell({
 
   useEffect(() => {
     setMenuOpen(false)
+    setProfileOpen(false)
   }, [pathname])
 
   useEffect(() => {
@@ -354,9 +402,62 @@ export default function GuildShell({
     return () => query.removeEventListener('change', update)
   }, [])
 
+  // The collapse preference is per browser, like the theme: a staff member who works
+  // phone-first and one who works on a wide monitor want different default widths.
+  useEffect(() => {
+    try {
+      setCollapsed(window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1')
+    } catch {
+      // Private mode can block localStorage; the expanded rail is a fine default.
+    }
+  }, [])
+
+  const toggleCollapsed = useCallback(() => {
+    setCollapsed((current) => {
+      const next = !current
+      try {
+        window.localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? '1' : '0')
+      } catch {
+        // Preference is a nicety, not a requirement.
+      }
+      return next
+    })
+  }, [])
+
   useEffect(() => {
     if (asideRef.current) asideRef.current.inert = !isDesktop && !menuOpen
   }, [isDesktop, menuOpen])
+
+  // ⌘K / Ctrl+K opens the command palette from anywhere in the console.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        setPaletteOpen(true)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  // Click-away for the account menu (a popover: no scroll lock, no focus trap).
+  useEffect(() => {
+    if (!profileOpen) return
+    const onPointer = (event: PointerEvent) => {
+      if (profileRef.current && !profileRef.current.contains(event.target as Node)) {
+        setProfileOpen(false)
+      }
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setProfileOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointer)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('pointerdown', onPointer)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [profileOpen])
 
   useEffect(() => {
     if (!menuOpen) return
@@ -370,9 +471,7 @@ export default function GuildShell({
         return
       }
       if (event.key !== 'Tab' || !asideRef.current) return
-      const nodes = asideRef.current.querySelectorAll<HTMLElement>(
-        'a[href], button:not([disabled])',
-      )
+      const nodes = asideRef.current.querySelectorAll<HTMLElement>('a[href], button:not([disabled])')
       if (nodes.length === 0) return
       const list = Array.from(nodes)
       const first = list[0]
@@ -451,8 +550,7 @@ export default function GuildShell({
       const id = String(channelId)
       return teams.some(
         (team) =>
-          captainTeamIds.includes(Number(team.id)) &&
-          String(team.war_channel_id) === id,
+          captainTeamIds.includes(Number(team.id)) && String(team.war_channel_id) === id,
       )
     },
     [captainTeamIds, isStaff, locked, teams],
@@ -506,12 +604,20 @@ export default function GuildShell({
     : NAV_GROUPS.map((group) => ({
         ...group,
         items: group.items.filter((item) =>
-          isCaptain
-            ? CAPTAIN_SEGMENTS.has(item.segment)
-            : !STAFF_ONLY_SEGMENTS.has(item.segment),
+          isCaptain ? CAPTAIN_SEGMENTS.has(item.segment) : !STAFF_ONLY_SEGMENTS.has(item.segment),
         ),
       })).filter((group) => group.items.length > 0)
   const initials = userLabel.slice(0, 2).toUpperCase()
+  const railWidth = collapsed ? 'lg:w-[64px]' : 'lg:w-[248px]'
+  const contentPad = collapsed ? 'lg:pl-[64px]' : 'lg:pl-[248px]'
+
+  const navLinks = navGroups.flatMap((group) =>
+    group.items.map((item) => ({
+      ...item,
+      group: group.label,
+      href: `/dashboard/${guildId}${item.segment}`,
+    })),
+  )
 
   return (
     <ToastProvider>
@@ -528,16 +634,25 @@ export default function GuildShell({
 
           <aside
             ref={asideRef}
+            aria-label="Dashboard navigation"
             className={cn(
-              'fixed inset-y-0 left-0 z-40 flex w-[256px] flex-col border-r border-white/[0.08] bg-ink-950 transition-transform duration-200 lg:translate-x-0',
+              'fixed inset-y-0 left-0 z-40 flex w-[268px] flex-col border-r border-white/[0.08] bg-ink-950 transition-[transform,width] duration-200 lg:translate-x-0',
+              railWidth,
               menuOpen ? 'translate-x-0' : '-translate-x-full',
             )}
           >
-            <div className="flex items-center justify-between px-4 pb-3 pt-4">
-              <Link href="/" className="flex items-center gap-2.5">
+            {/* Brand row: identity first, and the collapse control lives where the eye
+                lands when the rail changes width. */}
+            <div
+              className={cn(
+                'flex items-center gap-2 px-3 pb-2 pt-3',
+                collapsed && 'lg:flex-col lg:gap-1.5 lg:px-0',
+              )}
+            >
+              <Link href="/" className="flex min-w-0 items-center gap-2.5" aria-label="Legends Assistant home">
                 <Logo />
-                <span className="flex flex-col leading-none">
-                  <span className="text-[13px] font-medium tracking-tight text-slate-100">
+                <span className={cn('flex min-w-0 flex-col leading-none', collapsed && 'lg:hidden')}>
+                  <span className="truncate text-[13px] font-medium tracking-tight text-slate-100">
                     Legends Assistant
                   </span>
                   <span className="mt-1 text-[10.5px] text-slate-500">Alliance operations</span>
@@ -546,59 +661,214 @@ export default function GuildShell({
               <button
                 type="button"
                 ref={closeButtonRef}
-                className="p-1.5 text-slate-400 hover:bg-white/[0.06] hover:text-slate-50 lg:hidden"
+                className={cn(
+                  'ml-auto rounded-sm p-1.5 text-slate-400 transition-colors hover:bg-white/[0.06] hover:text-slate-50 lg:hidden',
+                )}
                 onClick={() => setMenuOpen(false)}
                 aria-label="Close navigation"
               >
                 <X className="h-5 w-5" />
               </button>
+              <button
+                type="button"
+                onClick={toggleCollapsed}
+                className={cn(
+                  'ml-auto hidden rounded-sm p-1.5 text-slate-500 transition-colors hover:bg-white/[0.06] hover:text-slate-100 lg:block',
+                  collapsed && 'lg:ml-0',
+                )}
+                aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                aria-expanded={!collapsed}
+                title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              >
+                {collapsed ? (
+                  <PanelLeftOpen className="h-4 w-4" />
+                ) : (
+                  <PanelLeftClose className="h-4 w-4" />
+                )}
+              </button>
             </div>
 
-            <div className="px-2.5">
+            {/* Profile: the report is right that account management belongs at the top.
+                The avatar opens a menu; the server card underneath is the switcher. */}
+            <div className="px-2.5" ref={profileRef}>
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setProfileOpen((open) => !open)}
+                  aria-haspopup="menu"
+                  aria-expanded={profileOpen}
+                  className={cn(
+                    'flex w-full items-center gap-2.5 rounded-sm border border-transparent px-1.5 py-1.5 text-left transition-colors hover:border-white/[0.1] hover:bg-white/[0.03]',
+                    collapsed && 'lg:justify-center lg:px-0',
+                  )}
+                >
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[2px] border border-white/[0.12] bg-white/[0.04] text-[10.5px] font-medium text-slate-300">
+                    {initials}
+                  </span>
+                  <span className={cn('min-w-0 flex-1', collapsed && 'lg:hidden')}>
+                    <span className="block truncate text-[12.5px] font-medium leading-4 text-slate-200">
+                      {userLabel}
+                    </span>
+                    <span className="block truncate text-[10.5px] leading-3 text-slate-500">
+                      Signed in with Discord
+                    </span>
+                  </span>
+                  <ChevronsUpDown
+                    className={cn('h-3.5 w-3.5 shrink-0 text-slate-600', collapsed && 'lg:hidden')}
+                    aria-hidden
+                  />
+                </button>
+
+                {profileOpen ? (
+                  <div
+                    role="menu"
+                    aria-label="Account"
+                    className={cn(
+                      'popover-in absolute left-0 right-0 top-full z-50 mt-1 border border-white/[0.14] bg-ink-800 p-1 shadow-[0_16px_40px_rgba(0,0,0,0.45)]',
+                      // The collapsed rail is 64px: let the menu spill out at a readable width.
+                      collapsed && 'lg:left-0 lg:right-auto lg:w-[228px]',
+                    )}
+                  >
+                    <p className="truncate px-2 py-1.5 text-[10.5px] text-slate-500">{userLabel}</p>
+                    <Link
+                      href={`/dashboard/${guildId}/settings`}
+                      role="menuitem"
+                      className="flex items-center gap-2 rounded-sm px-2 py-1.5 text-[12.5px] text-slate-300 transition-colors hover:bg-white/[0.05] hover:text-slate-50"
+                      onClick={() => setProfileOpen(false)}
+                    >
+                      <Settings className="h-3.5 w-3.5 text-slate-500" aria-hidden />
+                      Settings
+                    </Link>
+                    <Link
+                      href="/player/hub"
+                      role="menuitem"
+                      className="flex items-center gap-2 rounded-sm px-2 py-1.5 text-[12.5px] text-slate-300 transition-colors hover:bg-white/[0.05] hover:text-slate-50"
+                      onClick={() => setProfileOpen(false)}
+                    >
+                      <Sparkles className="h-3.5 w-3.5 text-slate-500" aria-hidden />
+                      Player Hub
+                    </Link>
+                    <a
+                      href={`mailto:${SUPPORT_EMAIL}`}
+                      role="menuitem"
+                      className="flex items-center gap-2 rounded-sm px-2 py-1.5 text-[12.5px] text-slate-300 transition-colors hover:bg-white/[0.05] hover:text-slate-50"
+                      onClick={() => setProfileOpen(false)}
+                    >
+                      <LifeBuoy className="h-3.5 w-3.5 text-slate-500" aria-hidden />
+                      Support
+                    </a>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={toggleCollapsed}
+                      className={cn(
+                        'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-[12.5px] text-slate-300 transition-colors hover:bg-white/[0.05] hover:text-slate-50 lg:hidden',
+                      )}
+                    >
+                      <PanelLeftClose className="h-3.5 w-3.5 text-slate-500" aria-hidden />
+                      Collapse rail
+                    </button>
+                    <div className="my-1 h-px bg-white/[0.07]" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={signOutToHome}
+                      className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-[12.5px] text-slate-300 transition-colors hover:bg-white/[0.05] hover:text-slate-50"
+                    >
+                      <LogOut className="h-3.5 w-3.5 text-slate-500" aria-hidden />
+                      Sign out
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+
               <Link
                 href="/dashboard"
-                className="group flex items-center gap-2.5 rounded-sm border border-white/[0.08] px-2 py-2 transition-colors hover:border-white/[0.16]"
+                className={cn(
+                  'group mt-1 flex items-center gap-2.5 rounded-sm border border-white/[0.08] px-2 py-2 transition-colors hover:border-white/[0.16]',
+                  collapsed && 'lg:mt-1.5 lg:justify-center lg:border-transparent lg:px-0',
+                )}
+                title="Switch server"
               >
                 {iconUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={iconUrl}
                     alt=""
-                    className="h-8 w-8 rounded-sm border border-white/[0.08] object-cover"
+                    className="h-7 w-7 shrink-0 rounded-[2px] border border-white/[0.08] object-cover"
                   />
                 ) : (
-                  <span className="flex h-8 w-8 items-center justify-center rounded-sm border border-white/[0.08]">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[2px] border border-white/[0.08]">
                     <Server className="h-3.5 w-3.5 text-slate-500" />
                   </span>
                 )}
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13px] font-medium leading-4 text-slate-100">
+                <span className={cn('min-w-0 flex-1', collapsed && 'lg:hidden')}>
+                  <span className="block truncate text-[12.5px] font-medium leading-4 text-slate-100">
                     {discordGuild?.name ?? 'Discord server'}
                   </span>
-                  <span className="data-mono mt-0.5 block truncate text-[10.5px] leading-3 text-slate-500">
+                  <span className="data-mono mt-0.5 block truncate text-[10px] leading-3 text-slate-500">
                     {guildId}
                   </span>
                 </span>
-                <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-slate-600 transition-colors group-hover:text-slate-400" />
+                <ChevronsUpDown
+                  className={cn(
+                    'h-3.5 w-3.5 shrink-0 text-slate-600 transition-colors group-hover:text-slate-400',
+                    collapsed && 'lg:hidden',
+                  )}
+                />
               </Link>
             </div>
 
-            <nav className="mt-4 flex-1 space-y-4 overflow-y-auto px-2.5 pb-3">
+            {/* Search: a sidebar without search is the first thing the reference report
+                calls out. Collapsed, the same control is an icon. */}
+            <div className="px-2.5 pt-2.5">
+              <button
+                type="button"
+                onClick={() => setPaletteOpen(true)}
+                className={cn(
+                  'flex w-full items-center gap-2 rounded-sm border border-white/[0.1] bg-white/[0.02] px-2 py-1.5 text-[12px] text-slate-500 transition-colors hover:border-white/[0.2] hover:text-slate-300',
+                  collapsed && 'lg:justify-center lg:px-0',
+                )}
+                aria-label="Search pages and actions"
+              >
+                <Search className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                <span className={cn('flex-1 text-left', collapsed && 'lg:hidden')}>Search…</span>
+                <span
+                  className={cn(
+                    'data-mono hidden rounded-[2px] border border-white/[0.12] px-1 py-0.5 text-[10px] text-slate-500 sm:inline',
+                    collapsed && 'lg:hidden',
+                  )}
+                >
+                  ⌘K
+                </span>
+              </button>
+            </div>
+
+            <nav className="mt-3 flex-1 space-y-3.5 overflow-y-auto px-2.5 pb-3">
               {navGroups.map((group) => (
                 <div key={group.label}>
-                  <p className="mono-label mb-1 px-2.5 text-[11px] text-slate-600">{group.label}</p>
+                  <p
+                    className={cn(
+                      'mono-label mb-1 px-2 text-[10.5px] uppercase tracking-[0.08em] text-slate-600',
+                      collapsed && 'lg:mb-1.5 lg:h-px lg:overflow-hidden lg:bg-white/[0.07] lg:text-transparent',
+                    )}
+                    aria-hidden={collapsed && isDesktop ? true : undefined}
+                  >
+                    {group.label}
+                  </p>
                   <div className="space-y-px">
                     {group.items.map((item) => {
                       const href = `/dashboard/${guildId}${item.segment}`
                       const active = pathname === href
-                      const Icon = item.icon
                       return (
                         <Link
                           key={item.name}
                           href={href}
                           title={item.hint}
+                          aria-current={active ? 'page' : undefined}
                           className={cn(
-                            'group relative flex items-center gap-2.5 rounded-sm border border-transparent px-2.5 py-1.5 text-[13px] font-medium transition-colors',
+                            'group relative flex items-center gap-2.5 rounded-sm border border-transparent px-2 py-1.5 text-[12.5px] font-medium transition-colors',
+                            collapsed && 'lg:justify-center lg:px-0',
                             active
                               ? 'border-white/[0.07] bg-white/[0.05] text-slate-50'
                               : 'text-slate-400 hover:bg-white/[0.03] hover:text-slate-200',
@@ -607,13 +877,13 @@ export default function GuildShell({
                           {active ? (
                             <span className="absolute left-0 top-1/2 h-3.5 w-[2px] -translate-y-1/2 bg-accent-500" />
                           ) : null}
-                          <Icon
-                            className={cn(
-                              'h-4 w-4 transition-colors',
-                              active ? 'text-accent-400' : 'text-slate-500 group-hover:text-slate-300',
-                            )}
-                          />
-                          {item.name}
+                          <NavIcon icon={item.icon} active={active} collapsed={collapsed} />
+                          <span className={cn('truncate', collapsed && 'lg:hidden')}>
+                            {item.name}
+                          </span>
+                          {active && !collapsed ? (
+                            <Check className="ml-auto h-3 w-3 text-accent-400/70" aria-hidden />
+                          ) : null}
                         </Link>
                       )
                     })}
@@ -622,77 +892,102 @@ export default function GuildShell({
               ))}
             </nav>
 
+            {/* Footer: rarely used links pushed to the bottom, plus the plan nudge. */}
             <div className="border-t border-white/[0.07] p-2.5">
               {context.isStaff && activeGuild.premium_status !== 'premium' ? (
                 <Link
                   href={`/dashboard/${guildId}/billing`}
-                  className="mb-2 flex items-center justify-between gap-2 border border-white/[0.08] px-2.5 py-2 transition-colors hover:border-white/[0.16]"
+                  className={cn(
+                    'mb-2 flex items-center justify-between gap-2 border border-white/[0.08] px-2.5 py-2 transition-colors hover:border-white/[0.16]',
+                    collapsed && 'lg:justify-center lg:px-0',
+                  )}
+                  title={`${trialDaysLeft(activeGuild)} of ${TRIAL_DAYS} trial days left`}
                 >
-                  <span className="text-[11.5px] text-slate-400">
+                  <span className={cn('text-[11.5px] text-slate-400', collapsed && 'lg:hidden')}>
                     {activeGuild.premium_status === 'trial'
                       ? `Free trial — ${trialDaysLeft(activeGuild)} of ${TRIAL_DAYS} days`
                       : 'Plan expired'}
                   </span>
-                  <span className="text-[11.5px] font-medium text-slate-200">Billing</span>
+                  <CreditCard className="hidden h-3.5 w-3.5 text-slate-500 lg:block" aria-hidden />
+                  <span
+                    className={cn(
+                      'text-[11.5px] font-medium text-slate-200',
+                      collapsed && 'lg:hidden',
+                    )}
+                  >
+                    Billing
+                  </span>
                 </Link>
               ) : null}
 
-              <div className="flex items-center gap-2.5 px-2 py-1.5">
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm border border-white/[0.1] text-[10.5px] font-medium text-slate-300">
-                  {initials}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[12.5px] font-medium text-slate-200">
-                    {userLabel}
-                  </span>
-                  <span className="block truncate text-[10.5px] text-slate-600">Discord</span>
-                </span>
+              <div className={cn('space-y-px', collapsed && 'lg:space-y-1')}>
                 <button
                   type="button"
-                  onClick={signOutToHome}
-                  className="rounded-sm p-1.5 text-slate-500 transition-colors hover:text-slate-100"
-                  aria-label="Sign out"
-                  title="Sign out"
+                  onClick={() => setTheme(resolved === 'dark' ? 'light' : 'dark')}
+                  className={cn(
+                    'flex w-full items-center gap-2.5 rounded-sm px-2 py-1.5 text-[12px] text-slate-400 transition-colors hover:bg-white/[0.03] hover:text-slate-100',
+                    collapsed && 'lg:justify-center lg:px-0',
+                  )}
+                  title={resolved === 'dark' ? 'Switch to paper theme' : 'Switch to board theme'}
                 >
-                  <LogOut className="h-3.5 w-3.5" />
+                  {resolved === 'dark' ? (
+                    <Sun className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden />
+                  ) : (
+                    <Moon className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden />
+                  )}
+                  <span className={cn(collapsed && 'lg:hidden')}>
+                    {resolved === 'dark' ? 'Paper theme' : 'Board theme'}
+                  </span>
                 </button>
-              </div>
-
-              <div className="mt-1.5 flex items-center gap-2">
-                <Link href="/dashboard" className={buttonClass('secondary', 'sm', 'flex-1')}>
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  Switch server
-                </Link>
                 <Link
-                  href="/player/hub"
-                  className={buttonClass('ghost', 'sm')}
-                  title="Player Hub"
-                  aria-label="Player Hub"
+                  href="/dashboard"
+                  className={cn(
+                    'flex items-center gap-2.5 rounded-sm px-2 py-1.5 text-[12px] text-slate-400 transition-colors hover:bg-white/[0.03] hover:text-slate-100',
+                    collapsed && 'lg:justify-center lg:px-0',
+                  )}
+                  title="Switch server"
                 >
-                  <Sparkles className="h-3.5 w-3.5" />
+                  <ArrowLeft className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden />
+                  <span className={cn(collapsed && 'lg:hidden')}>Switch server</span>
                 </Link>
+                <a
+                  href={`mailto:${SUPPORT_EMAIL}`}
+                  className={cn(
+                    'flex items-center gap-2.5 rounded-sm px-2 py-1.5 text-[12px] text-slate-400 transition-colors hover:bg-white/[0.03] hover:text-slate-100',
+                    collapsed && 'lg:justify-center lg:px-0',
+                  )}
+                  title="Support"
+                >
+                  <HelpCircle className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden />
+                  <span className={cn(collapsed && 'lg:hidden')}>Support</span>
+                </a>
                 <a
                   href={BOT_INVITE_URL}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className={buttonClass('ghost', 'sm')}
+                  className={cn(
+                    'flex items-center gap-2.5 rounded-sm px-2 py-1.5 text-[12px] text-slate-400 transition-colors hover:bg-white/[0.03] hover:text-slate-100',
+                    collapsed && 'lg:justify-center lg:px-0',
+                  )}
                   title="Invite the bot"
-                  aria-label="Invite the bot"
                 >
-                  <ExternalLink className="h-3.5 w-3.5" />
+                  <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden />
+                  <span className={cn(collapsed && 'lg:hidden')}>Invite the bot</span>
                 </a>
               </div>
             </div>
           </aside>
 
-          <div className="lg:pl-[256px]">
+          <div className={cn('transition-[padding] duration-200', contentPad)}>
             <header className="sticky top-0 z-20 hidden border-b border-white/[0.08] bg-ink-950 lg:block">
               <div className="mx-auto flex h-12 max-w-[1400px] items-center justify-between gap-4 px-6 lg:px-8">
                 <div className="flex min-w-0 items-baseline gap-2">
                   <span className="data-mono truncate text-[11px] text-slate-500">
                     {discordGuild?.name ?? 'Server'}
                   </span>
-                  <span className="text-slate-700">/</span>
+                  <span className="text-slate-700" aria-hidden>
+                    /
+                  </span>
                   <span className="truncate text-[12.5px] font-medium text-slate-100">
                     {activeItem?.name}
                   </span>
@@ -703,11 +998,21 @@ export default function GuildShell({
                   <Badge tone={meta.tone} dot>
                     {meta.label}
                   </Badge>
+                  <button
+                    type="button"
+                    onClick={() => setPaletteOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-sm border border-white/[0.1] px-2 py-1 text-[11.5px] text-slate-500 transition-colors hover:border-white/[0.2] hover:text-slate-200"
+                    aria-label="Search pages and actions"
+                  >
+                    <Search className="h-3.5 w-3.5" aria-hidden />
+                    Search
+                    <span className="data-mono ml-1 text-[10px] text-slate-600">⌘K</span>
+                  </button>
                   <a
                     href={`mailto:${SUPPORT_EMAIL}`}
                     className="inline-flex items-center gap-1.5 text-[12px] text-slate-500 transition-colors hover:text-slate-200"
                   >
-                    <LifeBuoy className="h-3.5 w-3.5" />
+                    <LifeBuoy className="h-3.5 w-3.5" aria-hidden />
                     Support
                   </a>
                 </div>
@@ -718,7 +1023,7 @@ export default function GuildShell({
               <button
                 type="button"
                 onClick={() => setMenuOpen(true)}
-                className="rounded-lg p-2 text-slate-300 hover:bg-white/[0.06]"
+                className="rounded-sm p-2 text-slate-300 transition-colors hover:bg-white/[0.06]"
                 aria-label="Open navigation"
               >
                 <Menu className="h-5 w-5" />
@@ -727,8 +1032,18 @@ export default function GuildShell({
                 <p className="truncate text-[12.5px] font-medium leading-4 text-slate-100">
                   {discordGuild?.name ?? 'Dashboard'}
                 </p>
-                <p className="truncate text-[10.5px] leading-3 text-slate-500">{activeItem?.name}</p>
+                <p className="truncate text-[10.5px] leading-3 text-slate-500">
+                  {activeItem?.name}
+                </p>
               </div>
+              <button
+                type="button"
+                onClick={() => setPaletteOpen(true)}
+                className="rounded-sm p-2 text-slate-400 transition-colors hover:bg-white/[0.06] hover:text-slate-100"
+                aria-label="Search pages and actions"
+              >
+                <Search className="h-4 w-4" />
+              </button>
               <Badge tone={meta.tone} dot>
                 {meta.label}
               </Badge>
@@ -775,12 +1090,208 @@ export default function GuildShell({
                   </div>
                 </div>
               ) : null}
-              {children}
+              <div className="rise-in">{children}</div>
             </main>
           </div>
+
+          <CommandPalette
+            open={paletteOpen}
+            onClose={() => setPaletteOpen(false)}
+            links={navLinks}
+            guildId={guildId}
+            onNavigate={(href) => {
+              setPaletteOpen(false)
+              router.push(href)
+            }}
+          />
         </div>
       </GuildContext.Provider>
     </ToastProvider>
+  )
+}
+
+/**
+ * ⌘K palette. One input, arrow-key selection, Enter to go. It searches the console's
+ * pages plus the three account actions that are otherwise two clicks deep.
+ */
+function CommandPalette({
+  open,
+  onClose,
+  links,
+  guildId,
+  onNavigate,
+}: {
+  open: boolean
+  onClose: () => void
+  links: { name: string; hint: string; group: string; href: string }[]
+  guildId: string
+  onNavigate: (href: string) => void
+}) {
+  const [query, setQuery] = useState('')
+  const [cursor, setCursor] = useState(0)
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  const actions = useMemo(
+    () => [
+      {
+        name: 'Switch server',
+        hint: 'Pick another server you manage',
+        group: 'Account',
+        href: '/dashboard',
+        icon: Server,
+      },
+      {
+        name: 'Player Hub',
+        hint: 'Your individual plan and pings',
+        group: 'Account',
+        href: '/player/hub',
+        icon: Sparkles,
+      },
+      {
+        name: 'Billing',
+        hint: 'Trial, plan and payments',
+        group: 'Account',
+        href: `/dashboard/${guildId}/billing`,
+        icon: CreditCard,
+      },
+    ],
+    [guildId],
+  )
+
+  const results = useMemo(() => {
+    const needle = query.trim().toLowerCase()
+    const rows = [...links, ...actions].map((row) => ({
+      ...row,
+      icon: 'icon' in row ? (row.icon as typeof Search) : (ChevronRight as typeof Search),
+    }))
+    if (!needle) return rows
+    return rows.filter((row) =>
+      `${row.name} ${row.hint} ${row.group}`.toLowerCase().includes(needle),
+    )
+  }, [actions, links, query])
+
+  useEffect(() => {
+    if (!open) {
+      setQuery('')
+      setCursor(0)
+      return
+    }
+    const id = window.setTimeout(() => inputRef.current?.focus(), 30)
+    return () => window.clearTimeout(id)
+  }, [open])
+
+  useEffect(() => {
+    setCursor(0)
+  }, [query])
+
+  if (!open) return null
+
+  const onKeyDown = (event: React.KeyboardEvent) => {
+    if (event.key === 'Escape') {
+      onClose()
+      return
+    }
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      setCursor((current) => (results.length === 0 ? 0 : (current + 1) % results.length))
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      setCursor((current) =>
+        results.length === 0 ? 0 : (current - 1 + results.length) % results.length,
+      )
+    } else if (event.key === 'Enter') {
+      event.preventDefault()
+      const target = results[cursor]
+      if (target) onNavigate(target.href)
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-[95] flex items-start justify-center p-4 pt-[14vh]">
+      <div
+        className="overlay-in absolute inset-0 bg-black/75"
+        onClick={onClose}
+        aria-hidden
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Search pages and actions"
+        className="modal-in surface relative z-10 w-full max-w-[520px] overflow-hidden"
+        onKeyDown={onKeyDown}
+      >
+        <div className="flex items-center gap-2.5 border-b border-white/[0.08] px-3.5 py-2.5">
+          <Search className="h-4 w-4 shrink-0 text-slate-500" aria-hidden />
+          <input
+            ref={inputRef}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search pages and actions…"
+            aria-label="Search pages and actions"
+            className="w-full bg-transparent text-[13px] text-slate-100 placeholder:text-slate-600 focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={onClose}
+            className="data-mono shrink-0 rounded-[2px] border border-white/[0.12] px-1.5 py-0.5 text-[10px] text-slate-500 transition-colors hover:text-slate-200"
+            aria-label="Close search"
+          >
+            ESC
+          </button>
+        </div>
+        <div className="max-h-[46vh] overflow-y-auto p-1.5">
+          {results.length === 0 ? (
+            <p className="px-3 py-6 text-center text-[12.5px] text-slate-500">
+              Nothing matches “{query}”.
+            </p>
+          ) : (
+            results.map((row, index) => {
+              const Icon = row.icon
+              return (
+                <button
+                  key={`${row.group}-${row.name}`}
+                  type="button"
+                  onClick={() => onNavigate(row.href)}
+                  onMouseEnter={() => setCursor(index)}
+                  className={cn(
+                    'flex w-full items-center gap-2.5 rounded-sm px-2.5 py-2 text-left transition-colors',
+                    index === cursor ? 'bg-white/[0.06]' : 'hover:bg-white/[0.03]',
+                  )}
+                >
+                  <Icon
+                    className={cn(
+                      'h-4 w-4 shrink-0',
+                      index === cursor ? 'text-accent-400' : 'text-slate-500',
+                    )}
+                    aria-hidden
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[12.5px] font-medium text-slate-100">
+                      {row.name}
+                    </span>
+                    <span className="block truncate text-[11px] text-slate-500">{row.hint}</span>
+                  </span>
+                  <span className="mono-label shrink-0 text-[10.5px] text-slate-600">
+                    {row.group}
+                  </span>
+                  {index === cursor ? (
+                    <CornerDownLeft className="h-3.5 w-3.5 shrink-0 text-slate-600" aria-hidden />
+                  ) : null}
+                </button>
+              )
+            })
+          )}
+        </div>
+        <div className="flex items-center gap-3 border-t border-white/[0.08] px-3.5 py-2 text-[10.5px] text-slate-600">
+          <span className="flex items-center gap-1">
+            <UserRound className="h-3 w-3" aria-hidden />↑↓ to move
+          </span>
+          <span className="flex items-center gap-1">
+            <CornerDownLeft className="h-3 w-3" aria-hidden />to open
+          </span>
+        </div>
+      </div>
+    </div>
   )
 }
 

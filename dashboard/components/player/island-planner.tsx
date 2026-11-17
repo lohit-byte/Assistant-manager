@@ -1,8 +1,8 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import Link from 'next/link'
-import { AlertTriangle, Clock, Gem, RefreshCw, Target } from 'lucide-react'
+import { Clock, Gem, RefreshCw, Target } from 'lucide-react'
 import { beginDiscordSignIn } from '@/lib/auth-actions'
 import { formatDateTime } from '@/lib/format'
 import { useNow } from '@/lib/hooks'
@@ -19,7 +19,15 @@ import {
   type PlanStep,
 } from '@/lib/island-plan'
 import type { IslandPlanRow } from '@/lib/player-data'
-import { FactRow, Sheet, SheetHead, SheetLabel, sheetButtonClass } from '@/components/player/player-sheet'
+import { useToast } from '@/lib/toast'
+import { ConfirmDialog } from '@/components/overlays'
+import { Reassurance } from '@/components/ui'
+import {
+  Sheet,
+  SheetHead,
+  SheetLabel,
+  sheetButtonClass,
+} from '@/components/player/player-sheet'
 
 const ITEM_LABEL: Record<IslandItem, string> = {
   gold: 'Gold',
@@ -31,8 +39,6 @@ const ITEM_LABEL: Record<IslandItem, string> = {
 }
 
 const PING_CUSHION_MINUTES = 2
-
-type Tone = 'green' | 'red' | 'amber'
 
 function activeNodes(ladder: IslandLadder): IslandLadderNode[] {
   return (ladder.nodes ?? []).filter((node) => !node.ignored)
@@ -54,11 +60,6 @@ function gemLabel(value: number | null): string {
   return value === 0 ? 'no gems' : `~${value} gems`
 }
 
-function nodePrice(node: IslandLadderNode): string {
-  if (node.price === null || node.price === undefined) return 'claim price not captured'
-  return `${node.price} gems at 0 collected`
-}
-
 function requirements(node: IslandLadderNode): Array<[IslandItem, number]> {
   return ISLAND_ITEMS.filter((item) => (node.counts?.[item] ?? 0) > 0).map((item) => [
     item,
@@ -66,6 +67,18 @@ function requirements(node: IslandLadderNode): Array<[IslandItem, number]> {
   ])
 }
 
+function hoursMinutes(totalMinutes: number): string {
+  const hours = Math.floor(totalMinutes / 60)
+  const minutes = totalMinutes % 60
+  return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`
+}
+
+/**
+ * The island planner. Pick a target node, read the computed plan, save it. The arithmetic
+ * (gem total, step count, time left, window budget) is printed in a sticky summary so it is
+ * never left to the reader; a save that replaces an existing plan asks first, because it
+ * restarts the pings.
+ */
 export default function IslandPlanner({
   eventId,
   eventSlug,
@@ -83,6 +96,8 @@ export default function IslandPlanner({
   signedIn: boolean
   passActive: boolean
 }) {
+  const toast = useToast()
+
   // The countdown, the plan window and every formatted time depend on `now` and
   // on the viewer's timezone, so they are rendered only after mount: the server
   // render stays deterministic and hydration never mismatches.
@@ -116,7 +131,8 @@ export default function IslandPlanner({
   const [saved, setSaved] = useState<IslandPlanRow | null>(initialPlan)
   const [pingsEnabled, setPingsEnabled] = useState(initialPlan?.pings_enabled ?? true)
   const [pingBusy, setPingBusy] = useState(false)
-  const [message, setMessage] = useState<{ tone: Tone; text: string } | null>(null)
+  const [confirmSave, setConfirmSave] = useState(false)
+  const [confirmReset, setConfirmReset] = useState(false)
 
   const eventEndMs = new Date(eventEnd).getTime()
   const serverWindowMinutes = Math.max(0, Math.floor((eventEndMs - planNow.getTime()) / 60_000))
@@ -177,12 +193,12 @@ export default function IslandPlanner({
     : null
 
   const save = async () => {
+    setConfirmSave(false)
     if (!signedIn) {
       await beginDiscordSignIn('player', `/player/islands/${eventSlug}`)
       return
     }
     setSaving(true)
-    setMessage(null)
     try {
       const response = await fetch('/api/player/plan', {
         method: 'POST',
@@ -205,11 +221,14 @@ export default function IslandPlanner({
         return
       }
       if (response.status === 403) {
-        setMessage({ tone: 'amber', text: 'Please subscribe to enable premium features.' })
+        toast.warn(
+          'A pass is needed to save a plan',
+          'Your trial or paid pass has to be active. Nothing was changed.',
+        )
         return
       }
       if (!response.ok || !payload.saved) {
-        setMessage({ tone: 'red', text: payload.message ?? 'Could not save your plan.' })
+        toast.error('Could not save your plan', payload.message ?? 'Please try again.')
         return
       }
       setSaved(payload.saved)
@@ -221,17 +240,17 @@ export default function IslandPlanner({
               (first.at_minutes + PING_CUSHION_MINUTES) * 60_000,
           )
         : null
-      setMessage({
-        tone: 'green',
-        text: firstPing
-          ? `Pings scheduled from now. First DM ${formatDateTime(firstPing)}.`
-          : 'Plan saved.',
-      })
+      toast.success(
+        'Plan saved — pings scheduled',
+        firstPing
+          ? `First DM ${formatDateTime(firstPing)}. Revision ${payload.saved.revision}.`
+          : `Revision ${payload.saved.revision} saved.`,
+      )
     } catch (error) {
-      setMessage({
-        tone: 'red',
-        text: error instanceof Error ? error.message : 'Could not save your plan.',
-      })
+      toast.error(
+        'Could not save your plan',
+        error instanceof Error ? error.message : 'Please try again.',
+      )
     } finally {
       setSaving(false)
     }
@@ -251,15 +270,15 @@ export default function IslandPlanner({
         throw new Error(payload.message ?? 'Could not save your ping setting.')
       }
       setPingsEnabled(enabled)
-      setMessage({
-        tone: 'green',
-        text: enabled ? 'Island pings are on.' : 'Island pings are off — the plan is kept.',
-      })
+      toast.success(
+        enabled ? 'Island pings are on' : 'Island pings are off',
+        enabled ? 'Every step in this plan will DM you.' : 'The plan is kept; pings stay off.',
+      )
     } catch (error) {
-      setMessage({
-        tone: 'red',
-        text: error instanceof Error ? error.message : 'Could not save your ping setting.',
-      })
+      toast.error(
+        'Could not save your ping setting',
+        error instanceof Error ? error.message : 'Please try again.',
+      )
     } finally {
       setPingBusy(false)
     }
@@ -270,336 +289,433 @@ export default function IslandPlanner({
     setCollected({})
     setTimeOverride('')
     setShowRepair(false)
+    setConfirmReset(false)
+    toast.info('Progress fields reset', 'Nothing was sent to the server.')
   }
 
+  const startSave = () => {
+    if (!plan || !mounted) return
+    if (saved) {
+      setConfirmSave(true)
+      return
+    }
+    void save()
+  }
+
+  const targetNode = nodes[targetIndex - 1]
+  const nodesToClear = Math.max(0, targetIndex - currentIndex + 1)
+
   return (
-    <div className="space-y-6">
-      {/* Step 1 — target node */}
-      <Sheet>
-        <SheetHead
-          left={
-            <div>
-              <h2 className="flex items-center gap-1.5 text-[13px] font-medium leading-5 text-sheet-ink">
-                <Target className="h-3.5 w-3.5 text-sheet-mark-ink" aria-hidden />
-                Step 1 · Set your target node
-              </h2>
-              <p className="mt-0.5 text-[11.5px] leading-4 text-sheet-muted">
-                Everything below is computed to reach this reward at the lowest gem cost.
-              </p>
-            </div>
-          }
-          right={`${nodes.length} nodes`}
-        />
-        <div className="grid gap-2 px-4 py-4 sm:grid-cols-2 sm:px-5">
-          {nodes.map((node, index) => {
-            const selected = index + 1 === targetIndex
-            return (
-              <button
-                key={`${node.label}-${index}`}
-                type="button"
-                onClick={() => {
-                  setTargetIndex(index + 1)
-                  setCurrentIndex((value) => Math.min(value, index + 1))
-                }}
-                className={`flex w-full items-start justify-between gap-3 border px-3 py-2.5 text-left transition-colors ${
-                  selected
-                    ? 'border-sheet-mark-ink/60 bg-sheet-mark-ink/[0.06]'
-                    : 'border-sheet-line/20 hover:border-sheet-line/40'
-                }`}
-              >
-                <div className="min-w-0">
-                  <p className="text-[13px] leading-5 text-sheet-ink">
-                    {index + 1}. {node.label}
-                  </p>
-                  <p className="data-mono mt-1 text-[11px] leading-4 text-sheet-muted">
-                    {requirements(node)
-                      .map(([item, count]) => `${ITEM_LABEL[item]} ${count}`)
-                      .join(' · ') || 'no items'}
+    <>
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
+        <div className="space-y-6">
+          {/* Step 1 — target node */}
+          <Sheet>
+            <SheetHead
+              left={
+                <div>
+                  <h2 className="flex items-center gap-1.5 text-[13px] font-medium leading-5 text-sheet-ink">
+                    <Target className="h-3.5 w-3.5 text-sheet-mark-ink" aria-hidden />
+                    Step 1 · Set your target node
+                  </h2>
+                  <p className="mt-0.5 text-[11.5px] leading-4 text-sheet-muted">
+                    Everything below is computed to reach this reward at the lowest gem cost.
                   </p>
                 </div>
-                <span className="shrink-0 pt-0.5 text-right">
-                  <span className="block text-[11px] leading-4 text-sheet-muted">
-                    {node.price === null ? 'price n/a' : `${node.price}💎`}
-                  </span>
-                  {selected ? (
-                    <span className="mt-0.5 block text-[11px] font-medium leading-4 text-sheet-mark-ink">
-                      Target
-                    </span>
-                  ) : null}
-                </span>
-              </button>
-            )
-          })}
-        </div>
-        {current ? (
-          <div className="border-t border-sheet-line/15 px-4 py-3 sm:px-5">
-            <FactRow term="Target reward">{nodes[targetIndex - 1]?.label ?? '—'}</FactRow>
-            <FactRow term="Claim price">{nodePrice(nodes[targetIndex - 1] ?? current)}</FactRow>
-            <FactRow term="Nodes to clear">{Math.max(0, targetIndex - currentIndex + 1)}</FactRow>
-          </div>
-        ) : null}
-      </Sheet>
-
-      {/* Step 2 — time left and the least-gem plan */}
-      <Sheet>
-        <SheetHead
-          left={
-            <div>
-              <h2 className="flex items-center gap-1.5 text-[13px] font-medium leading-5 text-sheet-ink">
-                <Clock className="h-3.5 w-3.5 text-sheet-mark-ink" aria-hidden />
-                Step 2 · Time left and the cheapest path
-              </h2>
-              <p className="mt-0.5 text-[11.5px] leading-4 text-sheet-muted">
-                The window runs to the last second of the event. The pool keeps filling until then.
-              </p>
-            </div>
-          }
-          right={mounted ? countdown(eventEndMs - tick.getTime()) : '—'}
-        />
-
-        <div className="grid gap-4 px-4 py-4 sm:px-5">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block">
-              <span className="block text-[11.5px] font-medium leading-4 text-sheet-muted">
-                Safety buffer before the event ends
-              </span>
-              <span className="mt-1 flex items-center gap-2">
-                <input
-                  type="number"
-                  min={0}
-                  value={bufferHours}
-                  onChange={(event) => setBufferHours(Math.max(0, Number(event.target.value) || 0))}
-                  className="w-20 border border-sheet-line/25 bg-sheet px-2 py-1.5 text-[13px] text-sheet-ink focus:border-sheet-line/50 focus:outline-none"
-                />
-                <span className="text-[12px] text-sheet-muted">hours reserved</span>
-              </span>
-            </label>
-            <label className="block">
-              <span className="block text-[11.5px] font-medium leading-4 text-sheet-muted">
-                Time left you see in game (minutes, optional)
-              </span>
-              <input
-                type="number"
-                min={0}
-                inputMode="numeric"
-                placeholder={String(serverWindowMinutes)}
-                value={timeOverride}
-                onChange={(event) => setTimeOverride(event.target.value)}
-                className="mt-1 w-32 border border-sheet-line/25 bg-sheet px-2 py-1.5 text-[13px] text-sheet-ink placeholder:text-sheet-muted/60 focus:border-sheet-line/50 focus:outline-none"
-              />
-            </label>
-          </div>
-
-          {!mounted ? (
-            <p className="text-[12.5px] leading-5 text-sheet-muted">Calculating the cheapest path…</p>
-          ) : preview.error ? (
-            <p className="text-[12.5px] leading-5 text-sheet-muted">{preview.error}</p>
-          ) : plan ? (
-            <>
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="inline-flex items-center gap-1.5 border border-sheet-line/25 px-2.5 py-1 text-[12px] text-sheet-ink">
-                  <Gem className="h-3.5 w-3.5 text-sheet-mark-ink" aria-hidden />
-                  {plan.total_gems === null
-                    ? 'gem total unknown (price not captured)'
-                    : `${plan.total_gems} gems total`}
-                </span>
-                <span className="text-[11.5px] leading-4 text-sheet-muted">
-                  {plan.reachable
-                    ? 'Zero-gem path fits inside the window.'
-                    : 'Tight window: gems are unavoidable — this is the cheapest split.'}
-                </span>
-              </div>
-
-              {plan.budget_minutes !== serverWindowMinutes ? (
-                <p className="text-[11px] leading-4 text-sheet-muted">
-                  Budget used: {Math.floor(plan.budget_minutes / 60)}h{' '}
-                  {plan.budget_minutes % 60}m · zero-gem time{' '}
-                  {Math.floor(plan.zero_gem_minutes / 60)}h {plan.zero_gem_minutes % 60}m
-                </p>
-              ) : null}
-
-              {plan.steps.length === 0 ? (
-                <p className="text-[12.5px] leading-5 text-sheet-muted">
-                  Nothing to plan: set a target at or after your current node.
-                </p>
-              ) : (
-                <ol className="divide-y divide-sheet-line/12">
-                  {plan.steps.map((step) => (
-                    <PlanLine key={step.seq} step={step} baseline={planNow} />
-                  ))}
-                </ol>
-              )}
-            </>
-          ) : null}
-
-          <div className="flex flex-wrap items-center gap-3 border-t border-sheet-line/15 pt-4">
-            <button
-              type="button"
-              onClick={() => void save()}
-              disabled={saving || !plan || !mounted}
-              className={sheetButtonClass('ink', 'lg')}
-            >
-              {saving ? 'Saving…' : saved ? 'Update plan & restart pings' : 'Start pings'}
-            </button>
-            {signedIn ? (
-              <span className="text-[11.5px] leading-4 text-sheet-muted">
-                {passActive
-                  ? `Saved plan: target ${saved?.target_index ?? '—'} · revision ${saved?.revision ?? '—'}`
-                  : 'Your Player Pass is not active yet.'}
-              </span>
-            ) : (
-              <span className="text-[11.5px] leading-4 text-sheet-muted">
-                Sign in with Discord — the 7-day trial starts there.
-              </span>
-            )}
-          </div>
-
-          {message ? (
-            <p
-              className={`text-[12.5px] leading-5 ${
-                message.tone === 'green'
-                  ? 'text-sheet-mark-ink'
-                  : message.tone === 'amber'
-                    ? 'text-amber-700'
-                    : 'text-red-700'
-              }`}
-            >
-              {message.text}
-            </p>
-          ) : null}
-
-          {passActive ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-sheet-line/15 pt-3">
-              <p className="text-[11.5px] leading-4 text-sheet-muted">
-                {saved && savedFirstPing
-                  ? `Your saved plan pings from ${formatDateTime(savedFirstPing)} (revision ${saved.revision}).`
-                  : 'No plan saved yet — press Start pings.'}
-              </p>
-              {saved ? (
-                <label className="flex items-center gap-2 text-[12px] text-sheet-ink">
-                  <input
-                    type="checkbox"
-                    checked={pingsEnabled}
-                    disabled={pingBusy}
-                    onChange={(event) => void togglePings(event.target.checked)}
-                  />
-                  Island pings
-                </label>
-              ) : null}
-            </div>
-          ) : (
-            <p className="text-[11.5px] leading-4 text-sheet-muted">
-              <Link href="/player" className="underline">
-                Open the player page
-              </Link>{' '}
-              to start the trial or subscribe.
-            </p>
-          )}
-        </div>
-      </Sheet>
-
-      {/* Step 3 — missed a collection */}
-      <Sheet>
-        <SheetHead
-          left={
-            <div>
-              <h2 className="flex items-center gap-1.5 text-[13px] font-medium leading-5 text-sheet-ink">
-                <RefreshCw className="h-3.5 w-3.5 text-sheet-mark-ink" aria-hidden />
-                Step 3 · Missed a collection?
-              </h2>
-              <p className="mt-0.5 text-[11.5px] leading-4 text-sheet-muted">
-                Enter what you have collected right now. The plan is rebuilt from this moment to
-                the same target — the gem cost rises only as much as it must.
-              </p>
-            </div>
-          }
-          right={
-            <button
-              type="button"
-              onClick={() => setShowRepair((value) => !value)}
-              className="text-[11.5px] font-medium leading-4 text-sheet-mark-ink hover:underline"
-            >
-              {showRepair ? 'Hide' : 'Update progress'}
-            </button>
-          }
-        />
-        {showRepair && current ? (
-          <div className="px-4 py-4 sm:px-5">
-            <label className="block">
-              <span className="block text-[11.5px] font-medium leading-4 text-sheet-muted">
-                Node you are collecting toward
-              </span>
-              <select
-                value={currentIndex}
-                onChange={(event) => {
-                  setCurrentIndex(Number(event.target.value))
-                  setCollected({})
-                }}
-                className="mt-1 w-full border border-sheet-line/25 bg-sheet px-2.5 py-2 text-[13px] text-sheet-ink focus:border-sheet-line/50 focus:outline-none"
-              >
-                {nodes.slice(0, targetIndex).map((node, index) => (
-                  <option key={`${node.label}-${index}`} value={index + 1}>
-                    {index + 1}. {node.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <div className="mt-4 grid gap-x-6 gap-y-3 sm:grid-cols-2">
-              {ISLAND_ITEMS.map((item) => {
-                const needed = current.counts?.[item] ?? 0
+              }
+              right={`${nodes.length} nodes`}
+            />
+            <div className="grid gap-2 px-4 py-4 sm:grid-cols-2 sm:px-5">
+              {nodes.map((node, index) => {
+                const selected = index + 1 === targetIndex
                 return (
-                  <label key={item} className="flex items-center justify-between gap-4">
-                    <span className="min-w-0">
-                      <span className="block text-[12.5px] leading-5 text-sheet-ink">
-                        {ITEM_LABEL[item]}
-                      </span>
+                  <button
+                    key={`${node.label}-${index}`}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => {
+                      setTargetIndex(index + 1)
+                      setCurrentIndex((value) => Math.min(value, index + 1))
+                    }}
+                    className={`flex w-full items-start justify-between gap-3 border px-3 py-2.5 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70 ${
+                      selected
+                        ? 'border-sheet-mark-ink/60 bg-sheet-mark-ink/[0.06]'
+                        : 'border-sheet-line/20 hover:border-sheet-line/40'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="text-[13px] leading-5 text-sheet-ink">
+                        {index + 1}. {node.label}
+                      </p>
+                      <p className="data-mono mt-1 text-[11px] leading-4 text-sheet-muted">
+                        {requirements(node)
+                          .map(([item, count]) => `${ITEM_LABEL[item]} ${count}`)
+                          .join(' · ') || 'no items'}
+                      </p>
+                    </div>
+                    <span className="shrink-0 pt-0.5 text-right">
                       <span className="data-mono block text-[11px] leading-4 text-sheet-muted">
-                        needs {needed}
+                        {node.price === null ? 'price n/a' : `${node.price} gems`}
                       </span>
+                      {selected ? (
+                        <span className="mt-0.5 block text-[11px] font-medium leading-4 text-sheet-mark-ink">
+                          Target
+                        </span>
+                      ) : null}
                     </span>
-                    <input
-                      type="number"
-                      min={0}
-                      max={needed || undefined}
-                      inputMode="numeric"
-                      placeholder="0"
-                      value={collected[item] ?? ''}
-                      onChange={(event) =>
-                        setCollected((value) => ({ ...value, [item]: event.target.value }))
-                      }
-                      className="w-20 shrink-0 border border-sheet-line/25 bg-sheet px-2 py-1.5 text-right text-[13px] text-sheet-ink placeholder:text-sheet-muted/60 focus:border-sheet-line/50 focus:outline-none"
-                    />
-                  </label>
+                  </button>
                 )
               })}
             </div>
+          </Sheet>
 
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => void save()}
-                disabled={saving || !plan || !mounted}
-                className={sheetButtonClass('ink', 'md')}
-              >
-                {saving ? 'Re-planning…' : 'Rebuild the plan and restart pings'}
-              </button>
-              <button
-                type="button"
-                onClick={resetRepair}
-                className="text-[11.5px] font-medium leading-4 text-sheet-muted hover:text-sheet-ink"
-              >
-                Reset
-              </button>
+          {/* Step 2 — time left and the least-gem plan */}
+          <Sheet>
+            <SheetHead
+              left={
+                <div>
+                  <h2 className="flex items-center gap-1.5 text-[13px] font-medium leading-5 text-sheet-ink">
+                    <Clock className="h-3.5 w-3.5 text-sheet-mark-ink" aria-hidden />
+                    Step 2 · The cheapest path
+                  </h2>
+                  <p className="mt-0.5 text-[11.5px] leading-4 text-sheet-muted">
+                    The window runs to the last second of the event; the pool keeps filling until
+                    then.
+                  </p>
+                </div>
+              }
+              right={
+                plan ? (
+                  <span className="data-mono">
+                    {plan.steps.length} {plan.steps.length === 1 ? 'step' : 'steps'}
+                  </span>
+                ) : (
+                  '—'
+                )
+              }
+            />
+
+            <div className="grid gap-4 px-4 py-4 sm:px-5">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block">
+                  <span className="block text-[11.5px] font-medium leading-4 text-sheet-muted">
+                    Safety buffer before the event ends
+                  </span>
+                  <span className="mt-1 flex items-center gap-2">
+                    <input
+                      type="number"
+                      min={0}
+                      value={bufferHours}
+                      onChange={(event) =>
+                        setBufferHours(Math.max(0, Number(event.target.value) || 0))
+                      }
+                      className="w-20 border border-sheet-line/25 bg-sheet px-2 py-1.5 text-[13px] text-sheet-ink focus:border-sheet-line/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70"
+                    />
+                    <span className="text-[12px] text-sheet-muted">hours reserved</span>
+                  </span>
+                </label>
+                <label className="block">
+                  <span className="block text-[11.5px] font-medium leading-4 text-sheet-muted">
+                    Time left you see in game (minutes, optional)
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    inputMode="numeric"
+                    placeholder={String(serverWindowMinutes)}
+                    value={timeOverride}
+                    onChange={(event) => setTimeOverride(event.target.value)}
+                    className="mt-1 w-32 border border-sheet-line/25 bg-sheet px-2 py-1.5 text-[13px] text-sheet-ink placeholder:text-sheet-muted/60 focus:border-sheet-line/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70"
+                  />
+                </label>
+              </div>
+
+              {!mounted ? (
+                <p className="text-[12.5px] leading-5 text-sheet-muted">
+                  Calculating the cheapest path…
+                </p>
+              ) : preview.error ? (
+                <p className="text-[12.5px] leading-5 text-sheet-muted">{preview.error}</p>
+              ) : plan ? (
+                <>
+                  {plan.steps.length === 0 ? (
+                    <p className="text-[12.5px] leading-5 text-sheet-muted">
+                      Nothing to plan: set a target at or after your current node.
+                    </p>
+                  ) : (
+                    <ol className="divide-y divide-sheet-line/12" aria-label="Planned steps">
+                      {plan.steps.map((step) => (
+                        <PlanLine key={step.seq} step={step} baseline={planNow} />
+                      ))}
+                    </ol>
+                  )}
+                </>
+              ) : null}
             </div>
+          </Sheet>
 
-            <p className="mt-3 text-[11.5px] leading-4 text-sheet-muted">
-              Gems already spent are gone; this is the cheapest way to still reach node{' '}
-              {targetIndex} from what you have now.
-            </p>
-          </div>
-        ) : null}
-      </Sheet>
+          {/* Step 3 — missed a collection */}
+          <Sheet>
+            <SheetHead
+              left={
+                <div>
+                  <h2 className="flex items-center gap-1.5 text-[13px] font-medium leading-5 text-sheet-ink">
+                    <RefreshCw className="h-3.5 w-3.5 text-sheet-mark-ink" aria-hidden />
+                    Step 3 · Missed a collection?
+                  </h2>
+                  <p className="mt-0.5 text-[11.5px] leading-4 text-sheet-muted">
+                    Enter what you have collected right now. The plan is rebuilt from this moment to
+                    the same target — the gem cost rises only as much as it must.
+                  </p>
+                </div>
+              }
+              right={
+                <button
+                  type="button"
+                  onClick={() => setShowRepair((value) => !value)}
+                  className="text-[11.5px] font-medium leading-4 text-sheet-mark-ink hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70"
+                >
+                  {showRepair ? 'Hide' : 'Update progress'}
+                </button>
+              }
+            />
+            {showRepair && current ? (
+              <div className="px-4 py-4 sm:px-5">
+                <label className="block">
+                  <span className="block text-[11.5px] font-medium leading-4 text-sheet-muted">
+                    Node you are collecting toward
+                  </span>
+                  <select
+                    value={currentIndex}
+                    onChange={(event) => {
+                      setCurrentIndex(Number(event.target.value))
+                      setCollected({})
+                    }}
+                    className="mt-1 w-full border border-sheet-line/25 bg-sheet px-2.5 py-2 text-[13px] text-sheet-ink focus:border-sheet-line/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70"
+                  >
+                    {nodes.slice(0, targetIndex).map((node, index) => (
+                      <option key={`${node.label}-${index}`} value={index + 1}>
+                        {index + 1}. {node.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <div className="mt-4 grid gap-x-6 gap-y-3 sm:grid-cols-2">
+                  {ISLAND_ITEMS.map((item) => {
+                    const needed = current.counts?.[item] ?? 0
+                    return (
+                      <label key={item} className="flex items-center justify-between gap-4">
+                        <span className="min-w-0">
+                          <span className="block text-[12.5px] leading-5 text-sheet-ink">
+                            {ITEM_LABEL[item]}
+                          </span>
+                          <span className="data-mono block text-[11px] leading-4 text-sheet-muted">
+                            needs {needed}
+                          </span>
+                        </span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={needed || undefined}
+                          inputMode="numeric"
+                          placeholder="0"
+                          value={collected[item] ?? ''}
+                          onChange={(event) =>
+                            setCollected((value) => ({ ...value, [item]: event.target.value }))
+                          }
+                          className="data-mono w-20 shrink-0 border border-sheet-line/25 bg-sheet px-2 py-1.5 text-right text-[13px] text-sheet-ink placeholder:text-sheet-muted/60 focus:border-sheet-line/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70"
+                        />
+                      </label>
+                    )
+                  })}
+                </div>
+
+                <div className="mt-4 flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={startSave}
+                    disabled={saving || !plan || !mounted}
+                    className={sheetButtonClass('ink', 'md')}
+                  >
+                    {saving ? 'Re-planning…' : 'Rebuild the plan and restart pings'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmReset(true)}
+                    className="text-[11.5px] font-medium leading-4 text-sheet-muted hover:text-sheet-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70"
+                  >
+                    Reset fields
+                  </button>
+                </div>
+
+                <p className="mt-3 text-[11.5px] leading-4 text-sheet-muted">
+                  Gems already spent are gone; this is the cheapest way to still reach node{' '}
+                  {targetIndex} from what you have now.
+                </p>
+              </div>
+            ) : null}
+          </Sheet>
+        </div>
+
+        {/* Sticky computed summary: every number the plan implies, printed. */}
+        <aside className="space-y-4 lg:sticky lg:top-20">
+          <Sheet>
+            <SheetHead
+              left={<SheetLabel>Your plan</SheetLabel>}
+              right={mounted ? <span className="data-mono">{countdown(eventEndMs - tick.getTime())}</span> : '—'}
+            />
+            <div className="px-4 py-4">
+              <dl className="space-y-2">
+                <SummaryRow label="Target" value={targetNode?.label ?? '—'} />
+                <SummaryRow label="Nodes to clear" value={String(nodesToClear)} mono />
+                <SummaryRow
+                  label="Gem cost"
+                  value={
+                    plan
+                      ? plan.total_gems === null
+                        ? 'price not captured'
+                        : `${plan.total_gems} gems`
+                      : '—'
+                  }
+                  mono
+                  icon={<Gem className="h-3 w-3" aria-hidden />}
+                />
+                <SummaryRow
+                  label="Pings"
+                  value={plan ? String(plan.steps.length) : '—'}
+                  mono
+                />
+                <SummaryRow
+                  label="Window budget"
+                  value={plan ? hoursMinutes(plan.budget_minutes) : '—'}
+                  mono
+                />
+              </dl>
+
+              {plan ? (
+                <p className="mt-3 border-t border-sheet-line/15 pt-3 text-[11.5px] leading-4 text-sheet-muted">
+                  {plan.reachable
+                    ? 'Zero-gem path fits inside the window. The bot pings each step.'
+                    : 'Tight window: gems are unavoidable. This is the cheapest split.'}
+                </p>
+              ) : preview.error ? (
+                <p className="mt-3 border-t border-sheet-line/15 pt-3 text-[11.5px] leading-4 text-sheet-muted">
+                  {preview.error}
+                </p>
+              ) : null}
+
+              <button
+                type="button"
+                onClick={startSave}
+                disabled={saving || !plan || !mounted}
+                className={sheetButtonClass('ink', 'lg', 'mt-4 w-full')}
+              >
+                {saving
+                  ? 'Saving…'
+                  : saved
+                    ? 'Update plan & restart pings'
+                    : 'Start pings'}
+              </button>
+
+              <Reassurance
+                tone="sheet"
+                className="mt-2.5"
+                items={[
+                  signedIn ? 'Pings start the moment you save' : 'One Discord sign-in, then save',
+                  'Switch pings off any time',
+                ]}
+              />
+
+              {signedIn ? (
+                passActive ? (
+                  <div className="mt-4 space-y-2 border-t border-sheet-line/15 pt-3">
+                    <p className="text-[11.5px] leading-4 text-sheet-muted">
+                      {saved && savedFirstPing
+                        ? `Saved plan pings from ${formatDateTime(savedFirstPing)} (revision ${saved.revision}).`
+                        : 'No plan saved yet — press Start pings.'}
+                    </p>
+                    {saved ? (
+                      <label className="flex items-center gap-2 text-[12px] text-sheet-ink">
+                        <input
+                          type="checkbox"
+                          checked={pingsEnabled}
+                          disabled={pingBusy}
+                          onChange={(event) => void togglePings(event.target.checked)}
+                          className="h-3.5 w-3.5"
+                        />
+                        Island pings
+                      </label>
+                    ) : null}
+                  </div>
+                ) : (
+                  <p className="mt-3 border-t border-sheet-line/15 pt-3 text-[11.5px] leading-4 text-sheet-muted">
+                    <Link href="/player" className="underline">
+                      Open the player page
+                    </Link>{' '}
+                    to start the trial or subscribe.
+                  </p>
+                )
+              ) : (
+                <p className="mt-3 border-t border-sheet-line/15 pt-3 text-[11.5px] leading-4 text-sheet-muted">
+                  Sign in with Discord — the {passActive ? 'pass' : '7-day trial'} starts there.
+                </p>
+              )}
+            </div>
+          </Sheet>
+        </aside>
+      </div>
+
+      <ConfirmDialog
+        open={confirmSave}
+        onClose={() => setConfirmSave(false)}
+        onConfirm={() => void save()}
+        title="Replace your saved plan?"
+        description={
+          saved
+            ? `This replaces revision ${saved.revision} with the plan above and restarts the pings from now. The bot will DM the new steps only.`
+            : 'This restarts the pings from now.'
+        }
+        confirmLabel="Update plan & restart"
+        tone="primary"
+        loading={saving}
+      />
+
+      <ConfirmDialog
+        open={confirmReset}
+        onClose={() => setConfirmReset(false)}
+        onConfirm={resetRepair}
+        title="Reset the progress fields?"
+        description="The collected counts and the time override you typed are cleared. The saved plan itself is not changed."
+        confirmLabel="Reset fields"
+        tone="danger"
+      />
+    </>
+  )
+}
+
+function SummaryRow({
+  label,
+  value,
+  mono = false,
+  icon,
+}: {
+  label: string
+  value: string
+  mono?: boolean
+  icon?: ReactNode
+}) {
+  return (
+    <div className="flex items-baseline justify-between gap-3">
+      <dt className="text-[11.5px] leading-4 text-sheet-muted">{label}</dt>
+      <dd
+        className={`flex items-center gap-1 text-right text-[13px] leading-5 text-sheet-ink ${
+          mono ? 'data-mono' : ''
+        }`}
+      >
+        {icon}
+        {value}
+      </dd>
     </div>
   )
 }

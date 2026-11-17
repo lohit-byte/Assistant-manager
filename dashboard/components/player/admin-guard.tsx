@@ -35,13 +35,13 @@ export default function AdminGuard({ children }: { children: React.ReactNode }) 
     return (
       <Card>
         <CardBody className="space-y-3 py-12 text-center">
-          <ShieldAlert className="mx-auto h-8 w-8 text-rose-300" />
-          <p className="text-lg font-semibold text-white">Not an operator account</p>
-          <p className="mx-auto max-w-md text-sm text-slate-400">
+          <ShieldAlert className="mx-auto h-8 w-8 text-danger-300" />
+          <p className="text-[13.5px] font-medium text-slate-100">Not an operator account</p>
+          <p className="mx-auto max-w-md text-[13px] text-slate-400">
             Event publishing is limited to the operator allowlist (normal players never see /operator). To grant access, run this once in
             the Supabase SQL editor with your Discord ID:
           </p>
-          <code className="mx-auto block max-w-lg rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-xs text-emerald-200">
+          <code className="mx-auto block max-w-lg rounded-sm border border-white/[0.08] bg-white/[0.02] px-3 py-2 text-xs text-sage-300">
             INSERT INTO player_admins (discord_id) VALUES (YOUR_DISCORD_ID) ON CONFLICT DO NOTHING;
           </code>
         </CardBody>

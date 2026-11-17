@@ -115,7 +115,7 @@ export function WarBoard() {
   }, [anchor, now, phase])
 
   return (
-    <figure ref={figureRef}>
+    <figure ref={figureRef} aria-label="Live sample war board">
       <div className="war-board">
         <div className="board-head flex-wrap px-4 py-2.5 sm:px-5">
           <div className="flex min-w-0 items-center gap-2">
@@ -159,7 +159,7 @@ export function WarBoard() {
             </div>
             <div className="hidden shrink-0 text-right sm:block">
               <p className="mono-label">Attacks</p>
-              <p className="mt-1 font-mono text-2xl leading-none text-slate-100">
+              <p className="data-mono mt-1 text-2xl leading-none text-slate-100">
                 {sampleBoard.attacksRequired}
               </p>
               <p className="mono-label mt-1 text-slate-600">per player</p>
@@ -220,7 +220,7 @@ export function WarBoard() {
                     />
                   ))}
                 </span>
-                <span className="tabular text-slate-400" aria-label={`${player.attacks} of ${sampleBoard.attacksRequired} attacks`}>
+                <span className="data-mono text-slate-400" aria-label={`${player.attacks} of ${sampleBoard.attacksRequired} attacks`}>
                   {player.attacks}/{sampleBoard.attacksRequired}
                 </span>
               </div>
@@ -229,12 +229,14 @@ export function WarBoard() {
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] px-4 py-3 sm:px-5">
-          <p className="mono-label text-slate-500">Sample board. The clock runs live.</p>
+          <p className="mono-label text-slate-500">
+            Sample board, sample names. The clock runs live.
+          </p>
         </div>
       </div>
       <figcaption className="mt-3 flex flex-wrap items-center justify-between gap-2">
         <span className="mono-label text-slate-500">Fig. 01 / live sample of one of five tools</span>
-        <span className="mono-label text-slate-600">Sample players and counts</span>
+        <span className="mono-label text-slate-600">Sample players and counts / not a customer screenshot</span>
       </figcaption>
     </figure>
   )

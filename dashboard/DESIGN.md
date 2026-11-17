@@ -126,13 +126,30 @@ LANDING
 └── footer        giant wordmark, legal, colophon, disclaimer
 
 APP SHELL
-├── sidebar        mark + wordmark, server switcher, grouped nav with orange active tick,
-│                  trial card, account, switch server
-├── top bar        mono breadcrumb left, plan tag and support right
-├── mobile         compact bar with menu, server + page, plan tag
+├── sidebar        mark + wordmark, account menu (top), server switcher, search (⌘K),
+│                  grouped nav with orange active tick, footer utilities + trial card;
+│                  collapses to a 64px icon rail, preference kept in localStorage
+├── top bar        mono breadcrumb left, read-only/captain/plan tags, search, support right
+├── mobile         compact bar with menu, server + page, search, plan tag
 ├── page header    mono coordinate eyebrow, display title, description, actions, hairline
+├── overlays       modal, confirm dialog, popover (portal + focus trap), tabs, segmented control
+├── data           sortable/searchable table with bulk select, toolbar, bulk bar
+├── charts         SVG bars/line/spark/breakdown with grid, value axis and a quick summary
 └── primitives     flat cards, bone text, hairline rules, orange primary actions
+
+CONVERSION LAYER   (used on every pricing, trial and onboarding surface)
+├── price anchor      one exact figure, struck baseline, printed per-month equivalent
+├── milestone line    trial start -> day-5 reminder -> day-7 billing, with real dates
+├── goal progress     never 0%: arrival credits a labelled head start
+├── reassurance       the objection answered next to the CTA, not in an FAQ
+├── effort badge      quantified effort ("3 fields, 30 seconds"), never "quick setup"
+└── loss notice       names what is at risk (history, roster, pings), used once per page
 ```
+
+The contract for the shell/overlay/table/chart components and the copy rules lives in
+`../docs/design/dashboard-ui-kit.md`. Build to it; do not fork a second component for the same
+job.
+
 
 ## Genericness test
 

@@ -1,8 +1,17 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { CalendarClock, ExternalLink, Layers, Map, Pencil, Plus, Trash2 } from 'lucide-react'
+import {
+  CalendarClock,
+  ExternalLink,
+  Layers,
+  Map,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Trash2,
+} from 'lucide-react'
 import AdminGuard from '@/components/player/admin-guard'
 import LadderEditor from '@/components/player/ladder-editor'
 import { createClient } from '@/lib/supabase/client'
@@ -26,7 +35,10 @@ import {
   type IslandEventRow,
   type MazeEventRow,
 } from '@/lib/player-data'
-import { formatDate, fromDateTimeLocal, toDateTimeLocal } from '@/lib/format'
+import { formatDateTime, fromDateTimeLocal, toDateTimeLocal } from '@/lib/format'
+import { BulkBar, DataTable, DataToolbar, useDataTable, type Column } from '@/components/data-table'
+import { ConfirmDialog, Modal, Tabs } from '@/components/overlays'
+import { ToastProvider, useToast } from '@/lib/toast'
 import {
   Alert,
   Badge,
@@ -34,15 +46,19 @@ import {
   Card,
   CardBody,
   CardHeader,
+  EmptyState,
   Field,
   PageHeader,
   Select,
-  Spinner,
+  Skeleton,
   TextInput,
+  Toggle,
   buttonClass,
 } from '@/components/ui'
 
 type Tab = 'maze' | 'islands'
+type StatusFilter = 'all' | 'published' | 'draft'
+type DeleteTarget = { kind: Tab; ids: number[] } | null
 
 const PLAYER_ORIGIN = 'https://drlohithealth.com'
 
@@ -71,21 +87,35 @@ const EMPTY_ISLAND_LADDER: IslandLadder = {
  */
 export default function PlayerAdminPage() {
   return (
-    <AdminGuard>
-      <AdminContent />
-    </AdminGuard>
+    <ToastProvider>
+      <AdminGuard>
+        <AdminContent />
+      </AdminGuard>
+    </ToastProvider>
   )
 }
 
 function AdminContent() {
+  const toast = useToast()
   const [tab, setTab] = useState<Tab>('maze')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [feedback, setFeedback] = useState<string | null>(null)
+  const [reloading, setReloading] = useState(false)
 
   const [mazeEvents, setMazeEvents] = useState<MazeEventRow[]>([])
   const [mazeWindows, setMazeWindows] = useState<MazeWindow[]>(MAZE_WINDOWS)
   const [islandEvents, setIslandEvents] = useState<IslandEventRow[]>([])
+
+  const [mazeFilter, setMazeFilter] = useState<StatusFilter>('all')
+  const [islandFilter, setIslandFilter] = useState<StatusFilter>('all')
+  const [kindFilter, setKindFilter] = useState<'all' | 'cells' | 'vault' | 'relics'>('all')
+
+  const [mazeModal, setMazeModal] = useState(false)
+  const [islandModal, setIslandModal] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [pendingIds, setPendingIds] = useState<Set<string | number>>(() => new Set())
 
   const [mazeDraft, setMazeDraft] = useState<{
     id?: number
@@ -117,8 +147,9 @@ function AdminContent() {
     ladder: EMPTY_ISLAND_LADDER,
   })
 
-  const load = useCallback(async () => {
-    setLoading(true)
+  const load = useCallback(async (options?: { silent?: boolean }) => {
+    if (options?.silent) setReloading(true)
+    else setLoading(true)
     setError(null)
     const supabase = createClient()
     try {
@@ -134,6 +165,7 @@ function AdminContent() {
       setError(caught instanceof Error ? caught.message : 'Could not load admin data')
     } finally {
       setLoading(false)
+      setReloading(false)
     }
   }, [])
 
@@ -141,8 +173,30 @@ function AdminContent() {
     void load()
   }, [load])
 
+  /* ------------------------------------------------------------ maze */
+
+  const resetMazeDraft = () =>
+    setMazeDraft({ title: '', maze_type: '7d', event_start: '', event_end: '', published: false })
+
+  const openNewMaze = () => {
+    resetMazeDraft()
+    setMazeModal(true)
+  }
+
+  const editMaze = (event: MazeEventRow) => {
+    setMazeDraft({
+      id: event.id,
+      title: mazeEventTitle(event),
+      maze_type: event.maze_type,
+      event_start: toDateTimeLocal(event.event_start),
+      event_end: toDateTimeLocal(event.event_end),
+      published: isMazeEventConfirmed(event),
+    })
+    setMazeModal(true)
+  }
+
   const saveMaze = async () => {
-    setError(null)
+    setSaving(true)
     try {
       if (!mazeDraft.title.trim()) throw new Error('Give the maze event a title')
       const start = fromDateTimeLocal(mazeDraft.event_start)
@@ -157,28 +211,61 @@ function AdminContent() {
         maze_type: mazeDraft.maze_type,
         published: mazeDraft.published,
       })
-      setFeedback(mazeDraft.id ? 'Maze event updated.' : 'Maze event created.')
-      setMazeDraft({ title: '', maze_type: '7d', event_start: '', event_end: '', published: false })
-      await load()
+      toast.success(
+        mazeDraft.id ? 'Maze event updated' : 'Maze event created',
+        mazeDraft.published
+          ? 'Published. Players see it on the maze page now.'
+          : 'Saved as a draft. It stays off the player pages.',
+      )
+      setMazeModal(false)
+      resetMazeDraft()
+      await load({ silent: true })
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not save the maze event')
+      toast.error(
+        'Could not save the maze event',
+        caught instanceof Error ? caught.message : undefined,
+      )
+    } finally {
+      setSaving(false)
     }
   }
 
-  const editMaze = (event: MazeEventRow) => {
-    setMazeDraft({
+  /* --------------------------------------------------------- islands */
+
+  const resetIslandDraft = () =>
+    setIslandDraft({
+      title: '',
+      slug: '',
+      kind: 'cells',
+      event_start: '',
+      event_end: '',
+      published: false,
+      is_fixture: false,
+      ladder: EMPTY_ISLAND_LADDER,
+    })
+
+  const openNewIsland = () => {
+    resetIslandDraft()
+    setIslandModal(true)
+  }
+
+  const editIsland = (event: IslandEventRow) => {
+    setIslandDraft({
       id: event.id,
-      title: mazeEventTitle(event),
-      maze_type: event.maze_type,
+      title: event.title,
+      slug: event.slug,
+      kind: event.kind,
       event_start: toDateTimeLocal(event.event_start),
       event_end: toDateTimeLocal(event.event_end),
-      published: isMazeEventConfirmed(event),
+      published: event.published,
+      is_fixture: event.is_fixture,
+      ladder: event.ladder,
     })
-    setTab('maze')
+    setIslandModal(true)
   }
 
   const saveIsland = async () => {
-    setError(null)
+    setSaving(true)
     try {
       parseLadder(islandDraft.ladder)
       if (!islandDraft.title.trim()) throw new Error('Give the island event a title')
@@ -199,52 +286,405 @@ function AdminContent() {
         is_fixture: islandDraft.is_fixture,
         published: islandDraft.published,
       })
-      setFeedback(
-        `${islandDraft.id ? 'Island event updated' : 'Island event created'}. Public link: ${PLAYER_ORIGIN}/player/islands/${savedSlug}`,
+      toast.success(
+        islandDraft.id ? 'Island event updated' : 'Island event created',
+        `Public link: ${PLAYER_ORIGIN}/player/islands/${savedSlug}`,
       )
-      if (!islandDraft.id) {
-        setIslandDraft({
-          title: '',
-          slug: '',
-          kind: 'cells',
-          event_start: '',
-          event_end: '',
-          published: false,
-          is_fixture: false,
-          ladder: EMPTY_ISLAND_LADDER,
-        })
-      }
-      await load()
+      setIslandModal(false)
+      if (!islandDraft.id) resetIslandDraft()
+      await load({ silent: true })
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not save the island event')
+      toast.error(
+        'Could not save the island event',
+        caught instanceof Error ? caught.message : undefined,
+      )
+    } finally {
+      setSaving(false)
     }
   }
 
-  const editIsland = (event: IslandEventRow) => {
-    setIslandDraft({
-      id: event.id,
-      title: event.title,
-      slug: event.slug,
-      kind: event.kind,
-      event_start: toDateTimeLocal(event.event_start),
-      event_end: toDateTimeLocal(event.event_end),
-      published: event.published,
-      is_fixture: event.is_fixture,
-      ladder: event.ladder,
-    })
-    setTab('islands')
+  /* ------------------------------------------------- publish / delete */
+
+  const toggleIslandPublished = async (event: IslandEventRow) => {
+    const next = !event.published
+    const snapshot = islandEvents
+    setPendingIds((set) => new Set(set).add(event.id))
+    // Optimistic: the publish switch renders immediately and reconciles in the background.
+    setIslandEvents((current) =>
+      current.map((row) => (row.id === event.id ? { ...row, published: next } : row)),
+    )
+    try {
+      await setIslandEventPublished(createClient(), event.id, next)
+      toast.success(
+        next ? 'Island event published' : 'Island event unpublished',
+        next
+          ? 'The public link is live for players.'
+          : 'The public link no longer lists it. Saved player schedules are untouched.',
+      )
+    } catch (caught) {
+      setIslandEvents(snapshot)
+      toast.error(
+        'Could not change publishing',
+        caught instanceof Error ? caught.message : undefined,
+      )
+    } finally {
+      setPendingIds((set) => {
+        const copy = new Set(set)
+        copy.delete(event.id)
+        return copy
+      })
+    }
   }
 
+  const bulkPublish = async (published: boolean) => {
+    const islandIds = Array.from(islandSelection) as number[]
+    if (islandIds.length === 0) return
+    const snapshot = islandEvents
+    setPendingIds((set) => {
+      const copy = new Set(set)
+      islandIds.forEach((id) => copy.add(id))
+      return copy
+    })
+    setIslandEvents((current) =>
+      current.map((row) => (islandIds.includes(row.id) ? { ...row, published } : row)),
+    )
+    try {
+      for (const id of islandIds) {
+        await setIslandEventPublished(createClient(), id, published)
+      }
+      toast.success(
+        published
+          ? `${islandIds.length} island events published`
+          : `${islandIds.length} island events unpublished`,
+        published
+          ? 'Their public links are live for players.'
+          : 'Their public links no longer list them.',
+      )
+      islandSelectionClear()
+    } catch (caught) {
+      setIslandEvents(snapshot)
+      toast.error(
+        'Could not change all of them',
+        caught instanceof Error ? caught.message : undefined,
+      )
+      // Some of the writes may have landed before the failure.
+      void load({ silent: true })
+    } finally {
+      setPendingIds((set) => {
+        const copy = new Set(set)
+        islandIds.forEach((id) => copy.delete(id))
+        return copy
+      })
+    }
+  }
+
+  const requestDelete = (kind: Tab, ids: number[]) => setDeleteTarget({ kind, ids })
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return
+    setDeleting(true)
+    const { kind, ids } = deleteTarget
+    try {
+      for (const id of ids) {
+        if (kind === 'maze') await deleteMazeEvent(createClient(), id)
+        else await deleteIslandEvent(createClient(), id)
+      }
+      if (kind === 'maze') {
+        setMazeEvents((current) => current.filter((row) => !ids.includes(row.id)))
+        mazeSelectionClear()
+      } else {
+        setIslandEvents((current) => current.filter((row) => !ids.includes(row.id)))
+        islandSelectionClear()
+      }
+      toast.success(
+        ids.length === 1 ? 'Event deleted' : `${ids.length} events deleted`,
+        kind === 'maze'
+          ? 'The row is gone from this list and from the team calendar.'
+          : 'The event and its public link are gone. Saved player schedules are untouched.',
+      )
+      setDeleteTarget(null)
+    } catch (caught) {
+      toast.error('Could not delete', caught instanceof Error ? caught.message : undefined)
+      // Part of a bulk delete may have landed: reread instead of trusting local state.
+      void load({ silent: true })
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  /* ------------------------------------------------------- table data */
+
+  const mazeRows = useMemo(
+    () =>
+      mazeEvents.filter((event) =>
+        mazeFilter === 'all'
+          ? true
+          : mazeFilter === 'published'
+            ? isMazeEventConfirmed(event)
+            : !isMazeEventConfirmed(event),
+      ),
+    [mazeEvents, mazeFilter],
+  )
+
+  const islandRows = useMemo(
+    () =>
+      islandEvents.filter((event) => {
+        const statusOk =
+          islandFilter === 'all'
+            ? true
+            : islandFilter === 'published'
+              ? event.published
+              : !event.published
+        const kindOk = kindFilter === 'all' ? true : event.kind === kindFilter
+        return statusOk && kindOk
+      }),
+    [islandEvents, islandFilter, kindFilter],
+  )
+
+  const mazeColumns = useMemo<Column<MazeEventRow>[]>(
+    () => [
+      {
+        key: 'title',
+        header: 'Event',
+        value: (event) => mazeEventTitle(event),
+        sortable: true,
+        cell: (event) => (
+          <div className="min-w-0">
+            <p className="truncate font-medium text-slate-100">{mazeEventTitle(event)}</p>
+            <p className="mono-label mt-0.5">
+              {event.maze_type === '3d' ? '3-day maze' : '7-day maze'} · sourced from the team
+              calendar
+            </p>
+          </div>
+        ),
+      },
+      {
+        key: 'start',
+        header: 'Starts',
+        value: (event) => new Date(event.event_start).getTime(),
+        sortable: true,
+        cell: (event) => (
+          <span className="data-mono whitespace-nowrap text-[12px] text-slate-300">
+            {formatDateTime(event.event_start)}
+          </span>
+        ),
+      },
+      {
+        key: 'end',
+        header: 'Ends',
+        value: (event) => new Date(event.event_end).getTime(),
+        sortable: true,
+        hideBelow: 'md',
+        cell: (event) => (
+          <span className="data-mono whitespace-nowrap text-[12px] text-slate-400">
+            {formatDateTime(event.event_end)}
+          </span>
+        ),
+      },
+      {
+        key: 'moments',
+        header: 'Discount moments',
+        align: 'right',
+        value: (event) => mazeEventMoments(event, mazeWindows).length,
+        sortable: true,
+        hideBelow: 'lg',
+        cell: (event) => (
+          <span className="data-mono text-slate-300">
+            {mazeEventMoments(event, mazeWindows).length}
+          </span>
+        ),
+      },
+      {
+        key: 'status',
+        header: 'Status',
+        value: (event) => (isMazeEventConfirmed(event) ? 'Published' : 'Not published'),
+        sortable: true,
+        cell: (event) => (
+          <Badge tone={isMazeEventConfirmed(event) ? 'green' : 'slate'} dot>
+            {isMazeEventConfirmed(event) ? 'Published' : 'Not published'}
+          </Badge>
+        ),
+      },
+      {
+        key: 'actions',
+        header: '',
+        align: 'right',
+        cell: (event) => (
+          <div className="flex items-center justify-end gap-1">
+            <button
+              type="button"
+              onClick={() => editMaze(event)}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-sm text-slate-500 transition-colors hover:bg-white/[0.06] hover:text-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70"
+              aria-label={`Edit ${mazeEventTitle(event)}`}
+              title="Edit"
+            >
+              <Pencil className="h-3.5 w-3.5" aria-hidden />
+            </button>
+            <button
+              type="button"
+              onClick={() => requestDelete('maze', [event.id])}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-sm text-slate-500 transition-colors hover:bg-danger-500/10 hover:text-danger-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70"
+              aria-label={`Delete ${mazeEventTitle(event)}`}
+              title="Delete"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden />
+            </button>
+          </div>
+        ),
+      },
+    ],
+    // mazeWindows feeds the "discount moments" column, so it is a real dependency.
+    [mazeWindows],
+  )
+
+  // Rebuilt every render on purpose: the cells close over the current event list, so a
+  // memoised column array would keep stale publish/delete handlers.
+  const islandColumns: Column<IslandEventRow>[] = [
+      {
+        key: 'title',
+        header: 'Event',
+        value: (event) => event.title,
+        sortable: true,
+        cell: (event) => (
+          <div className="min-w-0">
+            <p className="truncate font-medium text-slate-100">{event.title}</p>
+            <p className="mono-label mt-0.5 truncate">/player/islands/{event.slug}</p>
+          </div>
+        ),
+      },
+      {
+        key: 'kind',
+        header: 'Kind',
+        value: (event) => event.kind,
+        sortable: true,
+        hideBelow: 'md',
+        cell: (event) => <span className="capitalize text-slate-300">{event.kind}</span>,
+      },
+      {
+        key: 'start',
+        header: 'Starts',
+        value: (event) => new Date(event.event_start).getTime(),
+        sortable: true,
+        hideBelow: 'sm',
+        cell: (event) => (
+          <span className="data-mono whitespace-nowrap text-[12px] text-slate-300">
+            {formatDateTime(event.event_start)}
+          </span>
+        ),
+      },
+      {
+        key: 'end',
+        header: 'Ends',
+        value: (event) => new Date(event.event_end).getTime(),
+        sortable: true,
+        hideBelow: 'lg',
+        cell: (event) => (
+          <span className="data-mono whitespace-nowrap text-[12px] text-slate-400">
+            {formatDateTime(event.event_end)}
+          </span>
+        ),
+      },
+      {
+        key: 'status',
+        header: 'Status',
+        value: (event) => (event.published ? 'Published' : 'Draft'),
+        sortable: true,
+        cell: (event) => (
+          <Badge tone={event.published ? 'green' : 'slate'} dot>
+            {event.published ? 'Published' : 'Draft'}
+          </Badge>
+        ),
+      },
+      {
+        key: 'actions',
+        header: '',
+        align: 'right',
+        cell: (event) => (
+          <div className="flex items-center justify-end gap-1">
+            <Link
+              href={`/player/islands/${event.slug}`}
+              target="_blank"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-sm text-slate-500 transition-colors hover:bg-white/[0.06] hover:text-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70"
+              aria-label={`Open the public page for ${event.title}`}
+              title="Open the public page"
+            >
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+            </Link>
+            <button
+              type="button"
+              onClick={() => void toggleIslandPublished(event)}
+              className="inline-flex h-7 items-center rounded-sm px-2 text-[11.5px] font-medium text-slate-400 transition-colors hover:bg-white/[0.06] hover:text-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70"
+              aria-label={
+                event.published
+                  ? `Unpublish ${event.title}`
+                  : `Publish ${event.title}`
+              }
+              aria-pressed={event.published}
+            >
+              {event.published ? 'Unpublish' : 'Publish'}
+            </button>
+            <button
+              type="button"
+              onClick={() => editIsland(event)}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-sm text-slate-500 transition-colors hover:bg-white/[0.06] hover:text-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70"
+              aria-label={`Edit ${event.title}`}
+              title="Edit"
+            >
+              <Pencil className="h-3.5 w-3.5" aria-hidden />
+            </button>
+            <button
+              type="button"
+              onClick={() => requestDelete('islands', [event.id])}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-sm text-slate-500 transition-colors hover:bg-danger-500/10 hover:text-danger-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70"
+              aria-label={`Delete ${event.title}`}
+              title="Delete"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden />
+            </button>
+          </div>
+        ),
+      },
+  ]
+
+  const mazeTable = useDataTable<MazeEventRow>({
+    rows: mazeRows,
+    columns: mazeColumns,
+    getRowId: (event) => event.id,
+    searchKeys: (event) => `${mazeEventTitle(event)} ${event.maze_type} ${event.status}`,
+    initialSortKey: 'start',
+    initialSortDirection: 'desc',
+  })
+
+  const islandTable = useDataTable<IslandEventRow>({
+    rows: islandRows,
+    columns: islandColumns,
+    getRowId: (event) => event.id,
+    searchKeys: (event) => `${event.title} ${event.slug} ${event.kind}`,
+    initialSortKey: 'start',
+    initialSortDirection: 'desc',
+  })
+
+  const mazeSelection = mazeTable.selectedIds
+  const islandSelection = islandTable.selectedIds
+  const mazeSelectionClear = mazeTable.clearSelection
+  const islandSelectionClear = islandTable.clearSelection
+
   return (
-    <div className="space-y-7">
+    <div className="space-y-6">
       <PageHeader
         eyebrow="Operator"
         title="Events & ladders"
         description="Operator-only. Publish the game's events once; every player then picks their own target node and pings in the Player Hub."
         actions={
-          <Link href="/operator/passes" className={buttonClass('secondary')}>
-            Passes & grants
-          </Link>
+          <>
+            <Button variant="ghost" onClick={() => void load()} loading={reloading}>
+              <RefreshCw className="h-4 w-4" aria-hidden />
+              Refresh
+            </Button>
+            <Link href="/operator/passes" className={buttonClass('secondary')}>
+              Passes & grants
+            </Link>
+          </>
         }
       />
 
@@ -253,193 +693,145 @@ function AdminContent() {
         the <span className="font-semibold">player_admins</span> table can open it.
       </Alert>
 
-      {feedback ? (
-        <Alert tone="green" onDismiss={() => setFeedback(null)}>
-          {feedback}
-        </Alert>
-      ) : null}
       {error ? (
-        <Alert tone="red" title="Something went wrong" onDismiss={() => setError(null)}>
-          {error}
+        <Alert tone="red" title="Could not load operator data">
+          <div className="flex flex-wrap items-center gap-3">
+            <span>{error}</span>
+            <Button size="sm" variant="secondary" onClick={() => void load()}>
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden />
+              Try again
+            </Button>
+          </div>
         </Alert>
       ) : null}
 
-      <div className="flex flex-wrap gap-2">
-        {(
-          [
-            { key: 'maze', label: 'Maze event', icon: CalendarClock },
-            { key: 'islands', label: 'Island events', icon: Map },
-          ] as const
-        ).map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            onClick={() => setTab(item.key)}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
-              tab === item.key
-                ? 'border-indigo-400/40 bg-indigo-500/10 text-white'
-                : 'border-white/[0.08] bg-white/[0.02] text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <item.icon className="h-4 w-4" />
-            {item.label}
-          </button>
-        ))}
-      </div>
+      <Tabs
+        tabs={[
+          { id: 'maze', label: 'Maze events', count: mazeEvents.length, icon: <CalendarClock className="h-3.5 w-3.5" aria-hidden /> },
+          { id: 'islands', label: 'Island events', count: islandEvents.length, icon: <Map className="h-3.5 w-3.5" aria-hidden /> },
+        ]}
+        active={tab}
+        onChange={(id) => setTab(id as Tab)}
+        ariaLabel="Event type"
+      />
 
-      {loading ? <Spinner label="Loading operator data…" /> : null}
-
-      {tab === 'maze' && !loading ? (
-        <div className="grid gap-5 xl:grid-cols-2">
+      {loading ? (
+        <div className="space-y-4" aria-busy="true" aria-label="Loading operator data">
           <Card>
-            <CardHeader
-              title={mazeDraft.id ? 'Edit maze event' : 'New maze event'}
-              description="Discount moments are generated from the end time"
-              icon={<CalendarClock className="h-4 w-4" />}
-            />
-            <CardBody className="space-y-3">
-              <Field label="Title">
-                <TextInput
-                  value={mazeDraft.title}
-                  onChange={(change) => setMazeDraft({ ...mazeDraft, title: change.target.value })}
-                />
-              </Field>
-              <div className="grid gap-3 sm:grid-cols-[140px_minmax(0,1fr)_minmax(0,1fr)]">
-                <Field label="Type">
-                  <Select
-                    value={mazeDraft.maze_type}
-                    onChange={(change) =>
-                      setMazeDraft({ ...mazeDraft, maze_type: change.target.value as MazeType })
-                    }
-                  >
-                    <option value="7d">7-day</option>
-                    <option value="3d">3-day</option>
-                  </Select>
-                </Field>
-                <Field label="Start">
-                  <TextInput
-                    type="datetime-local"
-                    value={mazeDraft.event_start}
-                    onChange={(change) =>
-                      setMazeDraft({ ...mazeDraft, event_start: change.target.value })
-                    }
-                  />
-                </Field>
-                <Field label="End">
-                  <TextInput
-                    type="datetime-local"
-                    value={mazeDraft.event_end}
-                    onChange={(change) => setMazeDraft({ ...mazeDraft, event_end: change.target.value })}
-                  />
-                </Field>
-              </div>
-              <label className="flex items-center gap-2 text-sm text-slate-300">
-                <input
-                  type="checkbox"
-                  checked={mazeDraft.published}
-                  onChange={(change) =>
-                    setMazeDraft({ ...mazeDraft, published: change.target.checked })
-                  }
-                />
-                Published on the Player pages
-              </label>
-              <div className="flex flex-wrap gap-2">
-                <Button onClick={saveMaze}>
-                  <Plus className="h-4 w-4" />
-                  {mazeDraft.id ? 'Save changes' : 'Create event'}
-                </Button>
-                {mazeDraft.id ? (
-                  <Button
-                    variant="secondary"
-                    onClick={() =>
-                      setMazeDraft({
-                        title: '',
-                        maze_type: '7d',
-                        event_start: '',
-                        event_end: '',
-                        published: false,
-                      })
-                    }
-                  >
-                    New event
-                  </Button>
-                ) : null}
-              </div>
-            </CardBody>
+            <div className="border-b border-white/[0.07] px-5 py-3.5">
+              <Skeleton lines={1} className="w-48" />
+            </div>
+            <div className="px-5 py-4">
+              <Skeleton lines={7} />
+            </div>
           </Card>
-
+          <Card>
+            <div className="px-5 py-4">
+              <Skeleton lines={4} />
+            </div>
+          </Card>
+        </div>
+      ) : (
+        <div
+          role="tabpanel"
+          aria-label={tab === 'maze' ? 'Maze events' : 'Island events'}
+        >
+          {tab === 'maze' ? (
+        <div className="space-y-5">
           <Card>
             <CardHeader
               title="Maze events"
-              description={`${mazeEvents.length} saved`}
-              icon={<CalendarClock className="h-4 w-4" />}
+              description="One row per maze. Confirmed rows are what players see; anything else stays on this list."
+              icon={<CalendarClock className="h-4 w-4" aria-hidden />}
+              action={
+                <Button size="sm" onClick={openNewMaze}>
+                  <Plus className="h-3.5 w-3.5" aria-hidden />
+                  New maze event
+                </Button>
+              }
             />
-            <CardBody className="space-y-2">
-              {mazeEvents.length === 0 ? (
-                <p className="text-sm text-slate-500">No maze events yet.</p>
-              ) : (
-                mazeEvents.map((event) => (
-                  <div
-                    key={event.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-white/[0.02] px-3 py-2.5"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-white">{mazeEventTitle(event)}</p>
-                      <p className="text-xs text-slate-500">
-                        {formatDate(event.event_start)} → {formatDate(event.event_end)} ·{' '}
-                        {mazeEventMoments(event, mazeWindows).length} discount moments
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Badge tone={isMazeEventConfirmed(event) ? 'green' : 'slate'}>
-                        {isMazeEventConfirmed(event) ? 'Published' : 'Draft'}
-                      </Badge>
-                      <button
-                        type="button"
-                        onClick={() => editMaze(event)}
-                        className="rounded p-1.5 text-slate-500 hover:bg-white/[0.06] hover:text-white"
-                        aria-label="Edit maze event"
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          if (!window.confirm(`Delete “${mazeEventTitle(event)}”?`)) return
-                          await deleteMazeEvent(createClient(), event.id)
-                          await load()
-                        }}
-                        className="rounded p-1.5 text-slate-500 hover:bg-red-500/10 hover:text-red-300"
-                        aria-label="Delete maze event"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-                ))
-              )}
-            </CardBody>
+            <DataToolbar
+              query={mazeTable.query}
+              onQueryChange={mazeTable.setQuery}
+              placeholder="Search maze events"
+              filters={[
+                {
+                  id: 'status',
+                  label: 'Status',
+                  value: mazeFilter,
+                  options: [
+                    { value: 'all', label: 'All statuses' },
+                    { value: 'published', label: 'Published' },
+                    { value: 'draft', label: 'Not published' },
+                  ],
+                  onChange: (value) => setMazeFilter(value as StatusFilter),
+                },
+              ]}
+              resultCount={mazeTable.rows.length}
+              totalCount={mazeTable.totalCount}
+            />
+            {mazeSelection.size > 0 ? (
+              <BulkBar count={mazeSelection.size} onClear={mazeTable.clearSelection}>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  onClick={() => requestDelete('maze', Array.from(mazeSelection) as number[])}
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                  Delete selected
+                </Button>
+              </BulkBar>
+            ) : null}
+            <DataTable
+              rows={mazeTable.rows}
+              columns={mazeColumns}
+              getRowId={(event) => event.id}
+              selectable
+              selectedIds={mazeSelection}
+              onSelectedChange={mazeTable.setSelectedIds}
+              onRowClick={editMaze}
+              pendingIds={pendingIds}
+              query={mazeTable.query}
+              onClearQuery={() => mazeTable.setQuery('')}
+              ariaLabel="Maze events"
+              empty={
+                mazeTable.query.trim() || mazeFilter !== 'all' ? undefined : (
+                  <EmptyState
+                    icon={<CalendarClock className="h-6 w-6" aria-hidden />}
+                    title="No maze events yet"
+                    description="Publish the next maze once the game announces its start. Discount windows are generated from the end time."
+                    action={
+                      <Button size="sm" onClick={openNewMaze}>
+                        <Plus className="h-3.5 w-3.5" aria-hidden />
+                        New maze event
+                      </Button>
+                    }
+                  />
+                )
+              }
+            />
           </Card>
 
           <Card>
             <CardHeader
               title="Discount windows"
               description={`${mazeWindows.length} windows · hour 0 to hour ${mazeWindowSpan(mazeWindows)} · shared with the team calendar`}
-              icon={<Layers className="h-4 w-4" />}
+              icon={<Layers className="h-4 w-4" aria-hidden />}
             />
             <CardBody className="space-y-2">
               {mazeWindows.map((window) => (
                 <div
                   key={`${window.start}-${window.end}`}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.06] bg-white/[0.02] px-3 py-2 text-sm"
+                  className="flex items-center justify-between gap-3 border-b border-white/[0.07] py-2 last:border-0"
                 >
-                  <span className="text-slate-300">
-                    Hour {window.start} → {window.end}
+                  <span className="text-[12.5px] text-slate-300">
+                    Hour <span className="data-mono">{window.start}</span> →{' '}
+                    <span className="data-mono">{window.end}</span>
                   </span>
                   <span className="data-mono text-slate-100">{window.percent}</span>
                 </div>
               ))}
-              <p className="pt-1 text-xs leading-5 text-slate-500">
+              <p className="pt-1 text-[11.5px] leading-4 text-slate-500">
                 Players get one DM at the start of each window. Staff edit this ladder on the
                 server maze page or with <span className="data-mono">!maze windows set</span>; the
                 player pages and DMs follow the same table.
@@ -447,206 +839,343 @@ function AdminContent() {
             </CardBody>
           </Card>
         </div>
-      ) : null}
-
-      {tab === 'islands' && !loading ? (
-        <div className="space-y-5">
-          <Card>
-            <CardHeader
-              title={islandDraft.id ? 'Edit island event' : 'New island event'}
-              description="Capture the ladder once. Players choose their own target from it."
-              icon={<Map className="h-4 w-4" />}
-            />
-            <CardBody className="space-y-4">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="Title">
-                  <TextInput
-                    value={islandDraft.title}
-                    onChange={(change) => {
-                      const title = change.target.value
-                      setIslandDraft({
-                        ...islandDraft,
-                        title,
-                        // The public link follows a new event's title; an existing
-                        // event keeps the link players may already have saved.
-                        slug: islandDraft.id ? islandDraft.slug : slugify(title),
-                      })
-                    }}
-                  />
-                </Field>
-                <Field label="Kind">
-                  <Select
-                    value={islandDraft.kind}
-                    onChange={(change) =>
-                      setIslandDraft({
-                        ...islandDraft,
-                        kind: change.target.value as 'cells' | 'vault' | 'relics',
-                      })
-                    }
-                  >
-                    <option value="cells">Cells</option>
-                    <option value="vault">Vault</option>
-                    <option value="relics">Relics</option>
-                  </Select>
-                </Field>
-                <Field label="Starts in game">
-                  <TextInput
-                    type="datetime-local"
-                    value={islandDraft.event_start}
-                    onChange={(change) =>
-                      setIslandDraft({ ...islandDraft, event_start: change.target.value })
-                    }
-                  />
-                </Field>
-                <Field label="Ends in game">
-                  <TextInput
-                    type="datetime-local"
-                    value={islandDraft.event_end}
-                    onChange={(change) =>
-                      setIslandDraft({ ...islandDraft, event_end: change.target.value })
-                    }
-                  />
-                </Field>
-                <div className="sm:col-span-2">
-                  <Field
-                    label="Public link"
-                    hint={
-                      islandDraft.slug
-                        ? `${PLAYER_ORIGIN}/player/islands/${islandDraft.slug}`
-                        : 'Filled from the title automatically — you never need to type it.'
-                    }
-                  >
-                    <div className="flex items-center gap-2">
-                      <TextInput
-                        value={islandDraft.slug}
-                        placeholder="auto"
-                        onChange={(change) =>
-                          setIslandDraft({ ...islandDraft, slug: slugify(change.target.value) })
-                        }
-                      />
-                      {islandDraft.slug ? (
-                        <Link
-                          href={`/player/islands/${islandDraft.slug}`}
-                          target="_blank"
-                          className={buttonClass('ghost', 'sm')}
-                        >
-                          <ExternalLink className="h-4 w-4" />
-                          Open
-                        </Link>
-                      ) : null}
-                    </div>
-                  </Field>
-                </div>
-              </div>
-
-              <LadderEditor
-                ladder={islandDraft.ladder}
-                onChange={(ladder) => setIslandDraft({ ...islandDraft, ladder })}
-              />
-
-              <div className="flex flex-wrap items-center gap-3">
-                <Button
-                  variant="secondary"
-                  onClick={() =>
-                    setIslandDraft({
-                      ...islandDraft,
-                      ladder: { ...FIXTURE_LADDER },
-                      is_fixture: true,
-                    })
-                  }
-                >
-                  Load fixture ladder
-                </Button>
-                <label className="flex items-center gap-2 text-sm text-slate-300">
-                  <input
-                    type="checkbox"
-                    checked={islandDraft.published}
-                    onChange={(change) =>
-                      setIslandDraft({ ...islandDraft, published: change.target.checked })
-                    }
-                  />
-                  Published
-                </label>
-                <Button onClick={saveIsland}>
-                  <Plus className="h-4 w-4" />
-                  {islandDraft.id ? 'Save changes' : 'Create event'}
-                </Button>
-              </div>
-            </CardBody>
-          </Card>
-
-          <Card>
-            <CardHeader
-              title="Island events"
-              description={`${islandEvents.length} saved`}
-              icon={<Map className="h-4 w-4" />}
-            />
-            <CardBody className="space-y-2">
-              {islandEvents.length === 0 ? (
-                <p className="text-sm text-slate-500">No island events yet.</p>
+      ) : (
+        <Card>
+          <CardHeader
+            title="Island events"
+            description="Capture the ladder once. Players choose their own target from it."
+            icon={<Map className="h-4 w-4" aria-hidden />}
+            action={
+              <Button size="sm" onClick={openNewIsland}>
+                <Plus className="h-3.5 w-3.5" aria-hidden />
+                New island event
+              </Button>
+            }
+          />
+          <DataToolbar
+            query={islandTable.query}
+            onQueryChange={islandTable.setQuery}
+            placeholder="Search island events"
+            filters={[
+              {
+                id: 'status',
+                label: 'Status',
+                value: islandFilter,
+                options: [
+                  { value: 'all', label: 'All statuses' },
+                  { value: 'published', label: 'Published' },
+                  { value: 'draft', label: 'Draft' },
+                ],
+                onChange: (value) => setIslandFilter(value as StatusFilter),
+              },
+              {
+                id: 'kind',
+                label: 'Kind',
+                value: kindFilter,
+                options: [
+                  { value: 'all', label: 'All kinds' },
+                  { value: 'cells', label: 'Cells' },
+                  { value: 'vault', label: 'Vault' },
+                  { value: 'relics', label: 'Relics' },
+                ],
+                onChange: (value) => setKindFilter(value as 'all' | 'cells' | 'vault' | 'relics'),
+              },
+            ]}
+            resultCount={islandTable.rows.length}
+            totalCount={islandTable.totalCount}
+          />
+          {islandSelection.size > 0 ? (
+            <BulkBar count={islandSelection.size} onClear={islandTable.clearSelection}>
+              <Button
+                size="sm"
+                variant="success"
+                onClick={() => void bulkPublish(true)}
+                disabled={pendingIds.size > 0}
+              >
+                Publish
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => void bulkPublish(false)}
+                disabled={pendingIds.size > 0}
+              >
+                Unpublish
+              </Button>
+              <Button
+                size="sm"
+                variant="danger"
+                onClick={() => requestDelete('islands', Array.from(islandSelection) as number[])}
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                Delete
+              </Button>
+            </BulkBar>
+          ) : null}
+          <DataTable
+            rows={islandTable.rows}
+            columns={islandColumns}
+            getRowId={(event) => event.id}
+            selectable
+            selectedIds={islandSelection}
+            onSelectedChange={islandTable.setSelectedIds}
+            onRowClick={editIsland}
+            pendingIds={pendingIds}
+            query={islandTable.query}
+            onClearQuery={() => islandTable.setQuery('')}
+            ariaLabel="Island events"
+            empty={
+              islandTable.query.trim() || islandFilter !== 'all' || kindFilter !== 'all' ? (
+                undefined
               ) : (
-                islandEvents.map((event) => (
-                  <div
-                    key={event.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-white/[0.02] px-3 py-2.5"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-white">{event.title}</p>
-                      <p className="text-xs text-slate-500">
-                        {formatDate(event.event_start)} → {formatDate(event.event_end)} ·{' '}
-                        <span className="data-mono">/player/islands/{event.slug}</span>
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Badge tone={event.published ? 'green' : 'slate'}>
-                        {event.published ? 'Published' : 'Draft'}
-                      </Badge>
-                      <Link
-                        href={`/player/islands/${event.slug}`}
-                        target="_blank"
-                        className="inline-flex items-center gap-1 rounded border border-white/[0.1] px-2 py-1 text-xs text-slate-300 hover:bg-white/[0.06]"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" />
-                        Open
-                      </Link>
-                      <button
-                        type="button"
-                        onClick={() => editIsland(event)}
-                        className="rounded p-1.5 text-slate-500 hover:bg-white/[0.06] hover:text-white"
-                        aria-label="Edit island event"
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await setIslandEventPublished(createClient(), event.id, !event.published)
-                          await load()
-                        }}
-                        className="rounded border border-white/[0.1] px-2 py-1 text-xs text-slate-300 hover:bg-white/[0.06]"
-                      >
-                        {event.published ? 'Unpublish' : 'Publish'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          if (!window.confirm(`Delete “${event.title}”?`)) return
-                          await deleteIslandEvent(createClient(), event.id)
-                          await load()
-                        }}
-                        className="rounded p-1.5 text-slate-500 hover:bg-red-500/10 hover:text-red-300"
-                        aria-label="Delete island event"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-                ))
-              )}
-            </CardBody>
-          </Card>
+                <EmptyState
+                  icon={<Map className="h-6 w-6" aria-hidden />}
+                  title="No island events yet"
+                  description="Create the event, capture the ladder once, and every player can pick their own target node."
+                  action={
+                    <Button size="sm" onClick={openNewIsland}>
+                      <Plus className="h-3.5 w-3.5" aria-hidden />
+                      New island event
+                    </Button>
+                  }
+                />
+              )
+            }
+          />
+        </Card>
+          )}
         </div>
-      ) : null}
+      )}
+
+      <Modal
+        open={mazeModal}
+        onClose={() => {
+          if (!saving) setMazeModal(false)
+        }}
+        title={mazeDraft.id ? 'Edit maze event' : 'New maze event'}
+        description="Discount moments are generated from the end time."
+        size="md"
+        dismissOnBackdrop={!saving}
+        footer={
+          <>
+            {mazeDraft.id ? (
+              <Button
+                variant="ghost"
+                onClick={resetMazeDraft}
+                disabled={saving}
+                className="mr-auto"
+              >
+                Clear form
+              </Button>
+            ) : null}
+            <Button variant="secondary" onClick={() => setMazeModal(false)} disabled={saving}>
+              Cancel
+            </Button>
+            <Button onClick={() => void saveMaze()} loading={saving}>
+              {mazeDraft.id ? 'Save changes' : 'Create event'}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <Field label="Title">
+            <TextInput
+              value={mazeDraft.title}
+              onChange={(change) => setMazeDraft({ ...mazeDraft, title: change.target.value })}
+            />
+          </Field>
+          <div className="grid gap-3 sm:grid-cols-[140px_minmax(0,1fr)_minmax(0,1fr)]">
+            <Field label="Type">
+              <Select
+                value={mazeDraft.maze_type}
+                onChange={(change) =>
+                  setMazeDraft({ ...mazeDraft, maze_type: change.target.value as MazeType })
+                }
+              >
+                <option value="7d">7-day</option>
+                <option value="3d">3-day</option>
+              </Select>
+            </Field>
+            <Field label="Start">
+              <TextInput
+                type="datetime-local"
+                value={mazeDraft.event_start}
+                onChange={(change) =>
+                  setMazeDraft({ ...mazeDraft, event_start: change.target.value })
+                }
+              />
+            </Field>
+            <Field label="End">
+              <TextInput
+                type="datetime-local"
+                value={mazeDraft.event_end}
+                onChange={(change) =>
+                  setMazeDraft({ ...mazeDraft, event_end: change.target.value })
+                }
+              />
+            </Field>
+          </div>
+          <div className="border-t border-white/[0.07] pt-4">
+            <Toggle
+              checked={mazeDraft.published}
+              onChange={(published) => setMazeDraft({ ...mazeDraft, published })}
+              label="Published on the Player pages"
+              description="Off saves the row as a draft so only this list shows it."
+            />
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        open={islandModal}
+        onClose={() => {
+          if (!saving) setIslandModal(false)
+        }}
+        title={islandDraft.id ? 'Edit island event' : 'New island event'}
+        description="Capture the ladder once. Players choose their own target from it."
+        size="lg"
+        dismissOnBackdrop={!saving}
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              onClick={() =>
+                setIslandDraft({ ...islandDraft, ladder: { ...FIXTURE_LADDER }, is_fixture: true })
+              }
+              disabled={saving}
+              className="mr-auto"
+            >
+              Load fixture ladder
+            </Button>
+            <Button variant="secondary" onClick={() => setIslandModal(false)} disabled={saving}>
+              Cancel
+            </Button>
+            <Button onClick={() => void saveIsland()} loading={saving}>
+              {islandDraft.id ? 'Save changes' : 'Create event'}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Title">
+              <TextInput
+                value={islandDraft.title}
+                onChange={(change) => {
+                  const title = change.target.value
+                  setIslandDraft({
+                    ...islandDraft,
+                    title,
+                    // The public link follows a new event's title; an existing
+                    // event keeps the link players may already have saved.
+                    slug: islandDraft.id ? islandDraft.slug : slugify(title),
+                  })
+                }}
+              />
+            </Field>
+            <Field label="Kind">
+              <Select
+                value={islandDraft.kind}
+                onChange={(change) =>
+                  setIslandDraft({
+                    ...islandDraft,
+                    kind: change.target.value as 'cells' | 'vault' | 'relics',
+                  })
+                }
+              >
+                <option value="cells">Cells</option>
+                <option value="vault">Vault</option>
+                <option value="relics">Relics</option>
+              </Select>
+            </Field>
+            <Field label="Starts in game">
+              <TextInput
+                type="datetime-local"
+                value={islandDraft.event_start}
+                onChange={(change) =>
+                  setIslandDraft({ ...islandDraft, event_start: change.target.value })
+                }
+              />
+            </Field>
+            <Field label="Ends in game">
+              <TextInput
+                type="datetime-local"
+                value={islandDraft.event_end}
+                onChange={(change) =>
+                  setIslandDraft({ ...islandDraft, event_end: change.target.value })
+                }
+              />
+            </Field>
+            <div className="sm:col-span-2">
+              <Field
+                label="Public link"
+                hint={
+                  islandDraft.slug
+                    ? `${PLAYER_ORIGIN}/player/islands/${islandDraft.slug}`
+                    : 'Filled from the title automatically — you never need to type it.'
+                }
+              >
+                <div className="flex items-center gap-2">
+                  <TextInput
+                    value={islandDraft.slug}
+                    placeholder="auto"
+                    onChange={(change) =>
+                      setIslandDraft({ ...islandDraft, slug: slugify(change.target.value) })
+                    }
+                  />
+                  {islandDraft.slug ? (
+                    <Link
+                      href={`/player/islands/${islandDraft.slug}`}
+                      target="_blank"
+                      className={buttonClass('ghost', 'sm')}
+                    >
+                      <ExternalLink className="h-4 w-4" aria-hidden />
+                      Open
+                    </Link>
+                  ) : null}
+                </div>
+              </Field>
+            </div>
+          </div>
+
+          <LadderEditor
+            ladder={islandDraft.ladder}
+            onChange={(ladder) => setIslandDraft({ ...islandDraft, ladder })}
+          />
+
+          <div className="border-t border-white/[0.07] pt-4">
+            <Toggle
+              checked={islandDraft.published}
+              onChange={(published) => setIslandDraft({ ...islandDraft, published })}
+              label="Published"
+              description="Published events appear on /player/islands and in the player hub."
+            />
+          </div>
+        </div>
+      </Modal>
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        onClose={() => {
+          if (!deleting) setDeleteTarget(null)
+        }}
+        onConfirm={() => void confirmDelete()}
+        title={
+          deleteTarget
+            ? deleteTarget.ids.length > 1
+              ? `Delete ${deleteTarget.ids.length} events?`
+              : 'Delete this event?'
+            : 'Delete event?'
+        }
+        description={
+          deleteTarget?.kind === 'maze'
+            ? 'The row is removed from the operator list and from the team calendar. This cannot be undone.'
+            : 'The event and its public link are removed. Player schedules saved against it stay in the database but lose their event. This cannot be undone.'
+        }
+        confirmLabel={deleteTarget && deleteTarget.ids.length > 1 ? `Delete ${deleteTarget.ids.length}` : 'Delete'}
+        tone="danger"
+        loading={deleting}
+      />
     </div>
   )
 }

@@ -1,8 +1,8 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, Plus, ShieldOff } from 'lucide-react'
+import { ArrowLeft, Plus, RefreshCw, ShieldOff } from 'lucide-react'
 import AdminGuard from '@/components/player/admin-guard'
 import { createClient } from '@/lib/supabase/client'
 import {
@@ -13,8 +13,10 @@ import {
 } from '@/lib/player-data'
 import { PLAYER_PLANS, PLAYER_PLAN_KEYS, type PlayerPlanKey } from '@/lib/player-pricing'
 import { isTrialPass } from '@/lib/player-trial'
-import { formatDate } from '@/lib/format'
-import { isSnowflake } from '@/lib/format'
+import { formatDateTime, isSnowflake } from '@/lib/format'
+import { BulkBar, DataTable, DataToolbar, useDataTable, type Column } from '@/components/data-table'
+import { ConfirmDialog } from '@/components/overlays'
+import { ToastProvider, useToast } from '@/lib/toast'
 import {
   Alert,
   Badge,
@@ -26,38 +28,51 @@ import {
   Field,
   PageHeader,
   Select,
-  Spinner,
+  Skeleton,
   TextInput,
   buttonClass,
 } from '@/components/ui'
 
+type StatusFilter = 'all' | 'active' | 'inactive'
+
 export default function AdminPassesPage() {
   return (
-    <AdminGuard>
-      <PassesContent />
-    </AdminGuard>
+    <ToastProvider>
+      <AdminGuard>
+        <PassesContent />
+      </AdminGuard>
+    </ToastProvider>
   )
 }
 
 function PassesContent() {
+  const toast = useToast()
   const [passes, setPasses] = useState<PlayerPassRow[]>([])
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [feedback, setFeedback] = useState<string | null>(null)
+  const [reloading, setReloading] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
 
   const [discordId, setDiscordId] = useState('')
   const [kind, setKind] = useState<PlayerPlanKey>('player_yearly')
   const [expiresAt, setExpiresAt] = useState('')
+  const [idError, setIdError] = useState<string | null>(null)
 
-  const load = useCallback(async () => {
-    setLoading(true)
+  const [revokeTarget, setRevokeTarget] = useState<PlayerPassRow[] | null>(null)
+  const [revoking, setRevoking] = useState(false)
+
+  const load = useCallback(async (options?: { silent?: boolean }) => {
+    if (options?.silent) setReloading(true)
+    else setLoading(true)
+    setLoadError(null)
     try {
       setPasses(await listAllPasses(createClient()))
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not load passes')
+      setLoadError(caught instanceof Error ? caught.message : 'Could not load passes')
     } finally {
       setLoading(false)
+      setReloading(false)
     }
   }, [])
 
@@ -66,12 +81,12 @@ function PassesContent() {
   }, [load])
 
   const grant = async () => {
-    setError(null)
-    setFeedback(null)
     if (!isSnowflake(discordId)) {
-      setError('Enter a valid Discord user ID (17–20 digits).')
+      setIdError('Enter a valid Discord user ID (17–20 digits).')
+      toast.warn('Discord ID needed', 'A manual grant is keyed to a Discord user ID.')
       return
     }
+    setIdError(null)
     setBusy('grant')
     try {
       await grantPass(createClient(), {
@@ -79,35 +94,180 @@ function PassesContent() {
         kind,
         expiresAt: expiresAt ? new Date(expiresAt).toISOString() : undefined,
       })
-      setFeedback(`Pass granted to ${discordId}.`)
+      toast.success(
+        'Pass granted',
+        `${PLAYER_PLANS[kind].label} pass active for ${discordId}.`,
+      )
       setDiscordId('')
       setExpiresAt('')
-      await load()
+      await load({ silent: true })
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not grant the pass')
+      toast.error('Could not grant the pass', caught instanceof Error ? caught.message : undefined)
     } finally {
       setBusy(null)
     }
   }
 
-  const revoke = async (pass: PlayerPassRow) => {
-    if (!window.confirm(`Revoke the ${pass.kind} pass for ${pass.discord_id}?`)) return
-    setBusy(`revoke-${pass.id}`)
+  const revoke = async () => {
+    if (!revokeTarget || revokeTarget.length === 0) return
+    setRevoking(true)
+    const ids = revokeTarget.map((pass) => pass.id)
     try {
-      await revokePass(createClient(), pass.id)
-      await load()
+      for (const pass of revokeTarget) {
+        await revokePass(createClient(), pass.id)
+      }
+      setPasses((current) =>
+        current.map((pass) =>
+          ids.includes(pass.id) ? { ...pass, status: 'revoked' as const } : pass,
+        ),
+      )
+      toast.success(
+        ids.length === 1 ? 'Pass revoked' : `${ids.length} passes revoked`,
+        'Access ends now. The record stays as history.',
+      )
+      setRevokeTarget(null)
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not revoke the pass')
+      toast.error('Could not revoke', caught instanceof Error ? caught.message : undefined)
+      // A bulk revoke can fail midway: reread the list so the table matches the server.
+      void load({ silent: true })
     } finally {
-      setBusy(null)
+      setRevoking(false)
     }
   }
 
-  const isCurrent = (pass: PlayerPassRow) =>
-    pass.status === 'active' &&
-    (!pass.expires_at || new Date(pass.expires_at).getTime() > Date.now())
-  const active = passes.filter(isCurrent)
-  const inactive = passes.filter((pass) => !isCurrent(pass))
+  const isCurrent = useCallback(
+    (pass: PlayerPassRow) =>
+      pass.status === 'active' &&
+      (!pass.expires_at || new Date(pass.expires_at).getTime() > Date.now()),
+    [],
+  )
+
+  const rows = useMemo(
+    () =>
+      passes.filter((pass) =>
+        statusFilter === 'all' ? true : statusFilter === 'active' ? isCurrent(pass) : !isCurrent(pass),
+      ),
+    [passes, statusFilter, isCurrent],
+  )
+
+  const activeCount = passes.filter(isCurrent).length
+  const inactiveCount = passes.length - activeCount
+
+  const columns = useMemo<Column<PlayerPassRow>[]>(
+    () => [
+      {
+        key: 'discord',
+        header: 'Discord ID',
+        value: (pass) => String(pass.discord_id),
+        sortable: true,
+        cell: (pass) => (
+          <span className="data-mono text-[12px] text-slate-300">{String(pass.discord_id)}</span>
+        ),
+      },
+      {
+        key: 'plan',
+        header: 'Plan',
+        value: (pass) => PLAYER_PLANS[pass.kind]?.label ?? pass.kind,
+        sortable: true,
+        cell: (pass) => (
+          <span className="inline-flex flex-wrap items-center gap-2">
+            <span className="text-slate-200">
+              {PLAYER_PLANS[pass.kind]?.label ?? pass.kind}
+            </span>
+            {isTrialPass(pass) ? <Badge tone="purple">Trial</Badge> : null}
+          </span>
+        ),
+      },
+      {
+        key: 'status',
+        header: 'Status',
+        value: (pass) => (isCurrent(pass) ? 'active' : pass.status),
+        sortable: true,
+        cell: (pass) => (
+          <Badge
+            dot
+            tone={
+              isCurrent(pass)
+                ? 'green'
+                : pass.status === 'revoked'
+                  ? 'red'
+                  : pass.status === 'active'
+                    ? 'amber'
+                    : 'slate'
+            }
+          >
+            {isCurrent(pass) ? 'Active' : pass.status === 'active' ? 'Expired' : pass.status}
+          </Badge>
+        ),
+      },
+      {
+        key: 'source',
+        header: 'Source',
+        value: (pass) => pass.source,
+        sortable: true,
+        hideBelow: 'md',
+        cell: (pass) => <span className="capitalize text-slate-400">{pass.source}</span>,
+      },
+      {
+        key: 'starts',
+        header: 'Started',
+        value: (pass) => new Date(pass.starts_at).getTime(),
+        sortable: true,
+        hideBelow: 'lg',
+        cell: (pass) => (
+          <span className="data-mono whitespace-nowrap text-[12px] text-slate-400">
+            {formatDateTime(pass.starts_at)}
+          </span>
+        ),
+      },
+      {
+        key: 'expires',
+        header: 'Expires',
+        value: (pass) => (pass.expires_at ? new Date(pass.expires_at).getTime() : 0),
+        sortable: true,
+        cell: (pass) => (
+          <span className="data-mono whitespace-nowrap text-[12px] text-slate-300">
+            {pass.expires_at ? formatDateTime(pass.expires_at) : 'No expiry'}
+          </span>
+        ),
+      },
+      {
+        key: 'actions',
+        header: '',
+        align: 'right',
+        cell: (pass) =>
+          pass.status === 'active' ? (
+            <button
+              type="button"
+              onClick={() => setRevokeTarget([pass])}
+              disabled={busy !== null}
+              className="inline-flex h-7 items-center gap-1 rounded-sm px-2 text-[11.5px] font-medium text-slate-400 transition-colors hover:bg-danger-500/10 hover:text-danger-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70 disabled:opacity-50"
+              aria-label={`Revoke the ${PLAYER_PLANS[pass.kind]?.label ?? pass.kind} pass for ${pass.discord_id}`}
+            >
+              <ShieldOff className="h-3.5 w-3.5" aria-hidden />
+              Revoke
+            </button>
+          ) : (
+            <span className="text-[11.5px] text-slate-600">Ended</span>
+          ),
+      },
+    ],
+    [busy, isCurrent],
+  )
+
+  const table = useDataTable<PlayerPassRow>({
+    rows,
+    columns,
+    getRowId: (pass) => pass.id,
+    searchKeys: (pass) =>
+      `${pass.discord_id} ${pass.kind} ${pass.status} ${pass.source}`,
+    initialSortKey: 'expires',
+    initialSortDirection: 'desc',
+  })
+
+  const selectedActive = Array.from(table.selectedIds)
+    .map((id) => passes.find((pass) => pass.id === id))
+    .filter((pass): pass is PlayerPassRow => Boolean(pass) && pass?.status === 'active')
 
   return (
     <div className="space-y-6">
@@ -116,33 +276,48 @@ function PassesContent() {
         title="Passes & grants"
         description="Manual grants for support and comps. Paddle purchases activate automatically."
         actions={
-          <Link href="/operator" className={buttonClass('secondary')}>
-            <ArrowLeft className="h-4 w-4" />
-            Admin home
-          </Link>
+          <>
+            <Button variant="ghost" onClick={() => void load()} loading={reloading}>
+              <RefreshCw className="h-4 w-4" aria-hidden />
+              Refresh
+            </Button>
+            <Link href="/operator" className={buttonClass('secondary')}>
+              <ArrowLeft className="h-4 w-4" aria-hidden />
+              Admin home
+            </Link>
+          </>
         }
       />
 
-      {feedback ? (
-        <Alert tone="green" onDismiss={() => setFeedback(null)}>
-          {feedback}
-        </Alert>
-      ) : null}
-      {error ? (
-        <Alert tone="red" title="Something went wrong" onDismiss={() => setError(null)}>
-          {error}
+      {loadError ? (
+        <Alert tone="red" title="Could not load passes">
+          <div className="flex flex-wrap items-center gap-3">
+            <span>{loadError}</span>
+            <Button size="sm" variant="secondary" onClick={() => void load()}>
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden />
+              Try again
+            </Button>
+          </div>
         </Alert>
       ) : null}
 
       <Card>
-        <CardHeader title="Grant a pass" description="Creates a manual pass with the plan's duration" icon={<Plus className="h-4 w-4" />} />
-        <CardBody className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,170px)_minmax(0,190px)_auto] sm:items-end">
-          <Field label="Discord user ID">
+        <CardHeader
+          title="Grant a pass"
+          description="Creates a manual pass with the plan's duration. Paddle purchases activate automatically."
+          icon={<Plus className="h-4 w-4" aria-hidden />}
+        />
+        <CardBody className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,170px)_minmax(0,190px)_auto] lg:items-end">
+          <Field label="Discord user ID" error={idError ?? undefined}>
             <TextInput
               value={discordId}
-              onChange={(change) => setDiscordId(change.target.value)}
+              onChange={(change) => {
+                setDiscordId(change.target.value)
+                if (idError) setIdError(null)
+              }}
               placeholder="123456789012345678"
               inputMode="numeric"
+              aria-invalid={idError ? true : undefined}
             />
           </Field>
           <Field label="Plan">
@@ -161,89 +336,101 @@ function PassesContent() {
               onChange={(change) => setExpiresAt(change.target.value)}
             />
           </Field>
-          <Button onClick={grant} loading={busy === 'grant'} className="sm:col-span-2 sm:justify-self-end lg:col-span-1 lg:justify-self-stretch">
-            Grant
+          <Button
+            onClick={() => void grant()}
+            loading={busy === 'grant'}
+            className="sm:col-span-2 sm:justify-self-end lg:col-span-1 lg:justify-self-stretch"
+          >
+            Grant pass
           </Button>
         </CardBody>
       </Card>
 
-      {loading ? (
-        <Spinner label="Loading passes…" />
-      ) : (
-        <Card>
-          <CardHeader
-            title="Passes"
-            description={`${active.length} active · ${inactive.length} inactive`}
-          />
-          <CardBody>
-            {passes.length === 0 ? (
-              <EmptyState title="No passes yet" description="Paddle purchases and manual grants appear here." />
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[640px] text-left text-sm">
-                  <thead className="text-[10px] uppercase tracking-wider text-slate-500">
-                    <tr>
-                      <th className="px-2 py-2 font-medium">Discord ID</th>
-                      <th className="px-2 py-2 font-medium">Plan</th>
-                      <th className="px-2 py-2 font-medium">Status</th>
-                      <th className="px-2 py-2 font-medium">Source</th>
-                      <th className="px-2 py-2 font-medium">Expires</th>
-                      <th className="px-2 py-2" />
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/[0.04]">
-                    {passes.map((pass) => (
-                      <tr key={pass.id}>
-                        <td className="px-2 py-2 font-mono text-xs text-slate-300">
-                          {String(pass.discord_id)}
-                        </td>
-                        <td className="px-2 py-2 text-slate-300">
-                          {isTrialPass(pass) ? (
-                            <span className="inline-flex items-center gap-2">
-                              Free trial
-                              <Badge tone="purple">Trial</Badge>
-                            </span>
-                          ) : (
-                            PLAYER_PLANS[pass.kind]?.label ?? pass.kind
-                          )}
-                        </td>
-                        <td className="px-2 py-2">
-                          <Badge
-                            tone={
-                              pass.status === 'active'
-                                ? 'green'
-                                : pass.status === 'revoked'
-                                  ? 'red'
-                                  : 'slate'
-                            }
-                          >
-                            {pass.status}
-                          </Badge>
-                        </td>
-                        <td className="px-2 py-2 text-slate-500">{pass.source}</td>
-                        <td className="px-2 py-2 text-slate-400">{formatDate(pass.expires_at)}</td>
-                        <td className="px-2 py-2 text-right">
-                          {pass.status === 'active' ? (
-                            <button
-                              type="button"
-                              onClick={() => void revoke(pass)}
-                              disabled={busy === `revoke-${pass.id}`}
-                              className="inline-flex items-center gap-1 rounded border border-white/[0.1] px-2 py-1 text-xs text-slate-300 hover:border-rose-400/40 hover:text-rose-300 disabled:opacity-50"
-                            >
-                              <ShieldOff className="h-3.5 w-3.5" />
-                              Revoke
-                            </button>
-                          ) : null}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </CardBody>
-        </Card>
-      )}
+      <Card>
+        <CardHeader
+          title="Passes"
+          description={`${activeCount} active · ${inactiveCount} inactive. Manual grants and paid purchases share this list.`}
+        />
+        {loading ? (
+          <div className="px-5 py-4" aria-busy="true" aria-label="Loading passes">
+            <Skeleton lines={8} />
+          </div>
+        ) : (
+          <>
+            <DataToolbar
+              query={table.query}
+              onQueryChange={table.setQuery}
+              placeholder="Search by Discord ID, plan or source"
+              filters={[
+                {
+                  id: 'status',
+                  label: 'Status',
+                  value: statusFilter,
+                  options: [
+                    { value: 'all', label: 'All passes' },
+                    { value: 'active', label: 'Active now' },
+                    { value: 'inactive', label: 'Expired or revoked' },
+                  ],
+                  onChange: (value) => setStatusFilter(value as StatusFilter),
+                },
+              ]}
+              resultCount={table.rows.length}
+              totalCount={table.totalCount}
+            />
+            {table.selectedIds.size > 0 ? (
+              <BulkBar count={table.selectedIds.size} onClear={table.clearSelection}>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  disabled={selectedActive.length === 0}
+                  onClick={() => setRevokeTarget(selectedActive)}
+                >
+                  <ShieldOff className="h-3.5 w-3.5" aria-hidden />
+                  {selectedActive.length > 0
+                    ? `Revoke ${selectedActive.length} active`
+                    : 'Revoke active only'}
+                </Button>
+              </BulkBar>
+            ) : null}
+            <DataTable
+              rows={table.rows}
+              columns={columns}
+              getRowId={(pass) => pass.id}
+              selectable
+              selectedIds={table.selectedIds}
+              onSelectedChange={table.setSelectedIds}
+              query={table.query}
+              onClearQuery={() => table.setQuery('')}
+              ariaLabel="Player passes"
+              empty={
+                table.query.trim() || statusFilter !== 'all' ? undefined : (
+                  <EmptyState
+                    title="No passes yet"
+                    description="Paddle purchases and manual grants appear here. Nothing to revoke until the first one lands."
+                  />
+                )
+              }
+            />
+          </>
+        )}
+      </Card>
+
+      <ConfirmDialog
+        open={revokeTarget !== null}
+        onClose={() => {
+          if (!revoking) setRevokeTarget(null)
+        }}
+        onConfirm={() => void revoke()}
+        title={
+          revokeTarget && revokeTarget.length > 1
+            ? `Revoke ${revokeTarget.length} passes?`
+            : 'Revoke this pass?'
+        }
+        description="Access ends immediately. The pass record stays in the list as history and cannot be reactivated — grant a new pass instead."
+        confirmLabel={revokeTarget && revokeTarget.length > 1 ? `Revoke ${revokeTarget.length}` : 'Revoke pass'}
+        tone="danger"
+        loading={revoking}
+      />
     </div>
   )
 }

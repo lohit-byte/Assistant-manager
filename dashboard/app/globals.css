@@ -607,6 +607,155 @@
     border-color: var(--accent);
   }
 
+  /* -------------------------------------------------------------------------
+     Dashboard chrome primitives
+     Shared by components/overlays.tsx, components/data-table.tsx and
+     components/charts.tsx. Kept here so the three files never ship one-off
+     animation classes. Reduced-motion is neutralised by the global rule at the
+     bottom of this file.
+     ------------------------------------------------------------------------- */
+  .overlay-in {
+    animation: overlay-in 0.16s var(--ease) both;
+  }
+
+  @keyframes overlay-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  .modal-in {
+    animation: modal-in 0.18s var(--ease) both;
+  }
+
+  @keyframes modal-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.99);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  .popover-in {
+    animation: popover-in 0.14s var(--ease) both;
+  }
+
+  @keyframes popover-in {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  /* Route/content entrance for a page's main column. Static under reduced motion. */
+  .rise-in {
+    animation: rise-in 0.24s var(--ease) both;
+  }
+
+  @keyframes rise-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  /* Skeleton wash while a panel loads. Never used as a page-level spinner. */
+  .skeleton {
+    position: relative;
+    overflow: hidden;
+    background: var(--wash-strong);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .skeleton::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, transparent, var(--wash-strong), transparent);
+      animation: skeleton-sweep 1.4s var(--ease) infinite;
+    }
+  }
+
+  @keyframes skeleton-sweep {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(100%);
+    }
+  }
+
+  /* Tabs: one rail, one moving active marker. */
+  .tab-rail {
+    display: flex;
+    align-items: stretch;
+    border-bottom: 1px solid var(--line);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .tab-rail::-webkit-scrollbar {
+    display: none;
+  }
+
+  .tab-item {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 9px 10px;
+    font-family: var(--font-archivo);
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 1.2;
+    color: var(--muted);
+    white-space: nowrap;
+    transition: color 0.16s var(--ease);
+  }
+
+  .tab-item:hover {
+    color: var(--ink);
+  }
+
+  .tab-item[aria-selected='true'] {
+    color: var(--ink);
+  }
+
+  .tab-item[aria-selected='true']::after {
+    content: '';
+    position: absolute;
+    inset-inline: 8px;
+    bottom: -1px;
+    height: 2px;
+    background: var(--accent);
+  }
+
+  /* Sort caret on a table header: invisible until the column is sortable-hovered. */
+  .sort-caret {
+    opacity: 0;
+    transition: opacity 0.12s var(--ease);
+  }
+
+  th:hover .sort-caret,
+  th:focus-within .sort-caret,
+  .sort-caret[data-active='true'] {
+    opacity: 1;
+  }
+
   /* Section coordinate rule */
   .section-head {
     display: flex;

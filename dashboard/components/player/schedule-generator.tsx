@@ -132,7 +132,7 @@ export default function ScheduleGenerator({
           icon={<Wand2 className="h-4 w-4" />}
         />
         <CardBody className="space-y-3">
-          {error ? <p className="text-sm text-rose-300">{error}</p> : null}
+          {error ? <p className="text-[13px] text-danger-300">{error}</p> : null}
           <Field label="Name" hint="Unique per event, e.g. 300-7hr">
             <TextInput
               value={name}
@@ -184,7 +184,7 @@ export default function ScheduleGenerator({
               <Wand2 className="h-4 w-4" />
               Preview
             </Button>
-            <label className="flex items-center gap-1.5 text-xs text-slate-400">
+            <label className="flex items-center gap-1.5 text-[11.5px] text-slate-400">
               <input
                 type="checkbox"
                 checked={published}
@@ -198,7 +198,7 @@ export default function ScheduleGenerator({
           </div>
 
           {preview ? (
-            <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3 text-xs">
+            <div className="border border-white/[0.07] p-3 text-xs">
               <p className="mb-2 flex flex-wrap items-center gap-1.5 text-slate-300">
                 <Badge tone="purple">{preview.steps.length} steps</Badge>
                 <Badge tone="slate">
@@ -237,17 +237,17 @@ export default function ScheduleGenerator({
         />
         <CardBody className="space-y-3">
           {schedules.length === 0 ? (
-            <p className="text-sm text-slate-500">No schedules yet. Generate one on the left.</p>
+            <p className="text-[13px] text-slate-500">No schedules yet. Generate one on the left.</p>
           ) : (
             schedules.map((schedule) => (
               <div
                 key={schedule.id}
-                className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3"
+                className="border border-white/[0.07] p-3"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <p className="text-sm font-semibold text-white">{schedule.name}</p>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-[13px] font-medium text-slate-100">{schedule.name}</p>
+                    <p className="text-[11.5px] text-slate-500">
                       target {schedule.target_index} · {schedule.buffer_hours}h buffer ·{' '}
                       {schedule.shift_minutes}m shift · rev {schedule.revision}
                     </p>

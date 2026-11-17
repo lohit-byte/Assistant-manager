@@ -10,7 +10,6 @@ import {
   Moon,
   Plus,
   RefreshCw,
-  Search,
   Server,
   Sparkles,
   Sun,
@@ -24,14 +23,15 @@ import { getGuild, isAliasMember, listCaptainTeams } from '@/lib/data'
 import { toDate } from '@/lib/format'
 import { useTheme } from '@/lib/theme'
 import type { Guild } from '@/lib/types'
+import { DataToolbar } from '@/components/data-table'
 import {
   Alert,
   Badge,
   Button,
   EmptyState,
   PageHeader,
-  Spinner,
-  TextInput,
+  Select,
+  Skeleton,
   buttonClass,
 } from '@/components/ui'
 
@@ -49,6 +49,32 @@ type LoadError =
   | { kind: 'discord'; message: string }
   | { kind: 'unknown'; message: string }
 
+type SortMode = 'bot' | 'name' | 'recent' | 'trial'
+
+const SORT_OPTIONS: { value: SortMode; label: string }[] = [
+  { value: 'bot', label: 'Bot servers first' },
+  { value: 'name', label: 'Name A–Z' },
+  { value: 'recent', label: 'Name Z–A' },
+  { value: 'trial', label: 'Trial ending soon' },
+]
+
+/** Plan rank used by the trial sort: what needs attention first. */
+function planRank(card: GuildCard): number {
+  if (!card.row) return 5
+  if (card.row.is_blacklisted) return 4
+  if (card.row.premium_status === 'trial') return 1
+  if (card.row.premium_status === 'premium') return 0
+  return 3
+}
+
+function daysLeftFor(card: GuildCard): number {
+  if (card.row?.premium_status !== 'trial' || !card.row.trial_ends_at) return Number.MAX_SAFE_INTEGER
+  return Math.max(
+    0,
+    Math.ceil(((toDate(card.row.trial_ends_at)?.getTime() ?? Date.now()) - Date.now()) / 86_400_000),
+  )
+}
+
 export default function ServerPicker() {
   const router = useRouter()
   const { resolved, setTheme } = useTheme()
@@ -56,6 +82,7 @@ export default function ServerPicker() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<LoadError | null>(null)
   const [query, setQuery] = useState('')
+  const [sort, setSort] = useState<SortMode>('bot')
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -145,12 +172,33 @@ export default function ServerPicker() {
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase()
-    if (!needle) return cards
-    return cards.filter(
-      (card) =>
-        card.guild.name.toLowerCase().includes(needle) || card.guild.id.includes(needle),
-    )
-  }, [cards, query])
+    const matches = needle
+      ? cards.filter(
+          (card) =>
+            card.guild.name.toLowerCase().includes(needle) ||
+            card.guild.id.includes(needle) ||
+            (PLAN_META[card.row?.premium_status ?? '']?.label ?? '')
+              .toLowerCase()
+              .includes(needle),
+        )
+      : cards.slice()
+
+    matches.sort((a, b) => {
+      if (sort === 'name') return a.guild.name.localeCompare(b.guild.name)
+      if (sort === 'recent') return b.guild.name.localeCompare(a.guild.name)
+      if (sort === 'trial') {
+        const difference = daysLeftFor(a) - daysLeftFor(b)
+        if (difference !== 0) return difference
+        return planRank(a) - planRank(b)
+      }
+      // "Bot servers first": the servers you can actually open during a trial.
+      const rank = planRank(a) - planRank(b)
+      if (rank !== 0) return rank
+      return a.guild.name.localeCompare(b.guild.name)
+    })
+
+    return matches
+  }, [cards, query, sort])
 
   const botServers = cards.filter((card) => card.row).length
   const memberViews = cards.filter((card) => card.readOnly).length
@@ -207,8 +255,14 @@ export default function ServerPicker() {
             }
           />
 
-          <p className="mb-5 text-[12px] text-slate-500">
-            Managers, team captains and premium alias members appear here.
+          <p className="mb-5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] leading-4 text-slate-500">
+            <span>Managers, team captains and premium alias members appear here.</span>
+            {memberViews ? (
+              <span className="text-slate-600">· {memberViews} read-only</span>
+            ) : null}
+            {captainServers ? (
+              <span className="text-slate-600">· {captainServers} as team captain</span>
+            ) : null}
           </p>
 
           {error ? (
@@ -229,54 +283,75 @@ export default function ServerPicker() {
           ) : null}
 
           {loading ? (
-            <Spinner label="Loading your servers" />
-          ) : (
-            <>
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                <div className="relative w-full sm:max-w-xs">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
-                  <TextInput
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                    placeholder="Search"
-                    className="pl-9"
-                    aria-label="Search servers"
-                  />
+            <div className="surface p-4" aria-busy="true" aria-label="Loading your servers">
+              <Skeleton lines={2} className="mb-4" />
+              <Skeleton lines={7} />
+            </div>
+          ) : cards.length === 0 ? (
+            <EmptyState
+              icon={<Server className="h-7 w-7" aria-hidden />}
+              title="No servers yet"
+              description="Manage Server on a server with the bot, a captain assignment, or a premium alias is needed to see one here. Invite the bot first, then refresh."
+              action={
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <a
+                    href={BOT_INVITE_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={buttonClass('primary', 'sm')}
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+                    Invite the bot
+                  </a>
+                  <Button size="sm" variant="secondary" onClick={load} loading={loading}>
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden />
+                    Refresh
+                  </Button>
                 </div>
-                {memberViews || captainServers ? (
-                  <span className="text-[11.5px] text-slate-500">
-                    {memberViews ? `${memberViews} read-only` : null}
-                    {memberViews && captainServers ? ' · ' : null}
-                    {captainServers ? `${captainServers} as captain` : null}
-                  </span>
-                ) : null}
-              </div>
+              }
+            />
+          ) : (
+            <div className="surface">
+              <DataToolbar
+                query={query}
+                onQueryChange={setQuery}
+                placeholder="Search servers by name or ID"
+                resultCount={filtered.length}
+                totalCount={cards.length}
+                actions={
+                  <label className="flex items-center gap-1.5">
+                    <span className="mono-label whitespace-nowrap">Sort</span>
+                    <Select
+                      value={sort}
+                      onChange={(event) => setSort(event.target.value as SortMode)}
+                      aria-label="Sort servers"
+                      className="h-8 w-auto py-0 text-[12.5px]"
+                    >
+                      {SORT_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                }
+              />
 
               {filtered.length === 0 ? (
-                <EmptyState
-                  icon={<Server className="h-7 w-7" />}
-                  title={cards.length === 0 ? 'No servers' : 'No matching servers'}
-                  description={
-                    cards.length === 0
-                      ? 'Manage Server, a captain assignment or a premium alias is needed to see a server here.'
-                      : 'Try a different search term.'
-                  }
-                  action={
-                    cards.length === 0 ? (
-                      <a
-                        href={BOT_INVITE_URL}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className={buttonClass('secondary', 'sm')}
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" />
-                        Add the bot to a server
-                      </a>
-                    ) : null
-                  }
-                />
+                <div className="px-4 py-6">
+                  <EmptyState
+                    icon={<Server className="h-6 w-6" aria-hidden />}
+                    title="No matching servers"
+                    description={`Nothing here matches “${query.trim()}”. Search covers the server name, the server ID and the plan.`}
+                    action={
+                      <Button size="sm" variant="secondary" onClick={() => setQuery('')}>
+                        Clear search
+                      </Button>
+                    }
+                  />
+                </div>
               ) : (
-                <div className="border-t border-white/[0.07]">
+                <ul className="divide-y divide-white/[0.07]" aria-label="Your servers">
                   {filtered.map(({ guild, row, readOnly, captain }) => {
                     const meta = PLAN_META[row?.premium_status ?? ''] ?? null
                     const daysLeft =
@@ -291,63 +366,80 @@ export default function ServerPicker() {
                         : null
 
                     return (
-                      <button
-                        key={guild.id}
-                        type="button"
-                        onClick={() => router.push(`/dashboard/${guild.id}`)}
-                        className="group flex w-full items-center gap-3 border-b border-white/[0.07] py-3 text-left transition-colors hover:bg-white/[0.02]"
-                      >
-                        {guild.icon ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={DISCORD_GUILD_ICON(guild.id, guild.icon)}
-                            alt=""
-                            className="h-9 w-9 shrink-0 rounded-sm border border-white/[0.08] object-cover"
-                          />
-                        ) : (
-                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-white/[0.08] bg-white/[0.03]">
-                            <Server className="h-4 w-4 text-slate-400" />
+                      <li key={guild.id}>
+                        <button
+                          type="button"
+                          onClick={() => router.push(`/dashboard/${guild.id}`)}
+                          aria-label={`Open the dashboard for ${guild.name}`}
+                          className="group flex w-full items-center gap-3 px-3 py-3 text-left transition-colors hover:bg-white/[0.03] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-500/70"
+                        >
+                          {guild.icon ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={DISCORD_GUILD_ICON(guild.id, guild.icon)}
+                              alt=""
+                              className="h-9 w-9 shrink-0 rounded-sm border border-white/[0.08] object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-white/[0.08] bg-white/[0.03]">
+                              <Server className="h-4 w-4 text-slate-400" aria-hidden />
+                            </div>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-[13px] font-medium text-slate-100">
+                              {guild.name}
+                            </p>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+                              <span className="data-mono text-[11.5px] text-slate-500">
+                                {guild.id}
+                              </span>
+                              {!row ? (
+                                <Badge tone="red" dot>
+                                  Bot not added
+                                </Badge>
+                              ) : row.is_blacklisted ? (
+                                <Badge tone="red" dot>
+                                  Blacklisted
+                                </Badge>
+                              ) : meta ? (
+                                <Badge tone={meta.tone} dot>
+                                  {meta.label}
+                                </Badge>
+                              ) : (
+                                <Badge tone="slate" dot>
+                                  Unknown plan
+                                </Badge>
+                              )}
+                              {readOnly ? (
+                                <Badge tone="slate" dot>
+                                  Read-only
+                                </Badge>
+                              ) : null}
+                              {captain ? (
+                                <Badge tone="blue" dot>
+                                  Team captain
+                                </Badge>
+                              ) : null}
+                              {daysLeft !== null ? (
+                                <span className="data-mono text-[11px] text-slate-500">
+                                  {daysLeft === 1 ? '1 day left' : `${daysLeft} days left`}
+                                </span>
+                              ) : null}
+                            </div>
                           </div>
-                        )}
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-[13.5px] font-medium text-slate-100">{guild.name}</p>
-                          <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-                            <span className="data-mono text-[11.5px] text-slate-500">{guild.id}</span>
-                            {!row ? (
-                              <Badge tone="red" dot>
-                                Bot not added
-                              </Badge>
-                            ) : row.is_blacklisted ? (
-                              <Badge tone="red" dot>Blacklisted</Badge>
-                            ) : meta ? (
-                              <Badge tone={meta.tone} dot>
-                                {meta.label}
-                              </Badge>
-                            ) : (
-                              <Badge tone="slate" dot>Unknown plan</Badge>
-                            )}
-                            {readOnly ? (
-                              <Badge tone="slate" dot>
-                                Read-only
-                              </Badge>
-                            ) : null}
-                            {captain ? (
-                              <Badge tone="blue" dot>
-                                Team captain
-                              </Badge>
-                            ) : null}
-                            {daysLeft !== null ? (
-                              <span className="text-[11.5px] text-slate-500">{daysLeft}d left</span>
-                            ) : null}
-                          </div>
-                        </div>
-                        <ArrowRight className="h-4 w-4 shrink-0 text-slate-600 transition-colors group-hover:text-slate-300" />
-                      </button>
+                          <span className="inline-flex shrink-0 items-center gap-1 text-[11.5px] text-slate-500 transition-colors group-hover:text-slate-200">
+                            <span className="hidden sm:inline">
+                              {readOnly ? 'Open read-only' : 'Open'}
+                            </span>
+                            <ArrowRight className="h-4 w-4" aria-hidden />
+                          </span>
+                        </button>
+                      </li>
                     )
                   })}
-                </div>
+                </ul>
               )}
-            </>
+            </div>
           )}
 
           <p className="mt-6 text-[11.5px] leading-5 text-slate-600">

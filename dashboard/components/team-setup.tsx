@@ -490,8 +490,9 @@ export function TeamSetup({
         </Alert>
       ) : null}
 
-      <Card>
-        <CardHeader title="Roles and channels" description="The bot reads these IDs. Empty means not set." />
+      <section id="setup-roles" className="scroll-mt-20">
+        <Card>
+          <CardHeader title="Roles and channels" description="The bot reads these IDs. Empty means not set." />
         <CardBody className="space-y-4">
           <div>
             <p className="mono-label mb-2">Staff roles</p>
@@ -564,11 +565,13 @@ export function TeamSetup({
             </Button>
           </div>
         </CardBody>
-      </Card>
+        </Card>
+      </section>
 
-      <Card>
-        <CardHeader
-          title="Subteams"
+      <section id="setup-teams" className="scroll-mt-20">
+        <Card>
+          <CardHeader
+            title="Subteams"
           description={
             maxTeamsLabel === 'Unlimited' ? `${teams.length} teams · no limit` : `${teams.length}/${maxTeams} teams`
           }
@@ -663,7 +666,8 @@ export function TeamSetup({
 
           {editor && editor.team === null ? <div className="pt-1">{renderEditor(editor, true)}</div> : null}
         </CardBody>
-      </Card>
+        </Card>
+      </section>
 
       {detectedCount > 0 ? (
         <Card>

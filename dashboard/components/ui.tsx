@@ -533,3 +533,341 @@ export function InlineCode({ children }: { children: ReactNode }) {
     </code>
   )
 }
+
+/* ---------------------------------------------------------------------------
+   Conversion primitives
+
+   The UX/conversion reference guide reduced to four tools that every pricing,
+   trial and onboarding surface uses. They exist so the whole app makes the same
+   argument the same way: one exact figure, the anchor that makes it legible, the
+   timeline that removes surprise, and the objection answered next to the button.
+   --------------------------------------------------------------------------- */
+
+/**
+ * One exact figure, an optional struck-through baseline, and the per-unit
+ * equivalent. Ranges ("$13–$17") are banned: they anchor the worst case and stall
+ * the decision. Arithmetic is printed, never left to the reader.
+ */
+export function PriceAnchor({
+  amount,
+  cadence,
+  baseline,
+  baselineNote,
+  perUnit,
+  note,
+  tone = 'default',
+  className,
+}: {
+  amount: ReactNode
+  cadence?: string
+  baseline?: string
+  baselineNote?: string
+  perUnit?: string
+  note?: ReactNode
+  tone?: 'default' | 'sheet'
+  className?: string
+}) {
+  const sheet = tone === 'sheet'
+  return (
+    <div className={className}>
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+        <span
+          className={cn(
+            'data-mono text-[22px] leading-none',
+            sheet ? 'text-sheet-ink' : 'text-slate-50',
+          )}
+        >
+          {amount}
+        </span>
+        {cadence ? (
+          <span className={cn('text-[12px]', sheet ? 'text-sheet-muted' : 'text-slate-500')}>
+            / {cadence}
+          </span>
+        ) : null}
+      </div>
+      {baseline || perUnit ? (
+        <p
+          className={cn(
+            'mt-1.5 flex flex-wrap items-baseline gap-x-1.5 text-[11.5px] leading-4',
+            sheet ? 'text-sheet-muted' : 'text-slate-500',
+          )}
+        >
+          {baseline ? (
+            <s className={cn('line-through', sheet ? 'text-sheet-muted/70' : 'text-slate-600')}>
+              {baseline}
+            </s>
+          ) : null}
+          {baseline && baselineNote ? <span>{baselineNote}</span> : null}
+          {baseline && perUnit ? <span aria-hidden>·</span> : null}
+          {perUnit ? <span className="data-mono">{perUnit}</span> : null}
+        </p>
+      ) : null}
+      {note ? (
+        <p className={cn('mt-1 text-[11.5px] leading-4', sheet ? 'text-sheet-muted' : 'text-slate-500')}>
+          {note}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+/**
+ * Goal-gradient progress. A zeroed bar reads as "you have not started" and is the
+ * single most common place onboarding loses people, so the bar is never at 0: the
+ * viewer's first arrival already earns a head start (20% by default, and it is
+ * counted in the printed figure too, never faked visually).
+ */
+export function GoalProgress({
+  value,
+  max,
+  headStart,
+  label,
+  hint,
+  tone = 'purple',
+  size = 'md',
+  className,
+}: {
+  value: number
+  max: number
+  headStart?: number
+  label?: string
+  hint?: ReactNode
+  tone?: Tone
+  size?: 'sm' | 'md'
+  className?: string
+}) {
+  const ceiling = Math.max(1, max)
+  const floor = Math.min(0.9, Math.max(0, headStart ?? 0.2))
+  // A true head start: arriving already credits `floor` of the bar, and the bar only
+  // reaches 100% when every step is genuinely done. Monotonic, and the printed figure
+  // says "started" so the credit is never mistaken for completion.
+  const done = Math.min(1, Math.max(0, value / ceiling))
+  const pct = Math.min(100, Math.max(floor * 100, (floor + (1 - floor) * done) * 100))
+  const shown = Math.round(pct)
+
+  return (
+    <div className={className}>
+      <div className="mb-1.5 flex items-baseline justify-between gap-3">
+        {label ? <span className="text-[11.5px] text-slate-400">{label}</span> : null}
+        <span className="data-mono text-[11.5px] text-slate-200">
+          {shown}%<span className="ml-1 text-slate-500">started</span>
+        </span>
+      </div>
+      <div
+        className={cn(
+          'overflow-hidden rounded-[2px] bg-white/[0.07]',
+          size === 'sm' ? 'h-1' : 'h-1.5',
+        )}
+        role="progressbar"
+        aria-valuenow={shown}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-label={label ?? 'Progress'}
+      >
+        <div
+          className={cn('h-full rounded-[2px] transition-[width] duration-500', toneSolid[tone])}
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+      {hint ? <div className="mt-1.5 text-[11.5px] leading-4 text-slate-500">{hint}</div> : null}
+    </div>
+  )
+}
+
+/**
+ * A paywall is a schedule, not a feature list. Three states: done, now, next.
+ * Used on billing, the player pass and the trial-ending surfaces so the reader can
+ * see exactly when a reminder fires and when money moves.
+ */
+export function MilestoneTimeline({
+  rows,
+  className,
+  tone = 'default',
+}: {
+  rows: { when: string; title: string; detail?: string; state: 'done' | 'now' | 'next' }[]
+  className?: string
+  tone?: 'default' | 'sheet'
+}) {
+  const sheet = tone === 'sheet'
+  return (
+    <ol className={cn('relative', className)}>
+      {rows.map((row, index) => {
+        const isLast = index === rows.length - 1
+        return (
+          <li key={`${row.when}-${row.title}`} className="relative flex gap-3 pb-3.5 last:pb-0">
+            <span className="relative flex w-2 shrink-0 justify-center" aria-hidden>
+              <span
+                className={cn(
+                  'mt-1 h-2 w-2 shrink-0 rounded-full',
+                  row.state === 'done'
+                    ? 'bg-sage-500'
+                    : row.state === 'now'
+                      ? 'bg-accent-500'
+                      : sheet
+                        ? 'border border-sheet-muted/50 bg-transparent'
+                        : 'border border-white/[0.28] bg-transparent',
+                )}
+              />
+              {!isLast ? (
+                <span
+                  className={cn(
+                    'absolute left-1/2 top-3.5 h-[calc(100%-6px)] w-px -translate-x-1/2',
+                    sheet ? 'bg-sheet-line/20' : 'bg-white/[0.1]',
+                  )}
+                />
+              ) : null}
+            </span>
+            <div className="min-w-0 flex-1 pb-1">
+              <p className="flex flex-wrap items-baseline gap-x-2 text-[11.5px] leading-4">
+                <span
+                  className={cn(
+                    'data-mono',
+                    row.state === 'done'
+                      ? sheet
+                        ? 'text-sheet-muted'
+                        : 'text-slate-500'
+                      : row.state === 'now'
+                        ? 'text-accent-300'
+                        : sheet
+                          ? 'text-sheet-muted'
+                          : 'text-slate-400',
+                  )}
+                >
+                  {row.when}
+                </span>
+                <span
+                  className={cn(
+                    'font-medium',
+                    sheet ? 'text-sheet-ink' : 'text-slate-200',
+                  )}
+                >
+                  {row.title}
+                </span>
+              </p>
+              {row.detail ? (
+                <p
+                  className={cn(
+                    'mt-0.5 text-[11.5px] leading-4',
+                    sheet ? 'text-sheet-muted' : 'text-slate-500',
+                  )}
+                >
+                  {row.detail}
+                </p>
+              ) : null}
+            </div>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
+/**
+ * The objection killer. Sits directly under a primary action, never in a distant
+ * FAQ: "no card", "cancel before <date>", "your data is kept".
+ */
+export function Reassurance({
+  items,
+  className,
+  tone = 'default',
+}: {
+  items: ReactNode[]
+  className?: string
+  tone?: 'default' | 'sheet'
+}) {
+  const sheet = tone === 'sheet'
+  return (
+    <ul className={cn('flex flex-wrap items-center gap-x-3 gap-y-1', className)}>
+      {items.map((item, index) => (
+        <li
+          key={index}
+          className={cn(
+            'flex items-center gap-1 text-[11.5px] leading-4',
+            sheet ? 'text-sheet-muted' : 'text-slate-500',
+          )}
+        >
+          <span
+            className={cn(
+              'h-1 w-1 rounded-full',
+              sheet ? 'bg-sheet-mark' : 'bg-sage-500',
+            )}
+            aria-hidden
+          />
+          {item}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** Quantified effort, replacing "quick setup": "3 fields, 30 seconds". */
+export function EffortBadge({
+  text,
+  icon,
+  className,
+}: {
+  text: string
+  icon?: ReactNode
+  className?: string
+}) {
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center gap-1.5 border border-white/[0.1] px-2 py-0.5 text-[11px] leading-4 text-slate-400',
+        className,
+      )}
+    >
+      {icon}
+      {text}
+    </span>
+  )
+}
+
+/**
+ * Loss aversion, used honestly: only on a surface where something really is at
+ * risk (history, roster, a paused bot). One per page.
+ */
+export function LossNotice({
+  title,
+  children,
+  className,
+}: {
+  title: string
+  children?: ReactNode
+  className?: string
+}) {
+  return (
+    <div
+      className={cn(
+        'border border-white/[0.08] border-l-2 border-l-warn-500/70 bg-white/[0.015] px-3.5 py-2.5',
+        className,
+      )}
+    >
+      <p className="text-[12.5px] font-medium text-warn-300">{title}</p>
+      {children ? (
+        <div className="mt-0.5 text-[12.5px] leading-5 text-slate-400">{children}</div>
+      ) : null}
+    </div>
+  )
+}
+
+/** Quiet placeholder for a panel that is still loading. Never a page-level spinner. */
+export function Skeleton({
+  lines = 3,
+  className,
+}: {
+  lines?: number
+  className?: string
+}) {
+  return (
+    <div className={cn('space-y-2', className)} aria-hidden>
+      {Array.from({ length: lines }).map((_, index) => (
+        <div
+          key={index}
+          className="skeleton h-3 rounded-[2px]"
+          style={{ width: `${100 - (index % 3) * 12}%` }}
+        />
+      ))}
+    </div>
+  )
+}

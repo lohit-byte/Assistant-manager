@@ -97,20 +97,6 @@ export default async function PlayerLandingPage() {
             <ArrowRight className="h-4 w-4" aria-hidden />
           </Link>
         }
-        terms={[
-          { term: 'Trial', value: '7 days free, full access' },
-          { term: 'Card', value: 'not needed for the trial' },
-          {
-            term: 'Then',
-            value: (
-              <>
-                $6/mo or $49/yr
-                <span className="block text-slate-500">₹299/mo or ₹2499/yr</span>
-              </>
-            ),
-          },
-          { term: 'Day 8', value: 'paused until you pay' },
-        ]}
       />
 
       {discordId ? (
@@ -128,22 +114,22 @@ export default async function PlayerLandingPage() {
             <div className="px-4 py-4 sm:px-5">
               {activePass ? (
                 <>
-                  <p className="text-[15px] leading-6 text-sheet-ink">
+                  <p className="text-[13px] leading-5 text-sheet-ink">
                     {isTrialPass(activePass)
                       ? `Free trial · ${trialDays ?? 0} days left`
                       : `Paid plan · ${activePass.kind === 'player_yearly' ? 'yearly' : 'monthly'}`}
                   </p>
-                  <p className="mt-1 text-[12.5px] leading-5 text-sheet-muted">
+                  <p className="mt-1 text-[12px] leading-5 text-sheet-muted">
                     Everything is unlocked — island plans, pings and maze discount DMs — until{' '}
                     {formatDate(activePass.expires_at)}.
                   </p>
                 </>
               ) : (
                 <>
-                  <p className="text-[15px] leading-6 text-sheet-ink">
+                  <p className="text-[13px] leading-5 text-sheet-ink">
                     Please subscribe to enable premium features.
                   </p>
-                  <p className="mt-1 text-[12.5px] leading-5 text-sheet-muted">
+                  <p className="mt-1 text-[12px] leading-5 text-sheet-muted">
                     {trialHistory
                       ? 'Your 7-day trial has ended. Your island plans are saved and resume as soon as a Player Pass is active.'
                       : 'Start the 7-day free trial below; no card is needed.'}
@@ -182,7 +168,7 @@ export default async function PlayerLandingPage() {
               }
             />
             <div className="px-4 py-3 sm:px-5">
-              <MazeTimeline moments={moments} />
+              <MazeTimeline moments={moments} eventStart={mazeEvent?.event_start} windows={mazeWindows} />
               <p className="mt-3 border-t border-sheet-line/12 pt-3 text-[11.5px] leading-4 text-sheet-muted">
                 Times are shown in your local timezone. The bot DMs you as each window opens, so a
                 window during the night is still waiting for you in the morning.
@@ -207,7 +193,7 @@ export default async function PlayerLandingPage() {
             <div className="px-4 py-3 sm:px-5">
               {nextEvent ? (
                 <>
-                  <p className="text-[15px] leading-6 text-sheet-ink">{nextEvent.title}</p>
+                  <p className="text-[13px] leading-5 text-sheet-ink">{nextEvent.title}</p>
                   <p className="mt-1 text-[12px] leading-5 text-sheet-muted">
                     <LocalDate value={nextEvent.event_start} mode="dateTime" /> →{' '}
                     <LocalDate value={nextEvent.event_end} mode="dateTime" />
@@ -272,7 +258,7 @@ export default async function PlayerLandingPage() {
 
           <div className="border border-white/[0.12] p-5">
             <p className="text-[11.5px] font-medium leading-4 text-slate-500">Server staff</p>
-            <h2 className="mt-1.5 font-display text-lg font-semibold tracking-tight text-slate-100">
+            <h2 className="mt-1.5 text-[13.5px] font-medium leading-5 text-slate-100">
               Run a team server?
             </h2>
             <p className="mt-2 max-w-[42ch] text-[13px] leading-5 text-slate-400">

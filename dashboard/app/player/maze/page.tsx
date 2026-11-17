@@ -50,20 +50,6 @@ export default async function PlayerMazePage() {
             <ArrowRight className="h-4 w-4" aria-hidden />
           </Link>
         }
-        terms={[
-          { term: 'Trial', value: '7 days free, full access' },
-          { term: 'Card', value: 'not needed for the trial' },
-          {
-            term: 'Then',
-            value: (
-              <>
-                $6/mo or $49/yr
-                <span className="block text-slate-500">₹299/mo or ₹2499/yr</span>
-              </>
-            ),
-          },
-          { term: 'Day 8', value: 'paused until you pay' },
-        ]}
       />
 
       <div className="grid gap-8 lg:grid-cols-[1.1fr_0.9fr] lg:items-start lg:gap-10">
@@ -92,7 +78,7 @@ export default async function PlayerMazePage() {
               }
             />
             <div className="px-4 py-3 sm:px-5">
-              <MazeTimeline moments={moments} />
+              <MazeTimeline moments={moments} eventStart={event?.event_start} windows={windows} />
               <p className="mt-3 border-t border-sheet-line/12 pt-3 text-[11.5px] leading-4 text-sheet-muted">
                 {event
                   ? 'Times are shown in your local timezone. Past windows stay on the sheet so you can see what you missed and what is next.'

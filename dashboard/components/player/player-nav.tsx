@@ -1,11 +1,16 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { usePathname } from 'next/navigation'
-import { LogOut, Moon, Sun } from 'lucide-react'
+import { ChevronDown, LogOut, Moon, Sun, User } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import { getDiscordUserId } from '@/lib/discord'
+import { listMyPasses } from '@/lib/player-data'
+import { isPassActive, isTrialPass, trialDaysLeft } from '@/lib/player-trial'
 import { useTheme } from '@/lib/theme'
+import { Badge } from '@/components/ui'
+import { Popover } from '@/components/overlays'
 import { boardButtonClass } from '@/components/player/player-sheet'
 import { Wordmark } from '@/components/brand'
 import { cn } from '@/lib/format'
@@ -14,21 +19,63 @@ const LINKS = [
   { href: '/player', label: 'Overview' },
   { href: '/player/maze', label: 'Maze' },
   { href: '/player/islands', label: 'Islands' },
-]
+] as const
+
+interface PassStatus {
+  trial: boolean
+  daysLeft: number | null
+}
 
 /**
- * Quiet chrome for the individual product: the board header, one size down. No glass, no
- * glow; the only colour is the square that marks the current page.
+ * The player app bar. Same board as the console, one size down: brand left, the player's
+ * pages as a tab rail on the same hairline as the header, status and account on the right.
+ * Navigation stays plain links (no client routing side effects); only the account menu is a
+ * popover, because it is a menu, not a page.
  */
 export default function PlayerNav() {
   const pathname = usePathname()
   const [signedIn, setSignedIn] = useState<boolean | null>(null)
+  const [status, setStatus] = useState<PassStatus | null | undefined>(undefined)
   const { resolved, setTheme } = useTheme()
 
   useEffect(() => {
+    let cancelled = false
     const supabase = createClient()
-    void supabase.auth.getSession().then(({ data }) => setSignedIn(Boolean(data.session)))
-  }, [])
+
+    void (async () => {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser()
+      if (cancelled) return
+      setSignedIn(Boolean(user))
+
+      const discordId = getDiscordUserId(user)
+      if (!discordId) {
+        setStatus(null)
+        return
+      }
+      try {
+        const passes = await listMyPasses(supabase, discordId)
+        if (cancelled) return
+        const now = new Date()
+        const active = passes
+          .filter((pass) => isPassActive(pass, now))
+          .sort((a, b) => (a.expires_at ?? '').localeCompare(b.expires_at ?? ''))
+          .at(-1)
+        setStatus(
+          active
+            ? { trial: isTrialPass(active), daysLeft: trialDaysLeft(active.expires_at, now) }
+            : null,
+        )
+      } catch {
+        if (!cancelled) setStatus(null)
+      }
+    })()
+
+    return () => {
+      cancelled = true
+    }
+  }, [pathname])
 
   const signOut = async () => {
     await createClient().auth.signOut()
@@ -38,103 +85,156 @@ export default function PlayerNav() {
   const isActive = (href: string) =>
     href === '/player' ? pathname === '/player' : pathname.startsWith(href)
 
+  const statusBadge = useMemo(() => {
+    if (status === undefined || signedIn === null) return null
+    if (!signedIn) return null
+    if (!status) return <Badge tone="slate" dot>Pass paused</Badge>
+    if (status.trial) {
+      return (
+        <Badge tone="purple" dot>
+          Trial{status.daysLeft !== null ? ` · ${status.daysLeft}d left` : ''}
+        </Badge>
+      )
+    }
+    return (
+      <Badge tone="green" dot>
+        Pass active
+      </Badge>
+    )
+  }, [signedIn, status])
+
+  const themeToggle = (
+    <button
+      type="button"
+      onClick={() => setTheme(resolved === 'dark' ? 'light' : 'dark')}
+      className="inline-flex h-9 w-9 items-center justify-center rounded-sm border border-white/[0.12] text-slate-400 transition-colors hover:border-white/[0.24] hover:text-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70"
+      aria-label={resolved === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+      title={resolved === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+    >
+      {resolved === 'dark' ? (
+        <Sun className="h-4 w-4" aria-hidden />
+      ) : (
+        <Moon className="h-4 w-4" aria-hidden />
+      )}
+    </button>
+  )
+
   return (
-    <header className="border-b border-white/[0.1] bg-ink-950">
+    <header className="sticky top-0 z-30 border-b border-white/[0.1] bg-ink-950">
       <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
-        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-3">
+        <div className="flex h-14 items-center justify-between gap-4">
           <div className="flex min-w-0 items-center gap-5">
             <Wordmark href="/player" subtitle="Player pass" />
-            <nav aria-label="Player" className="hidden items-center gap-1 sm:flex">
-              {LINKS.map((link) => {
-                const active = isActive(link.href)
-                return (
-                  <Link
-                    key={link.href}
-                    href={link.href}
-                    aria-current={active ? 'page' : undefined}
-                    className={cn(
-                      'relative px-2.5 py-2 text-[13px] font-medium transition-colors',
-                      active ? 'text-slate-50' : 'text-slate-400 hover:text-slate-100',
-                    )}
-                  >
-                    {link.label}
-                    <span
-                      aria-hidden
-                      className={cn(
-                        'absolute inset-x-2.5 -bottom-px h-px',
-                        active ? 'bg-accent-500' : 'bg-transparent',
-                      )}
-                    />
-                  </Link>
-                )
-              })}
+            <nav aria-label="Player pages" className="hidden min-w-0 md:block">
+              <ul className="flex h-14 items-stretch">
+                {LINKS.map((link) => {
+                  const active = isActive(link.href)
+                  return (
+                    <li key={link.href} className="flex">
+                      <Link
+                        href={link.href}
+                        aria-current={active ? 'page' : undefined}
+                        className={cn('tab-item', active && 'text-slate-100')}
+                      >
+                        {link.label}
+                        {active ? (
+                          <span
+                            aria-hidden
+                            className="absolute inset-x-2 -bottom-px h-0.5 bg-accent-500"
+                          />
+                        ) : null}
+                      </Link>
+                    </li>
+                  )
+                })}
+              </ul>
             </nav>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-2">
+            {statusBadge ? <span className="hidden sm:inline-flex">{statusBadge}</span> : null}
+            {themeToggle}
             {signedIn ? (
-              <>
-                <Link href="/player/hub" className={boardButtonClass('sm')}>
-                  My Player Hub
-                </Link>
-                <button
-                  type="button"
-                  onClick={signOut}
-                  className="inline-flex h-9 w-9 items-center justify-center border border-white/[0.14] text-slate-400 transition-colors hover:border-white/[0.24] hover:text-slate-100"
-                  aria-label="Sign out"
-                >
-                  <LogOut className="h-4 w-4" aria-hidden />
-                </button>
-              </>
+              <Popover
+                label="Account menu"
+                align="end"
+                trigger={
+                  <button
+                    type="button"
+                    className="inline-flex h-9 items-center gap-2 rounded-sm border border-white/[0.12] px-2.5 text-[12px] font-medium text-slate-300 transition-colors hover:border-white/[0.24] hover:text-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70"
+                  >
+                    <User className="h-4 w-4 text-slate-500" aria-hidden />
+                    <span className="hidden sm:inline">Account</span>
+                    <ChevronDown className="h-3.5 w-3.5 text-slate-500" aria-hidden />
+                  </button>
+                }
+              >
+                {(close) => (
+                  <div className="py-1">
+                    <p className="mono-label px-3 py-1.5">Account</p>
+                    <Link
+                      href="/player/hub"
+                      onClick={close}
+                      className="flex items-center px-3 py-2 text-[12.5px] text-slate-300 transition-colors hover:bg-white/[0.04] hover:text-slate-50 focus:outline-none focus-visible:bg-white/[0.04]"
+                    >
+                      Player Hub
+                    </Link>
+                    <Link
+                      href="/dashboard"
+                      onClick={close}
+                      className="flex items-center px-3 py-2 text-[12.5px] text-slate-300 transition-colors hover:bg-white/[0.04] hover:text-slate-50 focus:outline-none focus-visible:bg-white/[0.04]"
+                    >
+                      Console
+                    </Link>
+                    <div className="my-1 h-px bg-white/[0.07]" aria-hidden />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        close()
+                        void signOut()
+                      }}
+                      className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12.5px] text-slate-300 transition-colors hover:bg-white/[0.04] hover:text-slate-50 focus:outline-none focus-visible:bg-white/[0.04]"
+                    >
+                      <LogOut className="h-3.5 w-3.5 text-slate-500" aria-hidden />
+                      Sign out
+                    </button>
+                  </div>
+                )}
+              </Popover>
             ) : (
               <Link href="/player/hub" className={boardButtonClass('sm')}>
-                Sign in
+                {signedIn === false ? 'Sign in' : 'Player Hub'}
               </Link>
             )}
-            <button
-              type="button"
-              onClick={() => setTheme(resolved === 'dark' ? 'light' : 'dark')}
-              className="inline-flex h-9 w-9 items-center justify-center border border-white/[0.14] text-slate-400 transition-colors hover:border-white/[0.24] hover:text-slate-100"
-              aria-label={resolved === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              title={resolved === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-            >
-              {resolved === 'dark' ? (
-                <Sun className="h-4 w-4" aria-hidden />
-              ) : (
-                <Moon className="h-4 w-4" aria-hidden />
-              )}
-            </button>
-            <Link
-              href="/dashboard"
-              className="hidden px-2 py-2 text-[12px] font-medium text-slate-500 transition-colors hover:text-slate-200 sm:inline-flex"
-            >
-              Team dashboard
-            </Link>
           </div>
         </div>
 
         <nav
-          aria-label="Player sections"
-          className="-mx-1 flex items-center gap-1 overflow-x-auto pb-2 sm:hidden"
+          aria-label="Player pages"
+          className="-mx-4 overflow-x-auto border-t border-white/[0.07] px-4 md:hidden"
         >
-          {LINKS.map((link) => {
-            const active = isActive(link.href)
-            return (
-              <Link
-                key={link.href}
-                href={link.href}
-                aria-current={active ? 'page' : undefined}
-                className={cn(
-                  'whitespace-nowrap border px-2.5 py-1.5 text-[12.5px] font-medium transition-colors',
-                  active
-                    ? 'border-white/[0.16] text-slate-50'
-                    : 'border-transparent text-slate-400 hover:text-slate-200',
-                )}
-              >
-                {link.label}
-              </Link>
-            )
-          })}
+          <ul className="flex items-stretch">
+            {LINKS.map((link) => {
+              const active = isActive(link.href)
+              return (
+                <li key={link.href} className="flex">
+                  <Link
+                    href={link.href}
+                    aria-current={active ? 'page' : undefined}
+                    className={cn('tab-item', active && 'text-slate-100')}
+                  >
+                    {link.label}
+                    {active ? (
+                      <span
+                        aria-hidden
+                        className="absolute inset-x-2 -bottom-px h-0.5 bg-accent-500"
+                      />
+                    ) : null}
+                  </Link>
+                </li>
+              )
+            })}
+          </ul>
         </nav>
       </div>
     </header>

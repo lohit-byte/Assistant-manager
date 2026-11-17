@@ -1,32 +1,83 @@
 'use client'
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react'
+import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { ChevronDown, RefreshCw, Trash2 } from 'lucide-react'
+import { ChevronDown, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { useGuild } from '@/components/guild-shell'
-import { WarAliasPingButton, WarRowActionsCell, WarRowDrawer } from '@/components/war-row-actions'
+import { ADD_ALIAS_FIRST_LINE, WarAliasPingButton } from '@/components/war-row-actions'
 import {
-  Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState,
-  Field, PageHeader, Spinner, TextInput, type Tone,
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardBody,
+  CardHeader,
+  EmptyState,
+  Field,
+  PageHeader,
+  Select,
+  Skeleton,
+  TextInput,
+  buttonClass,
+  type Tone,
 } from '@/components/ui'
+import { BarChart, BreakdownBar, ChartFrame, type ChartDatum } from '@/components/charts'
 import {
-  addWarning, deleteWarning, getWar, getWarSettings, listAliases, listTeamPlayers,
-  listWarnings, listWarLogs, saveWarSettings, saveWarTeamRole, sendWarPing, updateWar,
+  DataTable,
+  DataToolbar,
+  BulkBar,
+  useDataTable,
+  type Column,
+} from '@/components/data-table'
+import { ConfirmDialog, Modal, Tabs } from '@/components/overlays'
+import {
+  addWarning,
+  deleteWarning,
+  getWar,
+  getWarSettings,
+  listAliases,
+  listTeamPlayers,
+  listWarnings,
+  listWarLogs,
+  saveWarSettings,
+  saveWarTeamRole,
+  sendWarPing,
+  updateWar,
 } from '@/lib/data'
 import {
-  addToMissingBlockReason, computeAttendance, type AttendanceRow, type AttendanceStatus,
+  addToMissingBlockReason,
+  computeAttendance,
+  type AttendanceRow,
+  type AttendanceStatus,
 } from '@/lib/attendance'
 import { computeRatings, type RatingRow } from '@/lib/rating'
 import { createClient } from '@/lib/supabase/client'
 import { useToast } from '@/lib/toast'
-import { DEFAULT_ATTACKS_REQUIRED, MAX_ATTACKS_REQUIRED } from '@/lib/constants'
 import {
-  formatDateTime, formatDuration, getWarWindow, isSnowflake, playerLabel, warPhaseLabel,
+  DEFAULT_ATTACKS_REQUIRED,
+  MAX_ATTACKS_REQUIRED,
+} from '@/lib/constants'
+import {
+  formatDateTime,
+  formatDuration,
+  getWarWindow,
+  isSnowflake,
+  playerLabel,
+  toDate,
+  warPhaseLabel,
 } from '@/lib/format'
 import { useNow } from '@/lib/hooks'
-import type { War, WarLog, WarSettings, Warning, Alias } from '@/lib/types'
+import type { Alias, Id, War, WarEntry, WarLog, WarSettings, Warning } from '@/lib/types'
 
-type Feedback = { tone: 'green' | 'red'; text: string } | null
+type WarTab = 'attendance' | 'ratings' | 'warnings' | 'log'
 
 function gradeTone(grade: string): Tone {
   switch (grade) {
@@ -78,11 +129,7 @@ function entryId(entry: unknown): string | null {
 }
 
 /** Name or Discord-id match against a war list, tolerant of legacy plain-string entries. */
-function listMatchesPlayer(
-  entries: unknown,
-  names: Set<string>,
-  discordId: string,
-): boolean {
+function listMatchesPlayer(entries: unknown, names: Set<string>, discordId: string): boolean {
   if (!Array.isArray(entries)) return false
   return entries.some((entry) => {
     const name = entryName(entry).trim().toLowerCase()
@@ -120,6 +167,10 @@ function LiveTimer({ endTime }: { endTime: Date | null }) {
   )
 }
 
+type AddResolution =
+  | { ok: true; entry: WarEntry; label: string }
+  | { ok: false; reason: string }
+
 export default function WarPage() {
   const { guildId, isStaff, teams, canManageChannel } = useGuild()
   const router = useRouter()
@@ -132,30 +183,43 @@ export default function WarPage() {
 
   const [availableChannels, setAvailableChannels] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
   const [war, setWar] = useState<War | null>(null)
   const [warLogs, setWarLogs] = useState<WarLog[]>([])
   const [ratings, setRatings] = useState<RatingRow[]>([])
   const now = useNow(15000)
 
-  const [settings, setSettings] = useState<WarSettings>({ guild_id: guildId, attacks_required: DEFAULT_ATTACKS_REQUIRED, exempt_absent: true })
+  const [settings, setSettings] = useState<WarSettings>({
+    guild_id: guildId,
+    attacks_required: DEFAULT_ATTACKS_REQUIRED,
+    exempt_absent: true,
+  })
   const [warnings, setWarnings] = useState<Warning[]>([])
   const [aliases, setAliases] = useState<Alias[]>([])
   const [rosterIds, setRosterIds] = useState<string[]>([])
   const [counts, setCounts] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState<string | null>(null)
-  const [feedback, setFeedback] = useState<Feedback>(null)
+  const [feedback, setFeedback] = useState<string | null>(null)
 
   const [aliasesLoaded, setAliasesLoaded] = useState(false)
   const [missingAlias, setMissingAlias] = useState('')
-  // The one open row drawer (by player key, never rendered) and its in-progress warning.
-  const [drawer, setDrawer] = useState<{ key: string; warn: boolean } | null>(null)
-  const [drawerReason, setDrawerReason] = useState('')
-  // The one row whose warning ping is in flight (by player key, never rendered).
   const [pinging, setPinging] = useState<string | null>(null)
   const nudged = useRef(false)
   const [teamRole, setTeamRole] = useState('')
+
+  const [tab, setTab] = useState<WarTab>('attendance')
+  const [statusFilter, setStatusFilter] = useState('')
+  const [gradeFilter, setGradeFilter] = useState('')
+  const [logSourceFilter, setLogSourceFilter] = useState('')
+
+  /* Overlays: one row-action dialog, one warning form, one bulk confirmation. */
+  const [rowModal, setRowModal] = useState<AttendanceRow | null>(null)
+  const [rowWarnOpen, setRowWarnOpen] = useState(false)
+  const [rowWarnReason, setRowWarnReason] = useState('')
+  const [warningModalOpen, setWarningModalOpen] = useState(false)
   const [warningId, setWarningId] = useState('')
   const [warningReason, setWarningReason] = useState('')
+  const [confirmBulkRemove, setConfirmBulkRemove] = useState(false)
 
   // Load available channels
   useEffect(() => {
@@ -165,7 +229,7 @@ export default function WarPage() {
       // final board and missing list remain visible until the next war starts.
       const { data } = await supabase.from('wars').select('channel_id').eq('guild_id', guildId)
       if (data) {
-        const uniqueIds = Array.from(new Set(data.map(d => String(d.channel_id))))
+        const uniqueIds = Array.from(new Set(data.map((d) => String(d.channel_id))))
         setAvailableChannels(uniqueIds)
         if (!channelId && uniqueIds.length > 0) router.replace(`?channel=${uniqueIds[0]}`)
       }
@@ -177,6 +241,8 @@ export default function WarPage() {
   const load = useCallback(
     async (mode: 'initial' | 'refresh' = 'initial') => {
       if (mode === 'initial') setLoading(true)
+      else setRefreshing(true)
+      setFeedback(null)
       const supabase = createClient()
       try {
         // Fetch Global Settings, Warnings, and Aliases
@@ -195,7 +261,14 @@ export default function WarPage() {
           const nextWar = await getWar(supabase, channelId)
           setWar(nextWar)
           if (nextWar) {
-            setCounts(Object.fromEntries(Object.entries(nextWar.attack_counts ?? {}).map(([name, value]) => [name.toLowerCase(), String(value)])))
+            setCounts(
+              Object.fromEntries(
+                Object.entries(nextWar.attack_counts ?? {}).map(([name, value]) => [
+                  name.toLowerCase(),
+                  String(value),
+                ]),
+              ),
+            )
             setTeamRole(nextWar.team_role_id ? String(nextWar.team_role_id) : '')
           }
 
@@ -203,7 +276,9 @@ export default function WarPage() {
 
           const [nextWarLogs, nextRoster] = await Promise.all([
             listWarLogs(supabase, channelId, nextWar?.war_start ?? null, 25).catch(() => []),
-            team ? listTeamPlayers(supabase, [team.id]).catch(() => []) : Promise.resolve([]),
+            team
+              ? listTeamPlayers(supabase, [team.id]).catch(() => [])
+              : Promise.resolve([]),
           ])
           setWarLogs(nextWarLogs)
           setRosterIds(nextRoster.map((player) => String(player.discord_id)))
@@ -220,18 +295,23 @@ export default function WarPage() {
           setRosterIds([])
         }
       } catch (caught) {
-        setFeedback({ tone: 'red', text: 'Could not load war data.' })
+        setFeedback(
+          caught instanceof Error ? caught.message : 'Could not load war data.',
+        )
       } finally {
         setLoading(false)
+        setRefreshing(false)
       }
     },
     [guildId, channelId, teams],
   )
 
-  useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    void load()
+  }, [load])
 
   const warWindow = getWarWindow(war)
-  const missing = war?.missing_list ?? []
+  const missing = useMemo<WarEntry[]>(() => war?.missing_list ?? [], [war])
   const excused = war?.absent_list ?? []
   const required = settings.attacks_required
   const attendance = useMemo(
@@ -266,31 +346,356 @@ export default function WarPage() {
   // Aliases whose player has no row in the attendance table (guests, loans, roster changes).
   const aliasesWithoutRow = useMemo(() => {
     const rowIds = new Set(
-      attendance.rows.filter((row) => row.discordId !== null).map((row) => String(row.discordId)),
+      attendance.rows
+        .filter((row) => row.discordId !== null)
+        .map((row) => String(row.discordId)),
     )
     const rowNames = new Set(attendance.rows.map((row) => row.alias.trim().toLowerCase()))
     return aliases.filter(
       (alias) =>
-        !rowIds.has(String(alias.discord_id)) && !rowNames.has(alias.alias_name.trim().toLowerCase()),
+        !rowIds.has(String(alias.discord_id)) &&
+        !rowNames.has(alias.alias_name.trim().toLowerCase()),
     )
   }, [aliases, attendance.rows])
+
+  const rowKey = (row: AttendanceRow) =>
+    row.discordId !== null ? `id:${String(row.discordId)}` : `name:${row.alias.toLowerCase()}`
+
+  const ratingKey = (row: RatingRow) =>
+    row.discordId !== null ? `id:${String(row.discordId)}` : `name:${row.alias.toLowerCase()}`
+
+  const attackChart = useMemo<ChartDatum[]>(() => {
+    const start = warWindow.start
+    if (!start) return []
+    const elapsedHours = Math.max(1, Math.ceil((now.getTime() - start.getTime()) / 3_600_000))
+    const span = Math.min(48, elapsedHours)
+    const buckets = Array.from({ length: span }, (_, index) => ({
+      label: `+${index}h`,
+      value: 0,
+    }))
+    for (const log of warLogs) {
+      if (log.attacks <= 0) continue
+      const created = toDate(log.created_at)
+      if (!created) continue
+      const offset = Math.floor((created.getTime() - start.getTime()) / 3_600_000)
+      if (offset < 0 || offset >= span) continue
+      buckets[offset].value += log.attacks
+    }
+    return buckets
+  }, [warWindow.start, warLogs, now])
+
+  const attackChartTotal = useMemo(
+    () => attackChart.reduce((total, bucket) => total + bucket.value, 0),
+    [attackChart],
+  )
+
+  const attendanceSegments = [
+    { label: 'Done', value: attendance.summary.done, tone: 'green' as const },
+    { label: 'Partial', value: attendance.summary.partial, tone: 'amber' as const },
+    { label: 'Not reported', value: attendance.summary.none, tone: 'red' as const },
+    { label: 'Excused', value: attendance.summary.excused, tone: 'blue' as const },
+  ]
+  const reportedCount = attendance.summary.done + attendance.summary.partial
+
+  /* ------------------------------------------------------------------ writes */
+
+  const applyWar = (patch: Partial<War>) =>
+    setWar((current) => (current ? { ...current, ...patch } : current))
+
+  const playerNamesFor = (alias: Alias, fallbackName?: string): Set<string> => {
+    const names = new Set<string>()
+    for (const entry of aliases) {
+      if (String(entry.discord_id) === String(alias.discord_id)) {
+        names.add(entry.alias_name.trim().toLowerCase())
+      }
+    }
+    if (fallbackName) names.add(fallbackName.trim().toLowerCase())
+    names.add(alias.alias_name.trim().toLowerCase())
+    return names
+  }
+
+  const attacksForNames = (names: Set<string>): number => {
+    let attacks = 0
+    for (const [name, value] of Object.entries(war?.attack_counts ?? {})) {
+      if (!names.has(name.trim().toLowerCase())) continue
+      const count = Number(value)
+      if (Number.isFinite(count) && count > 0) attacks += count
+    }
+    return attacks
+  }
+
+  /** Mirror of the bot's own refusals, used before any optimistic write. */
+  const resolveMissingAdd = (target: {
+    alias: string
+    discordId: Id | null
+  }): AddResolution => {
+    if (!war) return { ok: false, reason: 'No war is loaded for this channel.' }
+    const alias =
+      (target.discordId !== null
+        ? aliases.find((entry) => String(entry.discord_id) === String(target.discordId))
+        : undefined) ??
+      aliases.find((entry) => entry.alias_name.toLowerCase() === target.alias.toLowerCase())
+    if (!alias) return { ok: false, reason: 'No alias for this player yet.' }
+
+    const playerNames = playerNamesFor(alias, target.alias)
+    const playerId = String(alias.discord_id)
+    const attacks = attacksForNames(playerNames)
+
+    if (settings.exempt_absent && listMatchesPlayer(excused, playerNames, playerId)) {
+      return { ok: false, reason: `${alias.alias_name} is excused for this war.` }
+    }
+    if (required > 0 && attacks >= required) {
+      return { ok: false, reason: `${alias.alias_name} already reported ${attacks}/${required}.` }
+    }
+    if (listMatchesPlayer(missing, playerNames, playerId)) {
+      return { ok: false, reason: `${alias.alias_name} is already on the missing list.` }
+    }
+    return {
+      ok: true,
+      entry: { name: alias.alias_name.toLowerCase(), id: alias.discord_id },
+      label: alias.alias_name,
+    }
+  }
+
+  const restoreMissing = async (list: WarEntry[]) => {
+    if (!channelId) return
+    try {
+      await updateWar(createClient(), channelId, { missing_list: list })
+      await load('refresh')
+      toast.info('Missing list restored.', 'The bot treats the roster exactly as it did before.')
+    } catch (caught) {
+      toast.error(
+        'Could not restore the missing list.',
+        caught instanceof Error ? caught.message : undefined,
+      )
+    }
+  }
+
+  /**
+   * One writer for the missing list. The list renders immediately (attendance derives from the
+   * war row), reconciles against the server, and rolls back on failure. Reversible changes get
+   * an Undo that writes the previous list back.
+   */
+  const commitMissingList = async ({
+    next,
+    previous,
+    message,
+    detail,
+    undoLabel,
+  }: {
+    next: WarEntry[]
+    previous: WarEntry[]
+    message: string
+    detail?: string
+    undoLabel?: string
+  }) => {
+    if (!channelId) return
+    const snapshot = missing
+    applyWar({ missing_list: next })
+    setBusy('missing')
+    try {
+      await updateWar(createClient(), channelId, { missing_list: next })
+      await load('refresh')
+      toast.success(
+        message,
+        detail,
+        undoLabel && previous
+          ? { label: undoLabel, onClick: () => void restoreMissing(previous) }
+          : undefined,
+      )
+    } catch (caught) {
+      applyWar({ missing_list: snapshot })
+      toast.error(
+        'Could not update the missing list.',
+        caught instanceof Error ? caught.message : undefined,
+      )
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const addMissing = async (target: { alias: string; discordId: Id | null }) => {
+    const resolution = resolveMissingAdd(target)
+    if (!resolution.ok) {
+      toast.warn('Not added to missing', resolution.reason)
+      return
+    }
+    setMissingAlias('')
+    setRowModal(null)
+    setRowWarnOpen(false)
+    await commitMissingList({
+      next: [...missing, resolution.entry],
+      previous: missing,
+      message: `${resolution.label} added to the missing list.`,
+      detail: 'The bot’s war check now counts them as short.',
+      undoLabel: 'Undo',
+    })
+  }
+
+  const addManyToMissing = async (targets: Array<{ alias: string; discordId: Id | null }>) => {
+    const additions: WarEntry[] = []
+    let skipped = 0
+    for (const target of targets) {
+      const resolution = resolveMissingAdd(target)
+      if (resolution.ok) additions.push(resolution.entry)
+      else skipped += 1
+    }
+    if (additions.length === 0) {
+      toast.warn(
+        'Nothing added',
+        skipped > 0
+          ? `${skipped} could not be added: already listed, excused, or already reported.`
+          : 'Select at least one player first.',
+      )
+      return
+    }
+    await commitMissingList({
+      next: [...missing, ...additions],
+      previous: missing,
+      message: `${additions.length} added to the missing list.`,
+      detail:
+        skipped > 0
+          ? `${skipped} skipped: already listed, excused, or already reported.`
+          : 'The bot’s war check counts them as short.',
+      undoLabel: 'Undo',
+    })
+  }
+
+  const matchesRowPredicate = (rows: AttendanceRow[]) => {
+    const names = new Set<string>()
+    const ids = new Set<string>()
+    for (const row of rows) {
+      names.add(row.alias.trim().toLowerCase())
+      if (row.discordId !== null) ids.add(String(row.discordId))
+      for (const alias of aliases) {
+        if (row.discordId !== null && String(alias.discord_id) === String(row.discordId)) {
+          names.add(alias.alias_name.trim().toLowerCase())
+        }
+      }
+    }
+    return (entry: unknown): boolean => {
+      const name = entryName(entry).trim().toLowerCase()
+      if (name && names.has(name)) return true
+      const id = entryId(entry)
+      return id !== null && ids.has(id)
+    }
+  }
+
+  const removeMissing = async (rows: AttendanceRow[]) => {
+    if (!rows.length) return
+    const matches = matchesRowPredicate(rows)
+    const next = missing.filter((entry) => !matches(entry))
+    if (next.length === missing.length) return
+    setRowModal(null)
+    await commitMissingList({
+      next,
+      previous: missing,
+      message:
+        rows.length === 1
+          ? `Removed ${rows[0].alias} from the missing list.`
+          : `Removed ${rows.length} players from the missing list.`,
+      detail: 'Attack reports stay in the log; the bot stops chasing them.',
+      undoLabel: 'Undo',
+    })
+  }
+
+  const recordWarning = async (discordId: Id, reason: string, label: string) => {
+    const snapshot = warnings
+    const optimistic: Warning = {
+      id: -Date.now(),
+      guild_id: guildId,
+      discord_id: discordId,
+      reason,
+      issued_by: null,
+      created_at: new Date().toISOString(),
+    }
+    setWarnings((current) => [optimistic, ...current])
+    setBusy('warning')
+    try {
+      await addWarning(createClient(), guildId, String(discordId), reason, null)
+      setWarnings(await listWarnings(createClient(), guildId))
+      setWarningId('')
+      setWarningReason('')
+      setRowWarnOpen(false)
+      setRowWarnReason('')
+      toast.success(
+        'Warning recorded.',
+        `${label} · Staff records only; the bot does not message the player automatically.`,
+      )
+      return true
+    } catch (caught) {
+      setWarnings(snapshot)
+      toast.error(
+        'Could not record the warning.',
+        caught instanceof Error ? caught.message : undefined,
+      )
+      return false
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const submitWarning = async () => {
+    const target = aliases.find((entry) => String(entry.id) === warningId)
+    if (!target) {
+      toast.warn('Pick a player', 'Choose who the warning is for.')
+      return
+    }
+    const saved = await recordWarning(target.discord_id, warningReason, target.alias_name)
+    if (saved) setWarningModalOpen(false)
+  }
+
+  const warnFromRowModal = async () => {
+    if (!rowModal || rowModal.discordId === null) return
+    await recordWarning(
+      rowModal.discordId,
+      rowWarnReason,
+      playerLabel(rowModal.alias, aliases, rowModal.discordId),
+    )
+  }
+
+  const removeWarning = async (warning: Warning) => {
+    const snapshot = warnings
+    setWarnings((current) => current.filter((item) => item.id !== warning.id))
+    try {
+      await deleteWarning(createClient(), guildId, warning.id)
+      toast.success('Warning removed.', 'It is deleted from this server’s warning list.')
+    } catch (caught) {
+      setWarnings(snapshot)
+      toast.error(
+        'Could not remove the warning.',
+        caught instanceof Error ? caught.message : undefined,
+      )
+    }
+  }
 
   const saveSettings = async () => {
     setBusy('settings')
     try {
-      await saveWarSettings(createClient(), guildId, { attacks_required: settings.attacks_required, exempt_absent: settings.exempt_absent })
+      await saveWarSettings(createClient(), guildId, {
+        attacks_required: settings.attacks_required,
+        exempt_absent: settings.exempt_absent,
+      })
       toast.success(
         'War settings saved.',
         `Every team in this server now needs ${settings.attacks_required} attacks per player to count as complete.`,
       )
-    } catch (caught) { setFeedback({ tone: 'red', text: 'Could not save.' }) } finally { setBusy(null) }
+    } catch (caught) {
+      toast.error(
+        'Could not save war settings.',
+        caught instanceof Error ? caught.message : undefined,
+      )
+    } finally {
+      setBusy(null)
+    }
   }
 
   const saveTeamRole = async () => {
     if (!channelId || !war) return
     const roleId = teamRole.trim()
     if (roleId && !isSnowflake(roleId)) {
-      return setFeedback({ tone: 'red', text: 'Enter a valid Discord role ID (17–20 digits), or leave it empty.' })
+      toast.warn('Check the role ID', 'Enter a valid Discord role ID (17–20 digits), or leave it empty.')
+      return
     }
     setBusy('team-role')
     try {
@@ -309,140 +714,10 @@ export default function WarPage() {
         toast.success('Team role cleared.', 'Announcements in this channel fall back to @here.')
       }
     } catch (caught) {
-      setFeedback({ tone: 'red', text: 'Could not save the team role.' })
-    } finally {
-      setBusy(null)
-    }
-  }
-
-  const addMissing = async (target: { alias: string; discordId: string | number | null }) => {
-    if (!war || !channelId) return
-    const alias =
-      (target.discordId !== null
-        ? aliases.find((entry) => String(entry.discord_id) === String(target.discordId))
-        : undefined) ?? aliases.find((entry) => entry.alias_name.toLowerCase() === target.alias.toLowerCase())
-    if (!alias) return
-    // Look at every alias of that player so a second alias row cannot slip a reported player in.
-    const playerAliases = aliases.filter((entry) => String(entry.discord_id) === String(alias.discord_id))
-    const playerNames = new Set(playerAliases.map((entry) => entry.alias_name.toLowerCase()))
-    playerNames.add(target.alias.toLowerCase())
-    const playerId = String(alias.discord_id)
-    let attacks = 0
-    for (const [name, value] of Object.entries(war.attack_counts ?? {})) {
-      if (!playerNames.has(name.trim().toLowerCase())) continue
-      const count = Number(value)
-      if (Number.isFinite(count) && count > 0) attacks += count
-    }
-    // Never add a player the bot would not consider short: excused players and players who
-    // already reported enough attacks are refused before any write.
-    if (settings.exempt_absent && listMatchesPlayer(excused, playerNames, playerId)) {
-      return setFeedback({ tone: 'red', text: `${alias.alias_name} is excused for this war — not added to missing.` })
-    }
-    if (required > 0 && attacks >= required) {
-      return setFeedback({ tone: 'red', text: `${alias.alias_name} already reported ${attacks}/${required} — not added to missing.` })
-    }
-    if (listMatchesPlayer(missing, playerNames, playerId)) {
-      return setFeedback({ tone: 'red', text: `${alias.alias_name} is already on the missing list.` })
-    }
-    setBusy('missing')
-    try {
-      const nextMissing = [...missing, { name: alias.alias_name.toLowerCase(), id: alias.discord_id }]
-      await updateWar(createClient(), channelId, { missing_list: nextMissing })
-      setMissingAlias('')
-      setDrawer(null)
-      await load('refresh')
-      toast.success(
-        `${alias.alias_name} added to the missing list.`,
-        'The bot’s war check now counts them as short.',
+      toast.error(
+        'Could not save the team role.',
+        caught instanceof Error ? caught.message : undefined,
       )
-    } catch (caught) {
-      setFeedback({ tone: 'red', text: 'Could not update the missing list.' })
-    } finally {
-      setBusy(null)
-    }
-  }
-
-  const removeMissing = async (row: AttendanceRow) => {
-    if (!channelId) return
-    const playerAliases = aliases.filter(
-      (entry) => row.discordId !== null && String(entry.discord_id) === String(row.discordId),
-    )
-    const playerNames = new Set(playerAliases.map((entry) => entry.alias_name.toLowerCase()))
-    playerNames.add(row.alias.toLowerCase())
-    const playerId = row.discordId !== null ? String(row.discordId) : null
-    // A player can sit on the list under another alias of theirs, so match names and id.
-    const matchesRow = (entry: unknown): boolean => {
-      const name = entryName(entry).trim().toLowerCase()
-      if (name !== '' && playerNames.has(name)) return true
-      return playerId !== null && entryId(entry) === playerId
-    }
-    setBusy(`missing-${row.alias}`)
-    try {
-      await updateWar(createClient(), channelId, {
-        missing_list: missing.filter((entry) => !matchesRow(entry)),
-      })
-      await load('refresh')
-      toast.success(
-        `Removed ${row.alias} from the missing list.`,
-        'This only edits the missing list; attack reports stay in the log.',
-      )
-    } catch (caught) {
-      setFeedback({ tone: 'red', text: 'Could not update the missing list.' })
-    } finally {
-      setBusy(null)
-    }
-  }
-
-  const submitWarning = async () => {
-    const target = aliases.find((entry) => String(entry.id) === warningId)
-    if (!target) return setFeedback({ tone: 'red', text: 'Please select a player to warn.' })
-    setBusy('warning')
-    try {
-      await addWarning(createClient(), guildId, String(target.discord_id), warningReason, null)
-      setWarnings(await listWarnings(createClient(), guildId))
-      setWarningId(''); setWarningReason('')
-      toast.success(
-        'Warning recorded.',
-        'Appears in Recorded warnings below. The bot does not message the player automatically.',
-      )
-    } catch (e) { setFeedback({ tone: 'red', text: 'Could not record warning.' }) } finally { setBusy(null) }
-  }
-
-  /* Row drawer: one open at a time, keyed by player (never rendered or used as a DOM id). */
-  const rowKey = (row: AttendanceRow) =>
-    row.discordId !== null ? `id:${String(row.discordId)}` : `name:${row.alias.toLowerCase()}`
-
-  const closeDrawer = (returnFocusTo?: string) => {
-    setDrawer(null)
-    setDrawerReason('')
-    if (returnFocusTo) {
-      requestAnimationFrame(() => document.getElementById(returnFocusTo)?.focus())
-    }
-  }
-
-  const toggleDrawer = (row: AttendanceRow, plusId: string) => {
-    if (drawer?.key === rowKey(row)) return closeDrawer(plusId)
-    setDrawer({ key: rowKey(row), warn: false })
-    setDrawerReason('')
-    if (row.discordId === null) {
-      // A legacy name-only row has no Discord user behind it: nothing to act on until it has one.
-      toast.warn('Add an alias first', '!alias add @user <name>')
-    }
-  }
-
-  const warnFromRow = async (row: AttendanceRow, plusId: string) => {
-    if (row.discordId === null) return
-    setBusy('row-warning')
-    try {
-      await addWarning(createClient(), guildId, String(row.discordId), drawerReason, null)
-      setWarnings(await listWarnings(createClient(), guildId))
-      closeDrawer(plusId)
-      toast.success(
-        'Warning recorded.',
-        'Appears in Recorded warnings. The bot does not message the player automatically.',
-      )
-    } catch (e) {
-      setFeedback({ tone: 'red', text: 'Could not record warning.' })
     } finally {
       setBusy(null)
     }
@@ -471,24 +746,335 @@ export default function WarPage() {
         `${row.alias} will be pinged.`,
         'The bot posts an @mention in this war channel within about 20 seconds.',
       )
-    } catch (e) {
-      setFeedback({ tone: 'red', text: 'Could not send the warning ping.' })
+    } catch (caught) {
+      toast.error(
+        'Could not send the warning ping.',
+        caught instanceof Error ? caught.message : undefined,
+      )
     } finally {
       setPinging(null)
     }
   }
 
-  const removeWarning = async (id: number) => {
-    setBusy(`warn-${id}`)
-    try {
-      await deleteWarning(createClient(), guildId, id)
-      setWarnings((current) => current.filter((w) => w.id !== id))
-      toast.success('Warning removed.', 'It is deleted from this server’s warning list.')
-    } finally {
-      setBusy(null)
-    }
-  }
+  /* --------------------------------------------------------------- tables */
 
+  const attendanceColumns: Column<AttendanceRow>[] = (() => {
+    const columns: Column<AttendanceRow>[] = [
+      {
+        key: 'player',
+        header: 'Player',
+        sortable: true,
+        value: (row) => playerLabel(row.alias, aliases, row.discordId),
+        cell: (row) => {
+          const key = rowKey(row)
+          const showPing =
+            warWindow.active &&
+            isStaff &&
+            row.discordId !== null &&
+            (row.status === 'partial' || row.status === 'none')
+          return (
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="min-w-0 truncate text-slate-200">
+                {playerLabel(row.alias, aliases, row.discordId)}
+              </span>
+              {row.onMissingList ? (
+                <span className="shrink-0 text-[11px] text-warn-300">listed</span>
+              ) : null}
+              {showPing ? (
+                <WarAliasPingButton
+                  alias={row.alias}
+                  busy={pinging === key}
+                  onClick={() => void pingFromRow(row)}
+                />
+              ) : null}
+            </span>
+          )
+        },
+      },
+      {
+        key: 'attacks',
+        header: 'Attacks',
+        align: 'right',
+        sortable: true,
+        value: (row) => row.attacks,
+        cell: (row) => (
+          <span className="data-mono text-[12.5px] text-slate-300">
+            {row.attacks}/{row.required}
+          </span>
+        ),
+      },
+      {
+        key: 'status',
+        header: 'Status',
+        sortable: true,
+        value: (row) => row.status,
+        cell: (row) => {
+          const meta = ATTENDANCE_STATUS[row.status]
+          return (
+            <Badge tone={meta.tone} dot>
+              {meta.label}
+            </Badge>
+          )
+        },
+      },
+    ]
+
+    if (canManage && warWindow.active) {
+      columns.push({
+        key: 'actions',
+        header: 'Actions',
+        align: 'right',
+        cell: (row) => (
+          <span className="flex items-center justify-end gap-1" data-row-ignore>
+            <button
+              type="button"
+              onClick={() => {
+                setRowWarnOpen(false)
+                setRowWarnReason('')
+                setRowModal(row)
+              }}
+              aria-label={`Actions for ${playerLabel(row.alias, aliases, row.discordId)}`}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-sm border border-transparent text-slate-500 transition-colors hover:border-white/[0.14] hover:text-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden />
+            </button>
+            {row.onMissingList ? (
+              <button
+                type="button"
+                onClick={() => void removeMissing([row])}
+                aria-label={`Remove ${row.alias} from the missing list`}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-sm border border-transparent text-slate-500 transition-colors hover:border-white/[0.14] hover:text-danger-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden />
+              </button>
+            ) : null}
+          </span>
+        ),
+      })
+    }
+    return columns
+  })()
+
+  const ratingColumns: Column<RatingRow>[] = [
+      {
+        key: 'rank',
+        header: '#',
+        value: (row) => rankedRatings.findIndex((entry) => ratingKey(entry) === ratingKey(row)) + 1,
+        cell: (row) => (
+          <span className="data-mono text-[11.5px] text-slate-600">
+            {rankedRatings.findIndex((entry) => ratingKey(entry) === ratingKey(row)) + 1}
+          </span>
+        ),
+      },
+      {
+        key: 'player',
+        header: 'Player',
+        sortable: true,
+        value: (row) => playerLabel(row.alias, aliases, row.discordId),
+        cell: (row) => (
+          <span className="truncate text-slate-200">
+            {playerLabel(row.alias, aliases, row.discordId)}
+          </span>
+        ),
+      },
+      {
+        key: 'score',
+        header: 'Score',
+        sortable: true,
+        value: (row) => row.score,
+        cell: (row) => (
+          <span className="flex items-center gap-2">
+            <span className="data-mono text-[13px] text-slate-100">{row.score}</span>
+            <Badge tone={gradeTone(row.grade)}>{row.grade}</Badge>
+          </span>
+        ),
+      },
+      {
+        key: 'attacks',
+        header: 'Attacks',
+        align: 'right',
+        sortable: true,
+        value: (row) => row.attacks,
+        cell: (row) => (
+          <span className="data-mono text-[12.5px] text-slate-400">
+            {row.attacks}/{row.required}
+          </span>
+        ),
+      },
+  ]
+
+  const warningColumns: Column<Warning>[] = (() => {
+    const columns: Column<Warning>[] = [
+      {
+        key: 'player',
+        header: 'Player',
+        sortable: true,
+        value: (warning) => playerLabel(null, aliases, warning.discord_id),
+        cell: (warning) => (
+          <span className="truncate text-slate-200">
+            {playerLabel(null, aliases, warning.discord_id)}
+          </span>
+        ),
+      },
+      {
+        key: 'reason',
+        header: 'Reason',
+        sortable: true,
+        value: (warning) => warning.reason ?? '',
+        cell: (warning) => (
+          <span className="text-slate-400">{warning.reason?.trim() || 'No reason recorded'}</span>
+        ),
+      },
+      {
+        key: 'created',
+        header: 'Recorded',
+        align: 'right',
+        sortable: true,
+        value: (warning) => (warning.created_at ? new Date(warning.created_at).getTime() : 0),
+        cell: (warning) => (
+          <span className="data-mono text-[11.5px] text-slate-500">
+            {formatDateTime(warning.created_at)}
+          </span>
+        ),
+      },
+    ]
+    if (isStaff) {
+      columns.push({
+        key: 'actions',
+        header: 'Actions',
+        align: 'right',
+        cell: (warning) => (
+          <button
+            type="button"
+            onClick={() => void removeWarning(warning)}
+            className="inline-flex h-7 w-7 items-center justify-center rounded-sm text-slate-500 transition-colors hover:text-danger-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
+            aria-label={`Delete warning for ${playerLabel(null, aliases, warning.discord_id)}`}
+          >
+            <Trash2 className="h-3.5 w-3.5" aria-hidden />
+          </button>
+        ),
+      })
+    }
+    return columns
+  })()
+
+  const logColumns: Column<WarLog>[] = [
+      {
+        key: 'player',
+        header: 'Player',
+        sortable: true,
+        value: (log) => playerLabel(log.player_name, aliases, log.discord_id),
+        cell: (log) => (
+          <span className="truncate text-slate-200">
+            {playerLabel(log.player_name, aliases, log.discord_id)}
+          </span>
+        ),
+      },
+      {
+        key: 'attacks',
+        header: 'Attacks',
+        align: 'right',
+        sortable: true,
+        value: (log) => log.attacks,
+        cell: (log) => (
+          <span
+            className={`data-mono text-[13px] ${
+              log.attacks > 0 ? 'text-sage-300' : 'text-danger-300'
+            }`}
+          >
+            {log.attacks > 0 ? `+${log.attacks}` : log.attacks}
+          </span>
+        ),
+      },
+      {
+        key: 'source',
+        header: 'Source',
+        sortable: true,
+        value: (log) => sourceLabel(log.source),
+        cell: (log) => <span className="text-slate-400">{sourceLabel(log.source)}</span>,
+      },
+      {
+        key: 'when',
+        header: 'When',
+        align: 'right',
+        sortable: true,
+        value: (log) => (log.created_at ? new Date(log.created_at).getTime() : 0),
+        cell: (log) => (
+          <span className="data-mono text-[11.5px] text-slate-500">
+            {formatDateTime(log.created_at)}
+          </span>
+        ),
+      },
+  ]
+
+  const attendanceRowsByStatus = useMemo(
+    () => (statusFilter ? attendance.rows.filter((row) => row.status === statusFilter) : attendance.rows),
+    [attendance.rows, statusFilter],
+  )
+
+  const attendanceTable = useDataTable<AttendanceRow>({
+    rows: attendanceRowsByStatus,
+    columns: attendanceColumns,
+    getRowId: (row) => rowKey(row),
+    searchKeys: (row) => playerLabel(row.alias, aliases, row.discordId),
+  })
+
+  const ratingsRowsByGrade = useMemo(
+    () => (gradeFilter ? rankedRatings.filter((row) => row.grade === gradeFilter) : rankedRatings),
+    [rankedRatings, gradeFilter],
+  )
+
+  const ratingsTable = useDataTable<RatingRow>({
+    rows: ratingsRowsByGrade,
+    columns: ratingColumns,
+    getRowId: (row) => ratingKey(row),
+    searchKeys: (row) => playerLabel(row.alias, aliases, row.discordId),
+  })
+
+  const warningsTable = useDataTable<Warning>({
+    rows: warnings,
+    columns: warningColumns,
+    getRowId: (warning) => warning.id,
+    searchKeys: (warning) =>
+      `${playerLabel(null, aliases, warning.discord_id)} ${warning.reason ?? ''}`,
+  })
+
+  const logRowsBySource = useMemo(
+    () => (logSourceFilter ? warLogs.filter((log) => log.source === logSourceFilter) : warLogs),
+    [warLogs, logSourceFilter],
+  )
+
+  const logTable = useDataTable<WarLog>({
+    rows: logRowsBySource,
+    columns: logColumns,
+    getRowId: (log) => log.id,
+    searchKeys: (log) => playerLabel(log.player_name, aliases, log.discord_id),
+  })
+
+  const logSources = useMemo(() => {
+    const sources = new Set<string>()
+    for (const log of warLogs) sources.add(log.source)
+    return Array.from(sources)
+  }, [warLogs])
+
+  const selectedAttendanceRows = useMemo(
+    () => attendance.rows.filter((row) => attendanceTable.selectedIds.has(rowKey(row))),
+    [attendance.rows, attendanceTable.selectedIds],
+  )
+  const selectedRatingRows = useMemo(
+    () => rankedRatings.filter((row) => ratingsTable.selectedIds.has(ratingKey(row))),
+    [rankedRatings, ratingsTable.selectedIds],
+  )
+
+  const bulkRemovable = selectedAttendanceRows.filter((row) => row.onMissingList)
+
+  const tabs = [
+    { id: 'attendance', label: 'Attendance', count: attendance.rows.length },
+    ...(canManage ? [{ id: 'ratings', label: 'Ratings', count: rankedRatings.length }] : []),
+    { id: 'warnings', label: 'Warnings', count: warnings.length },
+    ...(canManage ? [{ id: 'log', label: 'Log', count: warLogs.length }] : []),
+  ]
+  const activeTab = tabs.some((entry) => entry.id === tab) ? tab : 'attendance'
 
   const warProgress =
     warWindow.start && warWindow.warEnd
@@ -498,16 +1084,30 @@ export default function WarPage() {
         )
       : 0
 
-  if (loading) return <div><PageHeader title="War" /><Spinner label="Loading…" /></div>
+  if (loading) {
+    return (
+      <div>
+        <PageHeader title="War" description="War clock, attendance and staff records" />
+        <div className="space-y-4">
+          <div className="surface p-5">
+            <Skeleton lines={6} />
+          </div>
+          <div className="surface p-5">
+            <Skeleton lines={8} />
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div>
       <PageHeader
         title="War"
-        description="Team war clock, attendance and staff records"
+        description="War clock, attendance and staff records"
         actions={
           <div className="flex items-center gap-2">
-            {availableChannels.length > 0 && (
+            {availableChannels.length > 0 ? (
               <div className="relative">
                 <select
                   value={channelId || ''}
@@ -529,11 +1129,12 @@ export default function WarPage() {
                   aria-hidden
                 />
               </div>
-            )}
+            ) : null}
             <Button
               variant="secondary"
               size="sm"
               onClick={() => load('refresh')}
+              loading={refreshing}
               aria-label="Refresh war data"
             >
               <RefreshCw className="h-3.5 w-3.5" aria-hidden />
@@ -542,16 +1143,21 @@ export default function WarPage() {
         }
       />
 
-      {feedback && (
-        <Alert tone={feedback.tone} className="mb-4" onDismiss={() => setFeedback(null)}>
-          {feedback.text}
+      {feedback ? (
+        <Alert tone="red" className="mb-4" title="Could not load war data">
+          <span className="flex flex-wrap items-center gap-3">
+            {feedback}
+            <Button variant="secondary" size="sm" onClick={() => load()}>
+              Try again
+            </Button>
+          </span>
         </Alert>
-      )}
+      ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
-        {/* Main column: the board, then the report tables. min-w-0 keeps the rating
+      <div className="grid grid-cols-12 gap-4 lg:items-start">
+        {/* Main column: the board, then the tabbed report surfaces. min-w-0 keeps the rating
             table's min-content from widening the grid track on a phone. */}
-        <div className="min-w-0 space-y-4">
+        <div className="col-span-12 min-w-0 space-y-4 xl:col-span-8">
           {availableChannels.length === 0 ? (
             <Card>
               <CardBody>
@@ -576,7 +1182,9 @@ export default function WarPage() {
                     </span>
                   </div>
                   {war && warWindow.active ? (
-                    <Badge tone="purple" dot>{warPhaseLabel(warWindow.phase)}</Badge>
+                    <Badge tone="purple" dot>
+                      {warPhaseLabel(warWindow.phase)}
+                    </Badge>
                   ) : (
                     <span className="mono-label text-slate-600">
                       {war && warWindow.phase === 'ended' ? 'Ended' : 'Idle'}
@@ -604,13 +1212,17 @@ export default function WarPage() {
                                 ? `Phase ends ${formatDateTime(warWindow.phaseEnd)}`
                                 : 'Phase end not set'}
                               {warWindow.warEnd
-                                ? ` / war clock ${formatDuration(warWindow.warEnd.getTime() - now.getTime())} left`
+                                ? ` / war clock ${formatDuration(
+                                    warWindow.warEnd.getTime() - now.getTime(),
+                                  )} left`
                                 : ''}
                             </>
                           ) : (
                             <>
                               Ended {formatDateTime(warWindow.warEnd)} / start the next one with{' '}
-                              <span className="data-mono text-slate-400">!war defence ends 24h</span>
+                              <span className="data-mono text-slate-400">
+                                !war defence ends 24h
+                              </span>
                             </>
                           )}
                         </p>
@@ -619,14 +1231,18 @@ export default function WarPage() {
                           <div className="mb-2 flex items-center justify-between">
                             <span
                               className={`mono-label ${
-                                warWindow.phase === 'defence' ? 'text-steel-300' : 'text-slate-600'
+                                warWindow.phase === 'defence'
+                                  ? 'text-steel-300'
+                                  : 'text-slate-600'
                               }`}
                             >
                               Defence / 24h
                             </span>
                             <span
                               className={`mono-label ${
-                                warWindow.phase === 'attack' ? 'text-accent-400' : 'text-slate-600'
+                                warWindow.phase === 'attack'
+                                  ? 'text-accent-400'
+                                  : 'text-slate-600'
                               }`}
                             >
                               Attack / 24h
@@ -661,10 +1277,15 @@ export default function WarPage() {
                         </div>
                         <div className="board-count">
                           <p className="mono-label text-slate-500">Excused</p>
-                          <p className="board-count__value mt-1 text-steel-400">{excused.length}</p>
+                          <p className="board-count__value mt-1 text-steel-400">
+                            {excused.length}
+                          </p>
                         </div>
                         <div className="board-count">
-                          <p className="mono-label text-slate-500" title="Players with at least one logged attack">
+                          <p
+                            className="mono-label text-slate-500"
+                            title="Players with at least one logged attack"
+                          >
                             Logged
                           </p>
                           <p className="board-count__value mt-1">{Object.keys(counts).length}</p>
@@ -691,278 +1312,455 @@ export default function WarPage() {
                 )}
               </div>
 
-              {war && (
+              {war ? (
                 <>
-                  <Card>
-                    <CardHeader
-                      title="Attendance"
-                      description={`${required} attacks required per player`}
-                      action={
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                          <Badge tone="green" dot>Done {attendance.summary.done}</Badge>
-                          <Badge tone="amber" dot>Partial {attendance.summary.partial}</Badge>
-                          <Badge tone="red" dot>Not reported {attendance.summary.none}</Badge>
-                          <Badge tone="blue" dot>Excused {attendance.summary.excused}</Badge>
-                        </div>
-                      }
-                    />
-                    <CardBody className="!p-0">
-                      {!hasRoster && aliases.length > 0 ? (
-                        <p className="px-5 pt-3 text-[11.5px] text-slate-500">
-                          No team roster — every alias in the server is listed
-                        </p>
-                      ) : null}
-                      {attendance.rows.length === 0 ? (
-                        <p className="px-5 py-4 text-[13px] text-slate-500">
-                          {aliases.length === 0
-                            ? 'Add players with !alias add in Discord first'
-                            : 'No player in this team’s roster has an alias yet'}
-                        </p>
-                      ) : (
-                        <div className="max-h-[380px] overflow-x-auto overflow-y-auto">
-                          <table className="w-full text-left">
-                            <thead>
-                              <tr className="border-b border-white/[0.09] text-[11.5px] text-slate-500">
-                                <th className="py-2.5 pl-5 pr-2 font-medium">Player</th>
-                                <th className="px-2 py-2.5 text-right font-medium">Attacks</th>
-                                <th className="px-2 py-2.5 font-medium">Status</th>
-                                {canManage && warWindow.active ? (
-                                  <th className="py-2.5 pl-2 pr-5">
-                                    <span className="sr-only">Actions</span>
-                                  </th>
-                                ) : null}
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {attendance.rows.map((row, index) => {
-                                const meta = ATTENDANCE_STATUS[row.status]
-                                const label = playerLabel(row.alias, aliases, row.discordId)
-                                const key = rowKey(row)
-                                const plusId = `war-row-plus-${index}`
-                                const drawerId = `war-row-drawer-${index}`
-                                const expanded = drawer?.key === key
-                                return (
-                                  <Fragment key={key}>
-                                    <tr className="h-10 border-b border-white/[0.05] hover:bg-white/[0.02]">
-                                      <td className="w-full max-w-0 truncate py-2 pl-5 pr-2 text-[13px] text-slate-200">
-                                        <span className="flex w-full min-w-0 items-center gap-1.5">
-                                          <span className="min-w-0 truncate">{label}</span>
-                                          {warWindow.active &&
-                                          isStaff &&
-                                          row.discordId !== null &&
-                                          (row.status === 'partial' || row.status === 'none') ? (
-                                            <WarAliasPingButton
-                                              alias={row.alias}
-                                              busy={pinging === key}
-                                              onClick={() => void pingFromRow(row)}
-                                            />
-                                          ) : null}
-                                        </span>
-                                      </td>
-                                      <td className="whitespace-nowrap px-2 py-2 text-right">
-                                        <span className="data-mono text-[12.5px] text-slate-300">
-                                          {row.attacks}/{row.required}
-                                        </span>
-                                      </td>
-                                      <td className="whitespace-nowrap px-2 py-2">
-                                        <Badge tone={meta.tone} dot>{meta.label}</Badge>
-                                      </td>
-                                      {canManage && warWindow.active ? (
-                                        <WarRowActionsCell
-                                          alias={label}
-                                          plusId={plusId}
-                                          drawerId={drawerId}
-                                          expanded={expanded}
-                                          onToggle={() => toggleDrawer(row, plusId)}
-                                          canRemove={row.onMissingList}
-                                          removing={busy === `missing-${row.alias}`}
-                                          onRemove={() => removeMissing(row)}
-                                        />
-                                      ) : null}
-                                    </tr>
-                                    {canManage && warWindow.active && expanded ? (
-                                      <WarRowDrawer
-                                        id={drawerId}
-                                        colSpan={4}
-                                        alias={label}
-                                        hasDiscordId={row.discordId !== null}
-                                        addBlockedReason={addToMissingBlockReason(row)}
-                                        canWarn={isStaff}
-                                        warnOpen={drawer?.warn === true}
-                                        warnReason={drawerReason}
-                                        busy={
-                                          busy === 'missing' ? 'add' : busy === 'row-warning' ? 'warn' : null
-                                        }
-                                        onAdd={() => void addMissing({ alias: row.alias, discordId: row.discordId })}
-                                        onWarnOpen={() =>
-                                          setDrawer((current) => (current ? { ...current, warn: !current.warn } : current))
-                                        }
-                                        onWarnReasonChange={setDrawerReason}
-                                        onWarnSubmit={() => void warnFromRow(row, plusId)}
-                                        onClose={() => closeDrawer(plusId)}
-                                      />
-                                    ) : null}
-                                  </Fragment>
-                                )
-                              })}
-                            </tbody>
-                          </table>
-                        </div>
-                      )}
-                      {canManage && warWindow.active && aliasesWithoutRow.length > 0 ? (
-                        <div className="flex items-center gap-2 border-t border-white/[0.07] px-5 py-3">
-                          <select
-                            value={missingAlias}
-                            onChange={(e) => setMissingAlias(e.target.value)}
-                            aria-label="Add someone not in this list"
-                            className="h-9 min-w-0 flex-1 rounded-sm border border-white/[0.12] bg-ink-950/40 px-3 text-[13px] text-slate-200 transition-colors focus:border-accent-500/60 focus:outline-none focus:ring-1 focus:ring-accent-500/30"
-                          >
-                            <option value="" disabled>Add someone not in this list</option>
-                            {aliasesWithoutRow.map((alias) => (
-                              <option key={alias.id} value={alias.alias_name.toLowerCase()}>
-                                {alias.alias_name}
-                              </option>
-                            ))}
-                          </select>
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            className="shrink-0"
-                            disabled={!missingAlias}
-                            onClick={() => void addMissing({ alias: missingAlias, discordId: null })}
-                            loading={busy === 'missing' && drawer === null}
-                          >
-                            Add
-                          </Button>
-                        </div>
-                      ) : null}
-                    </CardBody>
-                  </Card>
+                  <Tabs
+                    tabs={tabs}
+                    active={activeTab}
+                    onChange={(id) => setTab(id as WarTab)}
+                    ariaLabel="War views"
+                  />
 
-                  {canManage ? (
-                    <Card>
-                      <CardHeader
-                        title="Attack log"
-                        action={<span className="mono-label">{warLogs.length} reports</span>}
-                      />
-                      <CardBody className="!p-0">
-                        {warLogs.length === 0 ? (
-                          <p className="px-5 py-5 text-[13px] text-slate-500">
-                            No attack reports logged for this war
+                  {activeTab === 'attendance' ? (
+                    <div className="space-y-4" role="tabpanel" aria-label="Attendance">
+                      {!settings.exempt_absent && excused.length > 0 ? (
+                        <div className="border border-white/[0.08] border-l-2 border-l-warn-500/70 bg-white/[0.015] px-3.5 py-2.5">
+                          <p className="text-[12.5px] font-medium text-warn-300">
+                            Absences are not exempt for this server
                           </p>
-                        ) : (
-                          <ul className="max-h-[360px] divide-y divide-white/[0.05] overflow-y-auto">
-                            {warLogs.map((log) => (
-                              <li
-                                key={log.id}
-                                className="flex items-center justify-between gap-3 px-5 py-2.5"
-                              >
-                                <div className="min-w-0">
-                                  <p className="truncate text-[13px] text-slate-200">
-                                    {playerLabel(log.player_name, aliases, log.discord_id)}
-                                  </p>
-                                  <p className="mono-label mt-0.5">
-                                    {formatDateTime(log.created_at)} / {sourceLabel(log.source)}
-                                  </p>
-                                </div>
-                                <span
-                                  className={`data-mono shrink-0 text-[13px] ${
-                                    log.attacks > 0 ? 'text-sage-300' : 'text-danger-300'
-                                  }`}
+                          <p className="mt-0.5 text-[12.5px] leading-5 text-slate-400">
+                            {excused.length} player{excused.length === 1 ? ' is' : 's are'} on the
+                            excused list but still count toward the roster. Turn on “excused players
+                            are exempt” in war settings, or remove the entries from the absent list.
+                          </p>
+                        </div>
+                      ) : null}
+
+                      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+                        <ChartFrame
+                          title="Attacks logged over the war"
+                          description="Hourly bins from the war start"
+                          summary={
+                            <>
+                              <span className="data-mono text-slate-300">{attackChartTotal}</span>{' '}
+                              attacks · {warLogs.filter((log) => log.attacks > 0).length} reports in
+                              view
+                            </>
+                          }
+                          footer="Most recent 25 reports. Positive reports only; staff undos are in the Log tab."
+                        >
+                          <BarChart
+                            data={attackChart}
+                            height={150}
+                            tone="purple"
+                            ariaLabel="Attacks logged per hour since the war started"
+                          />
+                        </ChartFrame>
+
+                        <ChartFrame
+                          title="Attendance"
+                          description={`${required} attacks required per player`}
+                          summary={
+                            <>
+                              <span className="data-mono text-slate-300">
+                                {reportedCount}/{attendance.summary.total}
+                              </span>{' '}
+                              reported ·{' '}
+                              <span className="data-mono text-warn-300">
+                                {attendance.summary.none}
+                              </span>{' '}
+                              not reported
+                            </>
+                          }
+                        >
+                          <BreakdownBar
+                            segments={attendanceSegments}
+                            ariaLabel="Attendance composition: done, partial, not reported, excused"
+                          />
+                          <p className="mt-3 text-[11.5px] leading-4 text-slate-500">
+                            {attendance.summary.excused > 0
+                              ? `${attendance.summary.excused} excused ${
+                                  settings.exempt_absent ? 'and not counted as missing' : 'but still counted'
+                                }.`
+                              : 'No excused players for this war.'}
+                          </p>
+                        </ChartFrame>
+                      </div>
+
+                      <Card>
+                        <CardHeader
+                          title="Attendance"
+                          description={
+                            hasRoster
+                              ? 'Team roster, folded by Discord user'
+                              : 'No team roster — every alias in the server is listed'
+                          }
+                          action={
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => {
+                                setWarningId('')
+                                setWarningReason('')
+                                setWarningModalOpen(true)
+                              }}
+                            >
+                              <Plus className="h-3.5 w-3.5" aria-hidden />
+                              Add warning
+                            </Button>
+                          }
+                        />
+                        <DataToolbar
+                          query={attendanceTable.query}
+                          onQueryChange={attendanceTable.setQuery}
+                          placeholder="Search players"
+                          filters={[
+                            {
+                              id: 'status',
+                              label: 'status',
+                              value: statusFilter,
+                              options: [
+                                { value: '', label: 'All statuses' },
+                                { value: 'none', label: 'Not reported' },
+                                { value: 'partial', label: 'Partial' },
+                                { value: 'done', label: 'Done' },
+                                { value: 'excused', label: 'Excused' },
+                              ],
+                              onChange: setStatusFilter,
+                            },
+                          ]}
+                          resultCount={attendanceTable.rows.length}
+                          totalCount={attendanceTable.totalCount}
+                          actions={
+                            canManage && warWindow.active && aliasesWithoutRow.length > 0 ? (
+                              <div className="flex items-center gap-1.5" data-row-ignore>
+                                <div className="w-[170px]">
+                                <Select
+                                  value={missingAlias}
+                                  onChange={(event) => setMissingAlias(event.target.value)}
+                                  aria-label="Add someone not in this list"
+                                  className="h-8 py-1 text-[12.5px]"
                                 >
-                                  {log.attacks > 0 ? `+${log.attacks}` : log.attacks}
-                                </span>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </CardBody>
-                    </Card>
+                                  <option value="" disabled>
+                                    Add someone not listed
+                                  </option>
+                                  {aliasesWithoutRow.map((alias) => (
+                                    <option key={alias.id} value={alias.alias_name.toLowerCase()}>
+                                      {alias.alias_name}
+                                    </option>
+                                  ))}
+                                </Select>
+                                </div>
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  disabled={!missingAlias}
+                                  onClick={() =>
+                                    void addMissing({ alias: missingAlias, discordId: null })
+                                  }
+                                  loading={busy === 'missing' && rowModal === null}
+                                >
+                                  Add
+                                </Button>
+                              </div>
+                            ) : undefined
+                          }
+                        />
+                        {attendanceTable.selectedIds.size > 0 ? (
+                          <BulkBar
+                            count={attendanceTable.selectedIds.size}
+                            onClear={attendanceTable.clearSelection}
+                          >
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() =>
+                                void addManyToMissing(
+                                  selectedAttendanceRows.map((row) => ({
+                                    alias: row.alias,
+                                    discordId: row.discordId,
+                                  })),
+                                )
+                              }
+                              loading={busy === 'missing'}
+                            >
+                              Add to missing
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="danger"
+                              disabled={bulkRemovable.length === 0}
+                              onClick={() => setConfirmBulkRemove(true)}
+                            >
+                              Remove from missing
+                            </Button>
+                          </BulkBar>
+                        ) : null}
+                        <DataTable
+                          rows={attendanceTable.rows}
+                          columns={attendanceColumns}
+                          getRowId={(row) => rowKey(row)}
+                          selectable={canManage && warWindow.active}
+                          selectedIds={attendanceTable.selectedIds}
+                          onSelectedChange={attendanceTable.setSelectedIds}
+                          density="compact"
+                          ariaLabel="War attendance"
+                          query={attendanceTable.query}
+                          onClearQuery={() => attendanceTable.setQuery('')}
+                          empty={
+                            <EmptyState
+                              title={aliases.length === 0 ? 'No aliases yet' : 'No players in this roster'}
+                              description={
+                                aliases.length === 0
+                                  ? 'Players show by alias, not Discord ID. Add them with !alias add @user <name>, then refresh.'
+                                  : 'No player in this team’s roster has an alias yet. Add one on the Aliases page.'
+                              }
+                              action={
+                                <Link
+                                  href={`/dashboard/${guildId}/aliases`}
+                                  className={buttonClass('secondary', 'sm')}
+                                >
+                                  Open aliases
+                                </Link>
+                              }
+                            />
+                          }
+                        />
+                      </Card>
+                    </div>
                   ) : null}
 
-                  {canManage ? (
-                    <Card>
-                      <CardHeader
-                        title="Team rating"
-                        action={<span className="mono-label">{rankedRatings.length} ranked</span>}
-                      />
-                      <CardBody className="!p-0">
-                        {ratings.length === 0 ? (
-                          <div className="p-5">
+                  {activeTab === 'ratings' && canManage ? (
+                    <div role="tabpanel" aria-label="Ratings">
+                      <Card>
+                        <CardHeader
+                          title="Team rating"
+                          description={`${rankedRatings.length} ranked · score is capped at the required attacks`}
+                        />
+                        <DataToolbar
+                          query={ratingsTable.query}
+                          onQueryChange={ratingsTable.setQuery}
+                          placeholder="Search players"
+                          filters={[
+                            {
+                              id: 'grade',
+                              label: 'grade',
+                              value: gradeFilter,
+                              options: [
+                                { value: '', label: 'All grades' },
+                                { value: 'A+', label: 'A+' },
+                                { value: 'A', label: 'A' },
+                                { value: 'B', label: 'B' },
+                                { value: 'C', label: 'C' },
+                                { value: 'D', label: 'D' },
+                              ],
+                              onChange: setGradeFilter,
+                            },
+                          ]}
+                          resultCount={ratingsTable.rows.length}
+                          totalCount={ratingsTable.totalCount}
+                        />
+                        {ratingsTable.selectedIds.size > 0 ? (
+                          <BulkBar
+                            count={ratingsTable.selectedIds.size}
+                            onClear={ratingsTable.clearSelection}
+                          >
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() =>
+                                void addManyToMissing(
+                                  selectedRatingRows.map((row) => ({
+                                    alias: row.alias,
+                                    discordId: row.discordId,
+                                  })),
+                                )
+                              }
+                              loading={busy === 'missing'}
+                            >
+                              Add to missing
+                            </Button>
+                          </BulkBar>
+                        ) : null}
+                        <DataTable
+                          rows={ratingsTable.rows}
+                          columns={ratingColumns}
+                          getRowId={(row) => ratingKey(row)}
+                          selectable={canManage && warWindow.active}
+                          selectedIds={ratingsTable.selectedIds}
+                          onSelectedChange={ratingsTable.setSelectedIds}
+                          density="compact"
+                          ariaLabel="Team war rating"
+                          query={ratingsTable.query}
+                          onClearQuery={() => ratingsTable.setQuery('')}
+                          empty={
                             <EmptyState
                               title="No rating yet"
-                              description="Attack counts appear here after players report for this team"
+                              description="Attack counts appear here after players report for this team."
+                              action={
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  onClick={() => void load('refresh')}
+                                >
+                                  Refresh ratings
+                                </Button>
+                              }
                             />
-                          </div>
-                        ) : (
-                          <>
-                            <div className="overflow-x-auto">
-                              <table className="w-full text-left">
-                                <thead>
-                                  <tr className="border-b border-white/[0.09] text-[11.5px] text-slate-500">
-                                    <th className="py-2.5 pl-5 pr-2 font-medium">#</th>
-                                    <th className="px-2 py-2.5 font-medium">Player</th>
-                                    <th className="px-2 py-2.5 font-medium">Score</th>
-                                    <th className="py-2.5 pl-2 pr-5 text-right font-medium">Attacks</th>
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  {rankedRatings.map((row, index) => (
-                                    <tr
-                                      key={row.discordId ? String(row.discordId) : `${row.alias}-${index}`}
-                                      className="h-10 border-b border-white/[0.05] hover:bg-white/[0.02]"
-                                    >
-                                      <td className="py-2 pl-5 pr-2">
-                                        <span className="data-mono text-[11.5px] text-slate-600">
-                                          {index + 1}
-                                        </span>
-                                      </td>
-                                      <td className="w-full max-w-0 truncate px-2 py-2 text-[13px] text-slate-200">
-                                        {playerLabel(row.alias, aliases, row.discordId)}
-                                      </td>
-                                      <td className="whitespace-nowrap px-2 py-2">
-                                        <span className="data-mono text-[13px] text-slate-100">{row.score}</span>{' '}
-                                        <Badge tone={gradeTone(row.grade)}>{row.grade}</Badge>
-                                      </td>
-                                      <td className="whitespace-nowrap py-2 pl-2 pr-5 text-right">
-                                        <span className="data-mono text-[12.5px] text-slate-400">
-                                          {row.attacks}/{row.required}
-                                        </span>
-                                      </td>
-                                    </tr>
-                                  ))}
-                                </tbody>
-                              </table>
+                          }
+                        />
+                        {excusedRatings.length > 0 ? (
+                          <div className="border-t border-white/[0.07] px-5 pb-4 pt-3">
+                            <p className="mono-label">Excused ({excusedRatings.length})</p>
+                            <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
+                              {excusedRatings.map((row) => (
+                                <Badge key={ratingKey(row)} tone="blue">
+                                  {playerLabel(row.alias, aliases, row.discordId)}
+                                </Badge>
+                              ))}
                             </div>
+                          </div>
+                        ) : null}
+                      </Card>
+                    </div>
+                  ) : null}
 
-                            {excusedRatings.length > 0 ? (
-                              <div className="border-t border-white/[0.07] px-5 pb-4 pt-3">
-                                <p className="mono-label">Excused ({excusedRatings.length})</p>
-                                <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
-                                  {excusedRatings.map((row, index) => (
-                                    <Badge
-                                      key={row.discordId ? String(row.discordId) : `${row.alias}-${index}`}
-                                      tone="blue"
-                                    >
-                                      {playerLabel(row.alias, aliases, row.discordId)}
-                                    </Badge>
-                                  ))}
-                                </div>
-                              </div>
-                            ) : null}
-                          </>
-                        )}
-                      </CardBody>
-                    </Card>
+                  {activeTab === 'warnings' ? (
+                    <div role="tabpanel" aria-label="Warnings">
+                      <Card>
+                        <CardHeader
+                          title="Warnings"
+                          description={
+                            isStaff
+                              ? 'Recorded for this server'
+                              : 'Staff records for this server'
+                          }
+                          action={
+                            isStaff ? (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => {
+                                  setWarningId('')
+                                  setWarningReason('')
+                                  setWarningModalOpen(true)
+                                }}
+                              >
+                                <Plus className="h-3.5 w-3.5" aria-hidden />
+                                Add warning
+                              </Button>
+                            ) : undefined
+                          }
+                        />
+                        <DataToolbar
+                          query={warningsTable.query}
+                          onQueryChange={warningsTable.setQuery}
+                          placeholder="Search player or reason"
+                          resultCount={warningsTable.rows.length}
+                          totalCount={warningsTable.totalCount}
+                        />
+                        <DataTable
+                          rows={warningsTable.rows}
+                          columns={warningColumns}
+                          getRowId={(warning) => warning.id}
+                          density="compact"
+                          ariaLabel="Recorded warnings"
+                          query={warningsTable.query}
+                          onClearQuery={() => warningsTable.setQuery('')}
+                          empty={
+                            <EmptyState
+                              title="No warnings recorded"
+                              description={
+                                isStaff
+                                  ? 'Warnings are staff records only. Record one when a player misses attacks twice.'
+                                  : 'Nothing has been recorded for this server yet.'
+                              }
+                              action={
+                                isStaff ? (
+                                  <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    onClick={() => setWarningModalOpen(true)}
+                                  >
+                                    Record the first warning
+                                  </Button>
+                                ) : undefined
+                              }
+                            />
+                          }
+                        />
+                      </Card>
+                    </div>
+                  ) : null}
+
+                  {activeTab === 'log' && canManage ? (
+                    <div role="tabpanel" aria-label="Attack log">
+                      <Card>
+                        <CardHeader
+                          title="Attack log"
+                          description={`${warLogs.length} reports since the war started`}
+                        />
+                        <DataToolbar
+                          query={logTable.query}
+                          onQueryChange={logTable.setQuery}
+                          placeholder="Search players"
+                          filters={
+                            logSources.length > 0
+                              ? [
+                                  {
+                                    id: 'source',
+                                    label: 'source',
+                                    value: logSourceFilter,
+                                    options: [
+                                      { value: '', label: 'All sources' },
+                                      ...logSources.map((source) => ({
+                                        value: source,
+                                        label: sourceLabel(source),
+                                      })),
+                                    ],
+                                    onChange: setLogSourceFilter,
+                                  },
+                                ]
+                              : undefined
+                          }
+                          resultCount={logTable.rows.length}
+                          totalCount={logTable.totalCount}
+                        />
+                        <DataTable
+                          rows={logTable.rows}
+                          columns={logColumns}
+                          getRowId={(log) => log.id}
+                          density="compact"
+                          ariaLabel="War attack log"
+                          query={logTable.query}
+                          onClearQuery={() => logTable.setQuery('')}
+                          empty={
+                            <EmptyState
+                              title="No attack reports logged"
+                              description="The bot writes one row per report and per staff undo. Reports appear after players use the attack button."
+                              action={
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  onClick={() => void load('refresh')}
+                                >
+                                  Refresh log
+                                </Button>
+                              }
+                            />
+                          }
+                        />
+                      </Card>
+                    </div>
                   ) : null}
                 </>
-              )}
+              ) : null}
             </>
           )}
         </div>
 
-        {/* Right rail: server-wide settings, then the channel's team role and warnings. */}
-        <div className="min-w-0 space-y-4 lg:sticky lg:top-16">
+        {/* Right rail: server-wide settings, then the channel's team role. */}
+        <div className="col-span-12 min-w-0 space-y-4 xl:col-span-4 xl:sticky xl:top-16">
           {!isStaff ? (
             <Card>
               <CardHeader title="War settings" description="Every team in this server" />
@@ -988,7 +1786,12 @@ export default function WarPage() {
                       min="1"
                       max={MAX_ATTACKS_REQUIRED}
                       value={settings.attacks_required}
-                      onChange={(e) => setSettings({...settings, attacks_required: parseInt(e.target.value)})}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          attacks_required: parseInt(e.target.value),
+                        })
+                      }
                       aria-label="Required attacks per player"
                       className="h-1 w-full accent-accent-500"
                     />
@@ -1047,86 +1850,182 @@ export default function WarPage() {
               </CardBody>
             </Card>
           ) : null}
+        </div>
+      </div>
 
-          <Card>
-            <CardHeader
-              title="Warnings"
-              description={isStaff ? 'Recorded for this server' : 'Staff records for this server'}
-            />
-            <CardBody className="space-y-4">
-              {isStaff ? (
-                <div className="space-y-2.5">
-                  <select
-                    value={warningId}
-                    onChange={(e) => setWarningId(e.target.value)}
-                    aria-label="Player to warn"
-                    className="h-9 w-full rounded-sm border border-white/[0.12] bg-ink-950/40 px-3 text-[13px] text-slate-200 transition-colors focus:border-accent-500/60 focus:outline-none focus:ring-1 focus:ring-accent-500/30"
+      {/* Row actions: the inline drawer is now a dialog so the data table can own the row. */}
+      <Modal
+        open={rowModal !== null}
+        onClose={() => {
+          setRowModal(null)
+          setRowWarnOpen(false)
+          setRowWarnReason('')
+        }}
+        title={
+          rowModal
+            ? `Actions · ${playerLabel(rowModal.alias, aliases, rowModal.discordId)}`
+            : 'Player actions'
+        }
+        description="Everything here writes the same rows the bot reads."
+        size="sm"
+        footer={
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setRowModal(null)
+              setRowWarnOpen(false)
+              setRowWarnReason('')
+            }}
+          >
+            Close
+          </Button>
+        }
+      >
+        {rowModal ? (
+          <div className="space-y-3">
+            {rowModal.discordId === null ? (
+              <Alert tone="amber" title="Add an alias first">
+                {ADD_ALIAS_FIRST_LINE}
+              </Alert>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() =>
+                      void addMissing({ alias: rowModal.alias, discordId: rowModal.discordId })
+                    }
+                    disabled={addToMissingBlockReason(rowModal) !== null}
+                    loading={busy === 'missing'}
                   >
-                    <option value="" disabled>Select a player</option>
-                    {aliases.map(a => (
-                      <option key={a.id} value={String(a.id)}>
-                        {a.alias_name}
-                      </option>
-                    ))}
-                  </select>
-
-                  <TextInput
-                    placeholder="Reason"
-                    aria-label="Reason for warning"
-                    value={warningReason}
-                    onChange={e => setWarningReason(e.target.value)}
-                  />
-
-                  <div className="flex justify-end">
+                    Add to missing
+                  </Button>
+                  {isStaff ? (
                     <Button
                       size="sm"
                       variant="secondary"
-                      onClick={submitWarning}
-                      loading={busy === 'warning'}
+                      onClick={() => setRowWarnOpen((open) => !open)}
+                      aria-expanded={rowWarnOpen}
                     >
-                      Add warning
+                      Warn player
                     </Button>
-                  </div>
+                  ) : null}
+                  {rowModal.onMissingList ? (
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      onClick={() => void removeMissing([rowModal])}
+                      loading={busy === 'missing'}
+                    >
+                      Remove from missing
+                    </Button>
+                  ) : null}
                 </div>
-              ) : null}
+                {addToMissingBlockReason(rowModal) ? (
+                  <p className="text-[11.5px] leading-4 text-slate-500">
+                    Cannot add: {addToMissingBlockReason(rowModal)}
+                  </p>
+                ) : null}
+                {isStaff && rowWarnOpen ? (
+                  <div className="space-y-2 border-t border-white/[0.07] pt-3">
+                    <Field
+                      label="Reason"
+                      hint="Staff record only; the bot does not message the player."
+                    >
+                      <TextInput
+                        value={rowWarnReason}
+                        onChange={(event) => setRowWarnReason(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault()
+                            void warnFromRowModal()
+                          }
+                        }}
+                        placeholder="Missed attacks in the attack phase"
+                      />
+                    </Field>
+                    <div className="flex justify-end">
+                      <Button
+                        size="sm"
+                        onClick={() => void warnFromRowModal()}
+                        loading={busy === 'warning'}
+                      >
+                        Record warning
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
+              </>
+            )}
+          </div>
+        ) : null}
+      </Modal>
 
-              <div>
-                <p className="mono-label">Recorded</p>
-                {warnings.length === 0 ? (
-                  <p className="mt-2 text-[12.5px] text-slate-500">No warnings recorded</p>
-                ) : (
-                  <ul className="mt-1">
-                    {warnings.map(w => {
-                      const displayName = playerLabel(null, aliases, w.discord_id)
-                      return (
-                        <li
-                          key={w.id}
-                          className="flex items-start justify-between gap-3 border-t border-white/[0.07] py-2.5 first:border-t-0"
-                        >
-                          <div className="min-w-0">
-                            <p className="truncate text-[12.5px] text-slate-200">{displayName}</p>
-                            <p className="mt-0.5 text-[11.5px] leading-4 text-slate-500">{w.reason}</p>
-                          </div>
-                          {isStaff ? (
-                            <button
-                              type="button"
-                              onClick={() => removeWarning(w.id)}
-                              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-sm text-slate-500 transition-colors hover:text-danger-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
-                              aria-label={`Delete warning for ${displayName}`}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" aria-hidden />
-                            </button>
-                          ) : null}
-                        </li>
-                      )
-                    })}
-                  </ul>
-                )}
-              </div>
-            </CardBody>
-          </Card>
+      {/* Warning form: player + reason, out of the rail so it does not crowd the roster. */}
+      <Modal
+        open={warningModalOpen}
+        onClose={() => setWarningModalOpen(false)}
+        title="Record a warning"
+        description="Staff records for this server. The bot does not message the player automatically."
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setWarningModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button onClick={() => void submitWarning()} loading={busy === 'warning'}>
+              Record warning
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <Field label="Player" htmlFor="war-warning-player">
+            <Select
+              id="war-warning-player"
+              value={warningId}
+              onChange={(event) => setWarningId(event.target.value)}
+            >
+              <option value="" disabled>
+                Select a player
+              </option>
+              {aliases.map((alias) => (
+                <option key={alias.id} value={String(alias.id)}>
+                  {alias.alias_name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Reason" htmlFor="war-warning-reason" hint="Optional, but useful later.">
+            <TextInput
+              id="war-warning-reason"
+              placeholder="Missed attacks"
+              value={warningReason}
+              onChange={(event) => setWarningReason(event.target.value)}
+            />
+          </Field>
+          {aliases.length === 0 ? (
+            <p className="text-[11.5px] leading-4 text-warn-300">
+              No aliases yet — add players with !alias add first.
+            </p>
+          ) : null}
         </div>
-      </div>
+      </Modal>
+
+      <ConfirmDialog
+        open={confirmBulkRemove}
+        onClose={() => setConfirmBulkRemove(false)}
+        onConfirm={() => {
+          setConfirmBulkRemove(false)
+          void removeMissing(bulkRemovable)
+          attendanceTable.clearSelection()
+        }}
+        title={`Remove ${bulkRemovable.length} from the missing list?`}
+        description="Their attack reports stay in the log. The bot stops chasing them on its next war check, and you can undo it straight away."
+        confirmLabel="Remove from missing"
+        tone="danger"
+      />
     </div>
   )
 }
