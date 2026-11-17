@@ -528,6 +528,47 @@
     color: var(--accent-ink);
   }
 
+  /* Same switch printed on a Player Pass sheet: ink on paper, not chalk on board. */
+  .sheet-switch {
+    display: inline-flex;
+    border: 1px solid rgb(var(--c-sheet-line) / 0.3);
+  }
+
+  .sheet-switch button {
+    font-family: var(--font-archivo);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0;
+    min-height: 28px;
+    padding: 5px 10px;
+    color: rgb(var(--c-sheet-muted));
+    transition: color 0.16s var(--ease), background 0.16s var(--ease);
+  }
+
+  .sheet-switch button + button {
+    border-left: 1px solid rgb(var(--c-sheet-line) / 0.3);
+  }
+
+  .sheet-switch button[aria-pressed='true'] {
+    color: rgb(var(--c-sheet-fill-ink));
+    background: rgb(var(--c-sheet-fill));
+  }
+
+  .sheet-switch button:hover {
+    color: rgb(var(--c-sheet-ink));
+  }
+
+  .sheet-switch button[aria-pressed='true']:hover {
+    color: rgb(var(--c-sheet-fill-ink));
+  }
+
+  @media (pointer: coarse) {
+    .sheet-switch button {
+      min-height: 40px;
+      padding-inline: 14px;
+    }
+  }
+
   .rail {
     position: relative;
     container-type: inline-size;

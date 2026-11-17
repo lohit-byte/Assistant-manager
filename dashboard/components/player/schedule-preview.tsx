@@ -176,6 +176,7 @@ export default function SchedulePreview({
         <div className="mt-3">
           <BuyButton
             planKey="player_yearly"
+            currency={currency}
             appearance="sheet"
             label={`Keep my schedule — ${playerPlanPrice('player_yearly', currency)}/yr`}
             className="w-full"

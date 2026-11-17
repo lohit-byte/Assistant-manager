@@ -57,7 +57,9 @@ command).
   the target node.
 * **Player Hub** (`/player/hub`): pass card, free-trial countdown, alert toggles, island plan
   summary and the next pings. After day 8 the hub is locked ("Please subscribe to enable premium
-  features") until a monthly/yearly Player Pass is paid for.
+  features") until a monthly/yearly Player Pass is paid for. The plan picker has the same
+  **INR / USD switch** as server billing: INR opens the Cashfree checkout (₹299/₹2499), USD
+  opens Paddle ($6/$49).
 * **Per-player island plans:** the player picks a target node on the island page; the dashboard
   runs an **exact least-gem optimiser** over the captured ladder (drop rates + claim prices) and
   stores the steps. Each ping arrives **2 minutes after** its claim/collect moment and quotes the
@@ -94,7 +96,8 @@ command).
 * **Dashboard Frontend:** Next.js (React) + Tailwind CSS
 * **Backend & Database:** Supabase (PostgreSQL, Auth, Realtime)
 * **Hosting:** Wispbyte (Bot) / Vercel (Dashboard)
-* **Billing:** Cashfree (server plan) + Paddle (Player Pass)
+* **Billing:** Cashfree (server plans and the INR Player Pass) + Paddle (server plans in USD and
+  the USD Player Pass)
 
 ## 💼 Subscription & Support
 * **Team War** is billed per server. The first 7 days are free (Trial).
@@ -166,8 +169,9 @@ war/maze pings fail silently; re-invite with that URL after granting the two int
    member/role changes. The bot keeps working without the migration, but captain
    checks, the attack log and Player Pass DMs need the new tables.
 4. **Dashboard:** redeploy (Vercel) with the env vars from `dashboard/.env.example`:
-   `NEXT_PUBLIC_SUPABASE_*`, `SUPABASE_SERVICE_ROLE_KEY`, `CASHFREE_*` (server plans, INR) and
-   `PADDLE_*` + `NEXT_PUBLIC_PADDLE_*` (server plans, USD, and Player Pass checkout). The
+   `NEXT_PUBLIC_SUPABASE_*`, `SUPABASE_SERVICE_ROLE_KEY`, `CASHFREE_*` (server plans and the
+   INR Player Pass checkout) and `PADDLE_*` + `NEXT_PUBLIC_PADDLE_*` (server plans in USD and
+   the USD Player Pass checkout). The
    Cashfree and Paddle server/client pairs must point at the same environment (both
    production or both sandbox); team Paddle price ids are production ids in
    `dashboard/lib/pricing.ts`. Then open **Overview → Setup**, add each team (or import the
@@ -195,7 +199,7 @@ Subscription columns (`premium_status`, `plan`, `max_teams`, `premium_ends_at`, 
 signed-in users keep UPDATE on the server-config columns and cannot INSERT/DELETE guild rows.
 Player tables are keyed by the immutable Discord identity
 (`auth.identities.identity_data->>'sub'`), and Player Pass rows are written only by the service
-role (Paddle webhook + trial bootstrap); `processed_orders` makes the payment webhooks
+role (Paddle/Cashfree webhooks + trial bootstrap); `processed_orders` makes the payment webhooks
 replay-safe and the Cashfree handler also enforces a timestamp window and a plan-price match.
 Per-team *captain* write scope and the premium read-only UI are still enforced by the UI and the
 bot's service-role code.

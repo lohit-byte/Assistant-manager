@@ -222,6 +222,8 @@ export function SegmentedControl(props: {
   onChange: (id: string) => void
   ariaLabel: string
   size?: 'sm' | 'md'
+  /** 'board' (dark console, default) | 'sheet' (paper Player Pass surface) */
+  tone?: 'board' | 'sheet'
 }): JSX.Element
 
 export function Modal(props: {

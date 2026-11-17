@@ -16,8 +16,15 @@ PAUSES = "War timers, missing lists and maze pings pause"
 KEPT = "Nothing is deleted — teams, aliases, settings and war and maze history are kept."
 
 
-def dashboard_link(label: str) -> str:
-    return f"[{label}]({DASHBOARD_URL})" if DASHBOARD_URL else label
+def dashboard_link(guild_id, label: str) -> str:
+    """Deep-link the reminder straight to that server's billing page.
+
+    The bare dashboard URL lands on the server picker/overview, so a reader who
+    clicks "Pick a plan" never reaches the plan picker or the payment gateway.
+    """
+    if not DASHBOARD_URL:
+        return label
+    return f"[{label}]({DASHBOARD_URL}/dashboard/{guild_id}/billing)"
 
 
 def to_utc(s: str) -> datetime:
@@ -140,7 +147,7 @@ class BillingManager(commands.Cog):
                 description=(
                     f"The paid term ended on {_when(ends_at)}.\n"
                     f"{PAUSES}.\n{KEPT}\n"
-                    f"{dashboard_link('Reactivate — one click, nothing to re-enter')}."
+                    f"{dashboard_link(guild_id, 'Reactivate — one click, nothing to re-enter')}."
                 ),
                 color=discord.Color.red()
             ))
@@ -158,7 +165,7 @@ class BillingManager(commands.Cog):
                 description=(
                     f"Tracking pauses on {_when(ends_at)}.\n"
                     f"After that: {PAUSES.lower()}.\n{KEPT}\n"
-                    f"{dashboard_link('Extend now')} without a gap."
+                    f"{dashboard_link(guild_id, 'Extend now')} without a gap."
                 ),
                 color=discord.Color.orange()
             ))
@@ -172,7 +179,7 @@ class BillingManager(commands.Cog):
                 description=(
                     f"Tracking pauses on {_when(ends_at)}.\n"
                     f"After that: {PAUSES.lower()}.\n{KEPT}\n"
-                    f"{dashboard_link('Renew on the Dashboard')} to avoid interruption."
+                    f"{dashboard_link(guild_id, 'Renew on the Dashboard')} to avoid interruption."
                 ),
                 color=discord.Color.yellow()
             ))
@@ -205,7 +212,7 @@ class BillingManager(commands.Cog):
                 description=(
                     f"The free trial ended on {_when(ends_at)}.\n"
                     f"{PAUSES}.\n{KEPT}\n"
-                    f"{dashboard_link('Pick a plan — one click, nothing to re-enter')}."
+                    f"{dashboard_link(guild_id, 'Pick a plan — one click, nothing to re-enter')}."
                 ),
                 color=discord.Color.red()
             ))
@@ -219,7 +226,7 @@ class BillingManager(commands.Cog):
                 description=(
                     f"Your free trial ends on {_when(ends_at)}.\n"
                     f"After that: {PAUSES.lower()}.\n{KEPT}\n"
-                    f"{dashboard_link('Pick a plan')} to keep tracking without a gap."
+                    f"{dashboard_link(guild_id, 'Pick a plan')} to keep tracking without a gap."
                 ),
                 color=discord.Color.orange()
             ))

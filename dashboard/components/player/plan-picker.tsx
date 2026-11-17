@@ -15,8 +15,9 @@ import {
   type PlayerPlanKey,
 } from '@/lib/player-pricing'
 import { TRIAL_DAYS } from '@/lib/player-trial'
-import { detectCurrency, formatPrice, type Currency } from '@/lib/pricing'
+import { CURRENCY_META, detectCurrency, formatPrice, type Currency } from '@/lib/pricing'
 import { PriceAnchor, Reassurance } from '@/components/ui'
+import { SegmentedControl } from '@/components/overlays'
 import {
   Sheet,
   SheetHead,
@@ -145,7 +146,22 @@ export default function PlanPicker({
     <Sheet>
       <SheetHead
         left={<p className="text-[11.5px] font-medium text-sheet-muted">Player pass</p>}
-        right="Maze + Islands"
+        right={
+          <span className="flex flex-wrap items-center justify-end gap-2">
+            <span className="hidden sm:inline">Maze + Islands</span>
+            <SegmentedControl
+              tone="sheet"
+              ariaLabel="Currency"
+              size="sm"
+              value={currency}
+              onChange={(next) => setCurrency(next as Currency)}
+              options={[
+                { id: 'USD', label: `USD ${CURRENCY_META.USD.symbol}` },
+                { id: 'INR', label: `INR ${CURRENCY_META.INR.symbol}` },
+              ]}
+            />
+          </span>
+        }
       />
 
       <div className="px-4 py-4 sm:px-5 sm:py-5">
@@ -236,20 +252,24 @@ export default function PlanPicker({
           <div className="mt-3">
             <BuyButton
               planKey={planKey}
+              currency={currency}
               appearance="sheet"
               label={`Keep my pings — ${total}`}
               className="w-full"
             />
             <p className="mt-2 text-[11.5px] leading-4 text-sheet-muted">
-              For a pass that already ended, or if you would rather skip the trial. Paddle handles
-              the receipt and renewal; cancel before the next renewal date.
+              For a pass that already ended, or if you would rather skip the trial.{' '}
+              {currency === 'INR'
+                ? 'Cashfree handles the UPI/card payment and receipt'
+                : 'Paddle handles the card payment and receipt'}
+              ; cancel before the next renewal date.
             </p>
             {compact ? (
               <Reassurance
                 tone="sheet"
                 className="mt-2"
                 items={[
-                  'Paddle sends the receipt',
+                  currency === 'INR' ? 'Cashfree sends the receipt' : 'Paddle sends the receipt',
                   trialEndsAt ? `Current pass runs to ${formatDate(trialEndsAt)}` : 'Cancel any time',
                 ]}
               />

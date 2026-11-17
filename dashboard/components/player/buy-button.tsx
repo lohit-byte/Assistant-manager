@@ -2,23 +2,28 @@
 
 import { useState } from 'react'
 import { Loader2 } from 'lucide-react'
+import { load as loadCashfree } from '@cashfreepayments/cashfree-js'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui'
 import { sheetButtonClass } from '@/components/player/player-sheet'
 import type { PlayerPlanKey } from '@/lib/player-pricing'
+import type { Currency } from '@/lib/pricing'
 
 /**
- * Starts the Paddle hosted checkout for the selected plan. Falls back to the
- * Discord sign-in flow when the visitor is not authenticated.
+ * Starts the checkout for the selected Player Pass: Cashfree for INR, Paddle for
+ * USD (the same provider split the server plans use). Falls back to the Discord
+ * sign-in flow when the visitor is not authenticated.
  */
 export default function BuyButton({
   planKey,
+  currency,
   label,
   className,
   variant = 'primary',
   appearance = 'board',
 }: {
   planKey: PlayerPlanKey
+  currency: Currency
   label: string
   className?: string
   variant?: 'primary' | 'secondary'
@@ -28,32 +33,63 @@ export default function BuyButton({
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const signIn = async () => {
+    const supabase = createClient()
+    await supabase.auth.signInWithOAuth({
+      provider: 'discord',
+      options: {
+        redirectTo: `${window.location.origin}/auth/callback?next=/player/hub`,
+        scopes: 'identify',
+      },
+    })
+  }
+
   const start = async () => {
     setLoading(true)
     setError(null)
 
     try {
-      const response = await fetch('/api/paddle/checkout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ planKey }),
-      })
+      const response = await fetch(
+        currency === 'INR' ? '/api/cashfree/player-order' : '/api/paddle/checkout',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ planKey, currency }),
+        },
+      )
 
       if (response.status === 401) {
-        const supabase = createClient()
-        await supabase.auth.signInWithOAuth({
-          provider: 'discord',
-          options: {
-            redirectTo: `${window.location.origin}/auth/callback?next=/player/hub`,
-            scopes: 'identify',
-          },
+        await signIn()
+        return
+      }
+
+      const payload = (await response.json().catch(() => ({}))) as {
+        url?: string
+        payment_session_id?: string
+        error?: string
+      }
+      if (!response.ok) {
+        setError(payload.error ?? 'Could not open checkout. Please try again.')
+        return
+      }
+
+      if (currency === 'INR') {
+        if (!payload.payment_session_id) {
+          setError('Could not open checkout. Please try again.')
+          return
+        }
+        const cashfree = await loadCashfree({
+          mode: process.env.NEXT_PUBLIC_CASHFREE_ENV === 'sandbox' ? 'sandbox' : 'production',
+        })
+        cashfree.checkout({
+          paymentSessionId: payload.payment_session_id,
+          redirectTarget: '_modal',
         })
         return
       }
 
-      const payload = (await response.json().catch(() => ({}))) as { url?: string; error?: string }
-      if (!response.ok || !payload.url) {
-        setError(payload.error ?? 'Could not open checkout. Please try again.')
+      if (!payload.url) {
+        setError('Could not open checkout. Please try again.')
         return
       }
       window.location.href = payload.url

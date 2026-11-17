@@ -895,6 +895,34 @@ def test_billing_expiry_dms_the_owner(clean_db):
     assert guild.owner.dms, "the owner should receive a premium-expiry DM"
 
 
+def test_billing_reminders_deep_link_to_the_servers_billing_page(clean_db):
+    """A reminder that links to the dashboard root never reaches the plan picker."""
+
+    db = clean_db
+    bot, guild, _channel = _maze_bot()
+    manager = object.__new__(BillingManager)
+    manager.bot = bot
+    billing_url = f"https://dashboard.test/dashboard/{GUILD}/billing"
+
+    row = db.one("guilds", guild_id=GUILD)
+    row.update({
+        "premium_status": "premium",
+        "premium_ends_at": (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(),
+        "last_renewal_ping": 0,
+    })
+    run(manager._process_guild(dict(row), datetime.now(timezone.utc)))
+    assert billing_url in guild.owner.dms[-1][1].description
+
+    trial = dict(row)
+    trial.update({
+        "premium_status": "trial",
+        "trial_ends_at": (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(),
+        "last_renewal_ping": 0,
+    })
+    run(manager._process_trial_guild(trial, datetime.now(timezone.utc)))
+    assert billing_url in guild.owner.dms[-1][1].description
+
+
 def test_war_board_stop_disables_auto_board(clean_db):
     db = clean_db
     now = datetime.now(timezone.utc)

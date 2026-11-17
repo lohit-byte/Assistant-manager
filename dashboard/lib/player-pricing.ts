@@ -1,5 +1,5 @@
-import type { Currency } from './pricing'
-import { formatPrice } from './pricing'
+import type { Currency } from './pricing.ts'
+import { formatPrice } from './pricing.ts'
 
 export type PlayerPlanKey = 'player_monthly' | 'player_yearly'
 

@@ -160,6 +160,8 @@ export interface SegmentedControlProps {
   onChange: (id: string) => void
   ariaLabel: string
   size?: 'sm' | 'md'
+  /** `board` is the dark console; `sheet` is the paper Player Pass surface. */
+  tone?: 'board' | 'sheet'
 }
 
 /** Compact board-style switch. Colour flips through `aria-pressed`, not JS state classes. */
@@ -169,6 +171,7 @@ export function SegmentedControl({
   onChange,
   ariaLabel,
   size = 'md',
+  tone = 'board',
 }: SegmentedControlProps) {
   const buttonRefs = useRef<Array<HTMLButtonElement | null>>([])
 
@@ -188,7 +191,11 @@ export function SegmentedControl({
   }
 
   return (
-    <div role="group" aria-label={ariaLabel} className="board-switch max-w-full">
+    <div
+      role="group"
+      aria-label={ariaLabel}
+      className={`${tone === 'sheet' ? 'sheet-switch' : 'board-switch'} max-w-full`}
+    >
       {options.map((option, index) => {
         const pressed = option.id === value
         return (
