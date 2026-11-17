@@ -13,6 +13,13 @@ staff of a bot server choose between the server dashboard and their Player Hub; 
 lands in the Player Hub. The individual trial is automatic: full access for 7 days, locked on
 day 8 until a pass is paid for.
 
+**The bot also works in DMs.** Anyone can message it: first-time players are pointed at the
+dashboard to link their Discord (signing in with the same account starts the trial), then they
+can use `!pass`, `!island status` and `!maze status` right in the DM. When the trial ends or the
+pass lapses, the bot answers "please visit the dashboard to continue" and the dashboard asks them
+to subscribe; paying restores the DM commands immediately (the gate re-reads the pass on every
+command).
+
 # ✨ Features
 
 ### ⚔️ War Tracker
@@ -40,17 +47,27 @@ day 8 until a pass is paid for.
 * **Player Preferences:** Players can opt-in/opt-out of ping notifications.
 
 ### 🎫 Player Pass (individual)
+* **DM-first:** `!pass` shows the pass and trial days left, `!island status` the target node and
+  the next pings, `!maze status` the live maze and the player's own alert toggle. First-time DMs
+  get one onboarding reply (the dashboard link); the 7-day trial starts on the dashboard.
 * **One pass, two alert streams:** maze discount windows (10 %, 20 %, 30 %, …) and Progressive
-  Islands skip-time pings — sent by the bot as DMs, in the player's local time.
-* **Public pages before signup:** `/player` shows the live maze timeline and island schedules;
-  visitors can pick "my schedule" before creating an account.
-* **Player Hub** (`/player/hub`): pass card, free-trial countdown, alert toggles, schedule picker
-  and the next pings. **7-day free trial with full access**; after day 8 the hub is locked until
-  a monthly/yearly Player Pass is paid for (no card needed for the trial, no auto-charge).
-* **Islands schedules** are generated from the captured ladder and stored as steps; each ping
-  arrives **2 minutes after** a skip/collect step.
-* **Operator pages** (`/player/admin`): publish maze events, island events, ladders and
-  schedules, and grant/revoke passes manually for support or comps.
+  Islands claim/collect pings — sent by the bot as DMs, in the player's local time.
+* **Public pages before signup:** `/player` is the individual page (and the post-login landing):
+  it starts the trial, shows the pass state, and links to the hub. `/player/islands/<slug>` sets
+  the target node.
+* **Player Hub** (`/player/hub`): pass card, free-trial countdown, alert toggles, island plan
+  summary and the next pings. After day 8 the hub is locked ("Please subscribe to enable premium
+  features") until a monthly/yearly Player Pass is paid for.
+* **Per-player island plans:** the player picks a target node on the island page; the dashboard
+  runs an **exact least-gem optimiser** over the captured ladder (drop rates + claim prices) and
+  stores the steps. Each ping arrives **2 minutes after** its claim/collect moment and quotes the
+  gem estimate. If a collection is missed the player re-enters the time left and what they have
+  collected per resource; the plan is rebuilt from that moment to the same target — the gem cost
+  rises only as far as it must. The full event window is used by default (a safety buffer is
+  configurable), because the item pools keep filling until the event ends.
+* **Operator pages** (`/player/admin`): publish maze events, island events and ladders, and
+  grant/revoke passes manually for support or comps. Operator schedules remain available as a
+  preview tool; players no longer need one.
 
 ### 📊 Web Dashboard
 * **One-stop Overview:** Server settings, teams, captains and the live per-team snapshot on one page.
@@ -95,7 +112,7 @@ Set these as process environment variables (Fly secrets / Wispbyte env) or in a
 | `DISCORD_TOKEN` | yes | Bot login token |
 | `SUPABASE_URL` | yes | Supabase project URL |
 | `SUPABASE_SECRET_KEY` | yes | Service-role key (server-side only, bypasses RLS) |
-| `DASHBOARD_URL` | optional | Link shown in billing notices |
+| `DASHBOARD_URL` | optional | Links shown in billing notices and in the DM player surfaces (falls back to `https://drlohithealth.com`) |
 
 ## 🔐 Bot intents and permissions
 
@@ -130,7 +147,9 @@ war/maze pings fail silently; re-invite with that URL after granting the two int
 2. **Player Pass migration detail:** `shared/migrations/2026-11-16-player-modes.sql` creates the
    player tables (`island_events`, `island_schedules`, `player_passes`, `maze_subscriptions`,
    `island_subscriptions`, `player_admins`), the `current_discord_id()` / `is_player_admin()`
-   functions and the player policies. The maze calendar (`maze_events`) is the shared platform
+   functions and the player policies. `shared/migrations/2026-11-17-island-player-plans.sql`
+   adds `island_player_plans` (one per player+event: target node, steps, revision, sent pings),
+   which is what the bot now pings from. The maze calendar (`maze_events`) is the shared platform
    calendar — one confirmed event drives both the team channel pings and the Player Pass DMs.
    The final `2026-11-17-tenant-rls.sql` migration adds the tenant-scoped RLS: a `guild_members`
    table (kept in sync by the bot) maps Discord identities to the guilds they belong to, and

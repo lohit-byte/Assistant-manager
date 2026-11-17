@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { IslandLadder, IslandStep } from './island.ts'
+import type { IslandPlan, PlanStep } from './island-plan.ts'
 import { MAZE_WINDOWS, type MazeWindow } from './constants.ts'
 import { buildMazeMoments, parseMazeWindows, type MazeMoment, type MazeType } from './maze.ts'
 import { PASS_DURATION_DAYS, type PlayerPlanKey } from './player-pricing.ts'
@@ -490,4 +491,117 @@ export async function upsertIslandSubscription(
     { onConflict: 'discord_id,event_id' },
   )
   throwIfError(error, 'Could not save island settings')
+}
+
+/* ------------------------------------------------------- per-player plans */
+
+/**
+ * One player's island plan for one event (`island_player_plans`, added by
+ * `shared/migrations/2026-11-17-island-player-plans.sql`).
+ *
+ * `steps[].at_minutes` is measured from `plan_started_at`, not from the event
+ * start: a re-plan replaces the steps and bumps `revision`, and the bot's ping
+ * dedupe key is `<revision>:<seq>`, so a re-plan restarts pings where they
+ * should. `notified_revision` is the last revision the bot announced by DM.
+ */
+export interface IslandPlanRow {
+  id: number
+  discord_id: number | string
+  event_id: number
+  target_index: number
+  current_index: number
+  buffer_minutes: number
+  plan_started_at: string
+  steps: PlanStep[]
+  snapshot: Record<string, unknown>
+  total_gems: number | null
+  reachable: boolean
+  revision: number
+  pings_enabled: boolean
+  sent_pings: string[]
+  notified_revision: number
+  last_error: string | null
+  created_at: string
+  updated_at: string
+}
+
+export async function getMyIslandPlan(
+  supabase: SupabaseClient,
+  discordId: string,
+  eventId: number,
+): Promise<IslandPlanRow | null> {
+  const { data, error } = await supabase
+    .from('island_player_plans')
+    .select('*')
+    .eq('discord_id', discordId)
+    .eq('event_id', eventId)
+    .limit(1)
+    .maybeSingle()
+  // The table can be missing before the migration runs: treat it as "no plan".
+  if (error) return null
+  return (data as IslandPlanRow | null) ?? null
+}
+
+export async function listMyIslandPlans(
+  supabase: SupabaseClient,
+  discordId: string,
+): Promise<IslandPlanRow[]> {
+  const { data, error } = await supabase
+    .from('island_player_plans')
+    .select('*')
+    .eq('discord_id', discordId)
+  if (error) return []
+  return (data as IslandPlanRow[] | null) ?? []
+}
+
+/** Create or replace the player's plan, bumping `revision` and restarting pings. */
+export async function saveIslandPlan(
+  supabase: SupabaseClient,
+  input: {
+    discordId: string
+    eventId: number
+    plan: IslandPlan
+    snapshot: Record<string, unknown>
+  },
+): Promise<IslandPlanRow> {
+  const current = await getMyIslandPlan(supabase, input.discordId, input.eventId)
+  const revision = (current?.revision ?? 0) + 1
+  const row = {
+    discord_id: input.discordId,
+    event_id: input.eventId,
+    target_index: input.plan.target_index,
+    current_index: input.plan.current_index,
+    buffer_minutes: input.plan.buffer_minutes,
+    plan_started_at: new Date().toISOString(),
+    steps: input.plan.steps,
+    snapshot: input.snapshot,
+    total_gems: input.plan.total_gems,
+    reachable: input.plan.reachable,
+    revision,
+    pings_enabled: current?.pings_enabled ?? true,
+    sent_pings: [],
+    updated_at: new Date().toISOString(),
+  }
+  const { data, error } = await supabase
+    .from('island_player_plans')
+    .upsert(row, { onConflict: 'discord_id,event_id' })
+    .select('*')
+  throwIfError(error, 'Could not save your island plan')
+  const saved = (data as IslandPlanRow[] | null)?.[0]
+  if (!saved) throw new Error('Could not save your island plan')
+  return saved
+}
+
+export async function setMyIslandPlanPings(
+  supabase: SupabaseClient,
+  discordId: string,
+  eventId: number,
+  enabled: boolean,
+): Promise<void> {
+  const { error } = await supabase
+    .from('island_player_plans')
+    .update({ pings_enabled: enabled, updated_at: new Date().toISOString() })
+    .eq('discord_id', discordId)
+    .eq('event_id', eventId)
+  throwIfError(error, 'Could not save your ping setting')
 }

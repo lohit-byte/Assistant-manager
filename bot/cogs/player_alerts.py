@@ -9,9 +9,11 @@ Everything here is a DM: no guild channel and no server plan is required.
 Maze delivery shares the one platform calendar with the team product: only
 `status='confirmed'` `maze_events` rows are alerted, and their discount moments
 are derived from the built-in `maze_timing.windows` ladder (the calendar has no
-per-event moments). Island delivery reads the dashboard-generated
-`island_schedules.steps`. Dedupe lives in `maze_subscriptions.sent_moments` /
-`island_subscriptions.sent_pings` so a bot restart never sends twice.
+per-event moments). Island delivery reads the player's own dashboard-generated
+`island_player_plans.steps`, measured from `plan_started_at`, and announces a
+saved or rebuilt plan once (`notified_revision`). Dedupe lives in
+`maze_subscriptions.sent_moments` / `island_player_plans.sent_pings` (keys are
+`<revision>:<seq>`) so a bot restart never sends twice.
 """
 
 import asyncio
@@ -20,7 +22,7 @@ from datetime import datetime, timezone
 from discord.ext import commands
 
 from database import supabase
-from island_logic import due_steps, parse_time, ping_key
+from island_logic import due_steps, parse_time, ping_key, target_label
 from maze_logic import due_moments, moment_key, parse_time as parse_discount_time
 from maze_timing import WINDOWS_7D, parse_windows, validate_windows, windows
 from pass_logic import active_holder_ids, pass_active
@@ -193,10 +195,13 @@ class PlayerAlerts(commands.Cog):
         ).eq("event_id", event_id).eq("discord_id", discord_id).execute()
 
     @staticmethod
-    def _save_island_progress(event_id: int, discord_id: int, sent: list, last_error):
-        supabase.table("island_subscriptions").update(
-            {"sent_pings": list(sent)[-SENT_CAP:], "last_error": last_error}
-        ).eq("event_id", event_id).eq("discord_id", discord_id).execute()
+    def _save_island_progress(event_id: int, discord_id: int, sent: list, last_error, notified_revision=None):
+        payload = {"sent_pings": list(sent)[-SENT_CAP:], "last_error": last_error}
+        if notified_revision is not None:
+            payload["notified_revision"] = notified_revision
+        supabase.table("island_player_plans").update(payload).eq(
+            "event_id", event_id
+        ).eq("discord_id", discord_id).execute()
 
     # ------------------------------------------------------------- delivery
 
@@ -255,21 +260,47 @@ class PlayerAlerts(commands.Cog):
         )
 
     @staticmethod
-    def _island_message(event: dict, schedule: dict, step: dict, total: int) -> str:
-        action = "Skip" if step.get("kind") == "skip" else "Collect"
+    def _island_message(event: dict, plan: dict, step: dict, total: int) -> str:
+        """One ping: what to claim, when, and the gem estimate."""
+        action = "Claim" if step.get("kind") == "claim" else "Collect"
         gems = step.get("gems")
-        if step.get("kind") == "skip" and isinstance(gems, int):
+        if step.get("kind") == "claim" and isinstance(gems, int):
             gem_line = f"Expected gems: ~{gems}"
-        elif step.get("kind") == "skip":
+        elif step.get("kind") == "claim":
             gem_line = "Claim price shown in game."
         else:
             gem_line = "Collect now — no gems required."
         return (
             f"⏱ **{action} {step.get('seq')}/{total} — {step.get('node_label')}** "
-            f"({schedule.get('name')}, target {schedule.get('target_index')})\n"
+            f"(target {plan.get('target_index')})\n"
             f"{event.get('title') or 'Progressive Islands'} · {gem_line}\n"
             "Pings arrive ~2 minutes after the collection window."
         )
+
+    @classmethod
+    def _plan_update_message(cls, event: dict, plan: dict) -> str:
+        """One DM when the player saves or rebuilds a plan."""
+        revision = int(plan.get("revision") or 1)
+        steps = plan.get("steps") or []
+        heading = "🔄 **Island plan updated**" if revision > 1 else "🏝️ **Island plan ready**"
+        lines = [
+            f"{heading} — {event.get('title') or 'Progressive Islands'}",
+            f"Target: **{target_label(event.get("ladder"), plan.get("target_index"))}** (node {plan.get('target_index')})",
+        ]
+        total_gems = plan.get("total_gems")
+        if isinstance(total_gems, int):
+            lines.append(f"Gem budget: ~{total_gems} for the whole run")
+        if steps:
+            try:
+                started = parse_time(plan.get("plan_started_at"))
+                first = started.timestamp() + (
+                    float(steps[0].get("at_minutes") or 0) + 2
+                ) * 60
+                lines.append(f"First ping <t:{int(first)}:R>")
+            except (TypeError, ValueError):
+                pass
+        lines.append("Open the dashboard to change the target or re-enter your progress.")
+        return "\n".join(lines)
 
     # ------------------------------------------------------------ reconcilers
 
@@ -369,19 +400,18 @@ class PlayerAlerts(commands.Cog):
             return
 
         event_ids = [event["id"] for event in events]
-        schedules, subscriptions, passes = await asyncio.gather(
-            asyncio.to_thread(self._fetch_rows, "island_schedules", "event_id", event_ids),
-            asyncio.to_thread(
-                self._fetch_rows, "island_subscriptions", "event_id", event_ids
-            ),
-            asyncio.to_thread(self._fetch_passes),
-        )
-        if not subscriptions:
+        try:
+            plans, passes = await asyncio.gather(
+                asyncio.to_thread(self._fetch_rows, "island_player_plans", "event_id", event_ids),
+                asyncio.to_thread(self._fetch_passes),
+            )
+        except Exception as error:
+            # The migration may not have run yet: skip islands, keep maze alive.
+            print(f"Island plan lookup failed ({error!r}); is the migration applied?")
+            return
+        if not plans:
             return
 
-        schedules_by_id = {
-            str(row.get("id")): row for row in schedules if row.get("published")
-        }
         events_by_id = {str(event["id"]): event for event in events}
 
         by_user: dict[int, list[dict]] = {}
@@ -394,54 +424,76 @@ class PlayerAlerts(commands.Cog):
         if not by_user:
             return
 
-        for sub in subscriptions:
-            if sub.get("pings_enabled") is False:
+        for plan in plans:
+            if plan.get("pings_enabled") is False:
                 continue
             try:
-                discord_id = int(sub.get("discord_id"))
-                event_id = int(sub.get("event_id"))
+                discord_id = int(plan.get("discord_id"))
+                event_id = int(plan.get("event_id"))
             except (TypeError, ValueError):
                 continue
             if not pass_active(by_user.get(discord_id, []), now):
                 continue
 
             event = events_by_id.get(str(event_id))
-            schedule = schedules_by_id.get(str(sub.get("schedule_id")))
-            if event is None or schedule is None:
+            if event is None:
                 continue
 
-            sent = list(sub.get("sent_pings") or [])
-            revision = int(schedule.get("revision") or 1)
+            revision = int(plan.get("revision") or 1)
+            notified = int(plan.get("notified_revision") or 0)
+            sent = list(plan.get("sent_pings") or [])
+            delivered: list[str] = []
+            last_error = None
+            new_notified = notified
+
+            # A saved or rebuilt plan is announced once, before its first ping.
+            if notified < revision:
+                ok, error = await self._deliver(
+                    discord_id, self._plan_update_message(event, plan)
+                )
+                new_notified = revision
+                if not ok:
+                    last_error = error
+
+            try:
+                baseline = parse_time(plan.get("plan_started_at"))
+            except (TypeError, ValueError):
+                if last_error or new_notified != notified:
+                    await asyncio.to_thread(
+                        self._save_island_progress,
+                        event_id, discord_id, sent, last_error or "plan has no start time",
+                        new_notified,
+                    )
+                continue
+
+            steps = plan.get("steps") or []
             due = due_steps(
-                schedule.get("steps") or [],
-                parse_time(event.get("event_start")),
+                steps,
+                baseline,
                 revision,
                 now,
                 sent,
                 GRACE_MINUTES,
             )
-            if not due:
-                continue
-
-            steps = schedule.get("steps") or []
-            delivered: list[str] = []
-            last_error = None
             for step in due:
                 ok, error = await self._deliver(
-                    discord_id, self._island_message(event, schedule, step, len(steps))
+                    discord_id, self._island_message(event, plan, step, len(steps))
                 )
                 if ok:
                     delivered.append(ping_key(revision, int(step.get("seq") or 0)))
                 else:
                     last_error = error
-            if not delivered and not last_error:
+
+            if not delivered and not last_error and new_notified == notified:
                 continue
             sent = sent + delivered
             await asyncio.to_thread(
-                self._save_island_progress, event_id, discord_id, sent, last_error
+                self._save_island_progress,
+                event_id, discord_id, sent, last_error, new_notified,
             )
-            sub["sent_pings"] = sent[-SENT_CAP:]
-            sub["last_error"] = last_error
+            plan["sent_pings"] = sent[-SENT_CAP:]
+            plan["last_error"] = last_error
+            plan["notified_revision"] = new_notified
 
 
 async def setup(bot: commands.Bot):

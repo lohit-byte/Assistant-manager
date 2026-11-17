@@ -13,6 +13,7 @@ from database import (
     get_staff_role_ids,
     replace_guild_members,
 )
+from entitlement import player_url
 
 load_dotenv()
 TOKEN = os.getenv("DISCORD_TOKEN")
@@ -195,7 +196,10 @@ async def on_command_error(ctx, error):
     if isinstance(error, commands.CommandNotFound):
         return
     if isinstance(error, commands.NoPrivateMessage):
-        return await ctx.send("❌ This command only works in a server.")
+        return await ctx.send(
+            "❌ That command works in a server. In a DM I can do `!island status`, "
+            f"`!maze status` and `!pass` — or open your dashboard:\n{player_url('/player')}"
+        )
     if isinstance(error, commands.CheckFailure):
         return # The check itself already sends a message
     if isinstance(error, commands.UserInputError):
@@ -219,7 +223,7 @@ async def premium_gate(ctx):
     # That includes the per-cog help pages (`!war help`, `!maze help`).
     if ctx.command is not None:
         name = ctx.command.name
-        if name == "help":
+        if name in ("help", "pass"):
             return True
         if name in ("war", "maze"):
             parts = (getattr(ctx.message, "content", "") or "").split()

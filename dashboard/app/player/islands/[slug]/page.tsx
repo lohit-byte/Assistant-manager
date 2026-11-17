@@ -2,9 +2,11 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { ArrowRight } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
-import { getIslandEventBySlug, listPublishedIslandSchedules } from '@/lib/player-data'
+import { getDiscordUserId } from '@/lib/discord'
+import { getIslandEventBySlug, getMyIslandPlan, listMyPasses } from '@/lib/player-data'
+import { isPassActive } from '@/lib/player-trial'
 import LocalDate from '@/components/player/local-date'
-import SchedulePreview from '@/components/player/schedule-preview'
+import IslandPlanner from '@/components/player/island-planner'
 import { PlayerMast } from '@/components/player/player-mast'
 import {
   AlertRow,
@@ -26,17 +28,29 @@ export default async function IslandEventPage({ params }: { params: { slug: stri
   const supabase = createClient()
 
   let event = null
-  let schedules: Awaited<ReturnType<typeof listPublishedIslandSchedules>> = []
   try {
     event = await getIslandEventBySlug(supabase, params.slug)
-    if (event && event.published) {
-      schedules = await listPublishedIslandSchedules(supabase, event.id)
-    }
   } catch {
     notFound()
   }
-
   if (!event || !event.published) notFound()
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+  const discordId = getDiscordUserId(user)
+
+  let plan = null
+  let passActive = false
+  if (discordId) {
+    plan = await getMyIslandPlan(supabase, discordId, event.id)
+    try {
+      const passes = await listMyPasses(supabase, discordId)
+      passActive = passes.some((pass) => isPassActive(pass, new Date()))
+    } catch {
+      // The page still renders; the API rejects saving without an active pass.
+    }
+  }
 
   const nodeCount = event.ladder?.nodes?.filter((node) => !node.ignored).length ?? 0
   const durationHours = event.ladder?.duration_hours ?? 0
@@ -49,8 +63,8 @@ export default async function IslandEventPage({ params }: { params: { slug: stri
         lede={
           <>
             <LocalDate value={event.event_start} mode="dateTime" /> →{' '}
-            <LocalDate value={event.event_end} mode="dateTime" />. Pick a schedule below and see
-            every ping time before you commit.
+            <LocalDate value={event.event_end} mode="dateTime" />. Set your target node and the
+            least-gem path is computed for you; the bot DMs you at each step.
           </>
         }
         actions={
@@ -75,7 +89,7 @@ export default async function IslandEventPage({ params }: { params: { slug: stri
         ]}
       />
 
-      <div className="grid gap-8 lg:grid-cols-[0.85fr_1.15fr] lg:items-start lg:gap-10">
+      <div className="grid gap-8 lg:grid-cols-[0.72fr_1.28fr] lg:items-start lg:gap-10">
         <div className="space-y-8">
           <Sheet>
             <SheetHead
@@ -85,11 +99,13 @@ export default async function IslandEventPage({ params }: { params: { slug: stri
             <div className="px-4 py-3 sm:px-5">
               <FactRow term="Nodes">{nodeCount}</FactRow>
               <FactRow term="Window">{durationHours ? `${durationHours} hours` : 'not listed'}</FactRow>
-              <FactRow term="Kind">{KIND_LABEL[event.kind] ?? event.kind}</FactRow>
               <FactRow term="Ladder">{event.is_fixture ? 'Fixture ladder' : 'Live ladder'}</FactRow>
+              <FactRow term="Ends">
+                <LocalDate value={event.event_end} mode="dateTime" />
+              </FactRow>
               <p className="mt-4 text-[12.5px] leading-5 text-sheet-muted">
-                Schedules are generated from the live ladder. Each step is a skip or a natural
-                collect, and the ping arrives 2 minutes after it so you have time to collect.
+                The item pools keep filling until the event ends, and you can collect them even
+                when the pool is not full. The plan never reserves time it does not need.
               </p>
             </div>
           </Sheet>
@@ -101,33 +117,24 @@ export default async function IslandEventPage({ params }: { params: { slug: stri
             />
             <div className="px-4 py-3 sm:px-5">
               <ul>
-                <AlertRow time="This event" label="Every schedule the operator publishes" />
-                <AlertRow time="Later" label="Future events on the same pass, no new purchase" />
+                <AlertRow time="This event" label="Your own target node and least-gem plan" />
+                <AlertRow time="Pings" label="A DM at every claim moment, with the gem estimate" />
+                <AlertRow time="Missed one?" label="Re-enter progress and the plan is rebuilt" />
                 <AlertRow time="Maze" label="Discount DMs at each window, included" />
-                <AlertRow time="Chat" label="One DM channel, one renewal date" />
               </ul>
             </div>
           </Sheet>
         </div>
 
-        <Sheet>
-          <SheetHead
-            left={
-              <div>
-                <h2 className="text-[13px] font-medium leading-5 text-sheet-ink">My schedule</h2>
-                <p className="mt-0.5 text-[11.5px] leading-4 text-sheet-muted">
-                  Preview every ping before paying
-                </p>
-              </div>
-            }
-            right={`${schedules.length} ${schedules.length === 1 ? 'option' : 'options'}`}
-          />
-          <SchedulePreview
-            eventId={event.id}
-            eventStart={event.event_start}
-            schedules={schedules}
-          />
-        </Sheet>
+        <IslandPlanner
+          eventId={event.id}
+          eventSlug={event.slug}
+          eventEnd={event.event_end}
+          ladder={event.ladder}
+          initialPlan={plan}
+          signedIn={Boolean(discordId)}
+          passActive={passActive}
+        />
       </div>
     </div>
   )

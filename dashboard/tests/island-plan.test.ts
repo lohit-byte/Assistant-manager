@@ -1,0 +1,393 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  IslandPlanError,
+  estimateGems,
+  planIsland,
+} from '../lib/island-plan.ts'
+import {
+  DEFAULT_DROP,
+  PING_CUSHION_MINUTES,
+  type IslandDrop,
+  type IslandLadder,
+  type IslandLadderNode,
+} from '../lib/island.ts'
+
+function node(
+  label: string,
+  gold: number,
+  price: number | null = null,
+  extra: Partial<IslandLadderNode> = {},
+): IslandLadderNode {
+  return {
+    label,
+    cells: 10,
+    counts: { gold },
+    progress_total: gold,
+    price,
+    ignored: false,
+    ...extra,
+  }
+}
+
+function ladder(nodes: IslandLadderNode[], drop: IslandDrop = DEFAULT_DROP): IslandLadder {
+  return { event_kind: 'cells', duration_hours: 96, nodes, drop }
+}
+
+// Every item drips one unit per 10 minutes and starts with an empty pool, which
+// keeps the exact-minimality fixture easy to brute force.
+const FAST_DROP: IslandDrop = {
+  gold: { pool: 0, minutes_per_item: 10 },
+  food: { pool: 0, minutes_per_item: 10 },
+  fight: { pool: 0, minutes_per_item: 10 },
+  breed: { pool: 0, minutes_per_item: 10 },
+  hatch: { pool: 0, minutes_per_item: 10 },
+  pvp: { pool: 0, minutes_per_item: 10 },
+}
+
+function hasCode(code: string) {
+  return (error: unknown): boolean => {
+    assert.ok(error instanceof IslandPlanError)
+    assert.equal(error.code, code)
+    return true
+  }
+}
+
+test('a generous budget waits every node out naturally for zero gems', () => {
+  const plan = planIsland({
+    ladder: ladder([node('a', 7, 100), node('b', 8, 100)]),
+    targetIndex: 2,
+    windowMinutes: 1000,
+  })
+
+  assert.deepEqual(
+    plan.steps.map((step) => step.kind),
+    ['collect', 'collect'],
+  )
+  assert.deepEqual(
+    plan.steps.map((step) => step.wait_minutes),
+    [80, 160],
+  )
+  assert.deepEqual(
+    plan.steps.map((step) => step.at_minutes),
+    [80, 240],
+  )
+  assert.equal(plan.reachable, true)
+  assert.equal(plan.total_gems, 0)
+  assert.equal(plan.total_minutes, 240)
+  assert.equal(plan.zero_gem_minutes, 240)
+  assert.equal(plan.budget_minutes, 1000)
+  assert.deepEqual(
+    plan.steps.map((step) => step.seq),
+    [1, 2],
+  )
+})
+
+test('tight two-node budget is exactly the brute-force optimum, not greedy', () => {
+  const a = node('a', 10, 50)
+  const b = node('b', 10, 100)
+  const budget = 60
+  const plan = planIsland({
+    ladder: ladder([a, b], FAST_DROP),
+    targetIndex: 2,
+    windowMinutes: budget,
+  })
+
+  // Both nodes need 10 * 10 = 100 natural minutes; the budget is 60.
+  let bruteBest = Number.POSITIVE_INFINITY
+  let bruteWaits: [number, number] = [0, 0]
+  for (let w1 = 0; w1 <= 100; w1 += 1) {
+    for (let w2 = 0; w2 <= 100; w2 += 1) {
+      if (w1 + w2 > budget) continue
+      const cost = (estimateGems(a, w1, FAST_DROP) ?? 0) + (estimateGems(b, w2, FAST_DROP) ?? 0)
+      if (cost < bruteBest) {
+        bruteBest = cost
+        bruteWaits = [w1, w2]
+      }
+    }
+  }
+
+  assert.equal(plan.total_gems, bruteBest)
+  assert.equal(bruteBest, 90)
+  assert.deepEqual(bruteWaits, [0, 60])
+  assert.deepEqual(
+    plan.steps.map((step) => step.wait_minutes),
+    [0, 60],
+  )
+  assert.deepEqual(
+    plan.steps.map((step) => step.gems),
+    [50, 40],
+  )
+
+  // Plausible single-choice greedies: dump the whole budget on the first node
+  // (then the leftover on the other), in either order.
+  function greedyCost(order: number[]): number {
+    const nodes = [a, b]
+    const naturals = [100, 100]
+    let left = budget
+    let total = 0
+    for (const index of order) {
+      const wait = Math.min(naturals[index], left)
+      total += estimateGems(nodes[index], wait, FAST_DROP) ?? 0
+      left -= wait
+    }
+    return total
+  }
+
+  const cheapestFirst = greedyCost([0, 1])
+  const otherFirst = greedyCost([1, 0])
+  assert.equal(cheapestFirst, 120)
+  assert.equal(otherFirst, 90)
+  assert.ok((plan.total_gems ?? 0) < cheapestFirst)
+  assert.ok((plan.total_gems ?? 0) <= otherFirst)
+})
+
+test('collected items shorten the first node and lower its gem cost', () => {
+  const base = ladder([node('a', 20, 1000)])
+  const plain = planIsland({ ladder: base, targetIndex: 1, windowMinutes: 400 })
+  const collected = { gold: 10 }
+  const boosted = planIsland({
+    ladder: base,
+    targetIndex: 1,
+    windowMinutes: 400,
+    collected,
+  })
+
+  // 20 gold, pool 6, drip 80 min: 1120 natural minutes, or 320 with 10 collected.
+  assert.equal(plain.zero_gem_minutes, 14 * 80)
+  assert.equal(boosted.zero_gem_minutes, 4 * 80)
+  assert.equal(plain.steps[0].gems, 450)
+  assert.equal(boosted.steps[0].gems, 0)
+  assert.ok(boosted.steps[0].wait_minutes < plain.steps[0].wait_minutes)
+  assert.deepEqual(boosted.steps[0].collected, { gold: 16 })
+
+  // Inputs are never mutated.
+  assert.deepEqual(collected, { gold: 10 })
+  assert.deepEqual(base.nodes[0].counts, { gold: 20 })
+})
+
+test('a buffer shrinks the budget and can force gems', () => {
+  const base = ladder([node('a', 20, 1000)])
+  const noBuffer = planIsland({ ladder: base, targetIndex: 1, windowMinutes: 1200 })
+  const buffered = planIsland({
+    ladder: base,
+    targetIndex: 1,
+    windowMinutes: 1200,
+    bufferMinutes: 200,
+  })
+
+  assert.equal(noBuffer.budget_minutes, 1200)
+  assert.equal(buffered.budget_minutes, 1000)
+  assert.equal(noBuffer.reachable, true)
+  assert.equal(noBuffer.total_gems, 0)
+  assert.equal(noBuffer.total_minutes, 1120)
+  assert.equal(buffered.reachable, false)
+  assert.ok((buffered.total_gems ?? 0) > 0)
+  assert.equal(buffered.total_gems, 100)
+  assert.equal(buffered.total_minutes, 960)
+  assert.ok(buffered.total_minutes <= buffered.budget_minutes)
+})
+
+test('unknown prices are waited out naturally and poison total_gems', () => {
+  const plan = planIsland({
+    ladder: ladder([node('a', 20, null), node('b', 20, 500)]),
+    targetIndex: 2,
+    windowMinutes: 500,
+  })
+
+  const [unpriced, priced] = plan.steps
+  assert.equal(unpriced.gems, null)
+  assert.equal(unpriced.wait_minutes, 14 * 80)
+  assert.equal(unpriced.kind, 'collect')
+  assert.equal(plan.total_gems, null)
+  assert.equal(plan.reachable, false)
+
+  // The unpriced node consumes the whole budget (natural floor), so the priced
+  // node pays at wait 0: ceil(500 * 14 / 20).
+  assert.equal(priced.wait_minutes, 0)
+  assert.equal(priced.gems, 350)
+  assert.equal(plan.total_minutes, 14 * 80)
+})
+
+test('the exported estimate follows the drip formula', () => {
+  const priced = node('a', 20, 1000)
+  assert.equal(estimateGems(priced, 0, DEFAULT_DROP), 700)
+  assert.equal(estimateGems(priced, 400, DEFAULT_DROP), 450)
+  assert.equal(estimateGems(priced, 14 * 80, DEFAULT_DROP), 0)
+  // Waits are clamped to the natural wait.
+  assert.equal(estimateGems(priced, 5000, DEFAULT_DROP), 0)
+  assert.equal(estimateGems(node('a', 20, null), 0, DEFAULT_DROP), null)
+})
+
+test('currentIndex skips earlier nodes and keeps ladder indices', () => {
+  const plan = planIsland({
+    ladder: ladder([
+      node('a', 7, 100),
+      node('b', 7, 100, { ignored: true }),
+      node('c', 7, 100),
+      node('d', 7, 100),
+    ]),
+    targetIndex: 3,
+    currentIndex: 2,
+    windowMinutes: 1000,
+  })
+
+  assert.equal(plan.current_index, 2)
+  assert.equal(plan.target_index, 3)
+  assert.deepEqual(
+    plan.steps.map((step) => step.seq),
+    [1, 2],
+  )
+  assert.deepEqual(
+    plan.steps.map((step) => step.node_index),
+    [2, 3],
+  )
+  assert.deepEqual(
+    plan.steps.map((step) => step.node_label),
+    ['c', 'd'],
+  )
+  assert.deepEqual(
+    plan.steps.map((step) => step.at_minutes),
+    [80, 160],
+  )
+})
+
+test('first_ping_minutes is the first claim time plus the ping cushion', () => {
+  const plan = planIsland({
+    ladder: ladder([node('a', 7, 100), node('b', 7, 100)]),
+    targetIndex: 2,
+    windowMinutes: 1000,
+  })
+  assert.equal(plan.steps[0].at_minutes, 80)
+  assert.equal(plan.first_ping_minutes, 80 + PING_CUSHION_MINUTES)
+  assert.equal(plan.first_ping_minutes, 82)
+  // The cushion is not baked into the step times.
+  assert.equal(plan.steps[1].at_minutes, 160)
+})
+
+test('a custom drop changes the natural time', () => {
+  const base = ladder([node('a', 26, 100)])
+  const plain = planIsland({ ladder: base, targetIndex: 1, windowMinutes: 5000 })
+  const fast = planIsland({
+    ladder: ladder([node('a', 26, 100)], {
+      ...DEFAULT_DROP,
+      gold: { pool: 6, minutes_per_item: 40 },
+    }),
+    targetIndex: 1,
+    windowMinutes: 5000,
+  })
+
+  assert.equal(plain.steps[0].wait_minutes, (26 - 6) * 80)
+  assert.equal(fast.steps[0].wait_minutes, (26 - 6) * 40)
+  assert.equal(fast.zero_gem_minutes, plain.zero_gem_minutes / 2)
+})
+
+test('collected above the requirement clamps instead of going negative', () => {
+  const plan = planIsland({
+    ladder: ladder([node('a', 10, 100)]),
+    targetIndex: 1,
+    windowMinutes: 1000,
+    collected: { gold: 100 },
+  })
+
+  assert.equal(plan.zero_gem_minutes, 0)
+  assert.equal(plan.steps[0].wait_minutes, 0)
+  assert.equal(plan.steps[0].gems, 0)
+  assert.equal(plan.steps[0].kind, 'collect')
+  assert.deepEqual(plan.steps[0].remaining, { gold: 0 })
+  assert.deepEqual(plan.steps[0].collected, { gold: 10 })
+  assert.equal(plan.reachable, true)
+  assert.equal(plan.total_gems, 0)
+})
+
+test('validation errors carry an explicit code', () => {
+  assert.throws(
+    () => planIsland({ ladder: ladder([]), targetIndex: 1, windowMinutes: 1000 }),
+    hasCode('empty_ladder'),
+  )
+  assert.throws(
+    () =>
+      planIsland({
+        ladder: ladder([node('a', 7, 100, { ignored: true })]),
+        targetIndex: 1,
+        windowMinutes: 1000,
+      }),
+    hasCode('empty_ladder'),
+  )
+
+  const two = ladder([node('a', 7, 100), node('b', 7, 100)])
+  assert.throws(
+    () => planIsland({ ladder: two, targetIndex: 3, windowMinutes: 1000 }),
+    hasCode('target_out_of_range'),
+  )
+  assert.throws(
+    () => planIsland({ ladder: two, targetIndex: 0, windowMinutes: 1000 }),
+    hasCode('target_out_of_range'),
+  )
+  assert.throws(
+    () => planIsland({ ladder: two, targetIndex: 1.5, windowMinutes: 1000 }),
+    hasCode('target_out_of_range'),
+  )
+  assert.throws(
+    () => planIsland({ ladder: two, targetIndex: 2, currentIndex: 3, windowMinutes: 1000 }),
+    hasCode('current_after_target'),
+  )
+  assert.throws(
+    () => planIsland({ ladder: two, targetIndex: 2, currentIndex: 1.5, windowMinutes: 1000 }),
+    hasCode('current_after_target'),
+  )
+  assert.throws(
+    () =>
+      planIsland({
+        ladder: two,
+        targetIndex: 1,
+        windowMinutes: 100,
+        bufferMinutes: 200,
+      }),
+    hasCode('window_elapsed'),
+  )
+
+  // currentIndex below 1 clamps to the first node.
+  const clamped = planIsland({
+    ladder: two,
+    targetIndex: 2,
+    currentIndex: 0,
+    windowMinutes: 1000,
+  })
+  assert.equal(clamped.current_index, 1)
+  assert.equal(clamped.steps.length, 2)
+})
+
+test('tight multi-node plans stay inside the budget; unpriced nodes are the floor', () => {
+  const tight = planIsland({
+    ladder: ladder([node('a', 20, 1000), node('b', 20, 1000), node('c', 20, 1000)]),
+    targetIndex: 3,
+    windowMinutes: 500,
+  })
+  assert.equal(tight.budget_minutes, 500)
+  assert.equal(tight.reachable, false)
+  assert.ok(tight.total_minutes <= tight.budget_minutes)
+  assert.ok((tight.total_gems ?? 0) > 0)
+
+  // A priced single node also respects the budget: its wait is capped.
+  const priced = planIsland({
+    ladder: ladder([node('a', 20, 1000)]),
+    targetIndex: 1,
+    windowMinutes: 400,
+  })
+  assert.ok(priced.total_minutes <= priced.budget_minutes)
+  assert.equal(priced.budget_minutes, 400)
+
+  // Documented unavoidable natural floor: an unpriced node cannot be paid, so
+  // its natural wait is forced even when it overruns the budget.
+  const floor = planIsland({
+    ladder: ladder([node('a', 20, null)]),
+    targetIndex: 1,
+    windowMinutes: 400,
+  })
+  assert.equal(floor.budget_minutes, 400)
+  assert.equal(floor.total_minutes, 14 * 80)
+  assert.ok(floor.total_minutes > floor.budget_minutes)
+  assert.equal(floor.steps[0].gems, null)
+  assert.equal(floor.total_gems, null)
+})

@@ -21,6 +21,15 @@ def ping_key(revision: int, seq: int) -> str:
     return f"{revision}:{seq}"
 
 
+def target_label(ladder: Any, target_index: Any) -> str:
+    """The label of a plan's target node, from the event ladder."""
+    nodes = [node for node in (ladder or {}).get("nodes") or [] if not node.get("ignored")]
+    try:
+        return nodes[int(target_index) - 1].get("label") or "target"
+    except (AttributeError, IndexError, TypeError, ValueError):
+        return "target"
+
+
 def ping_at(step: dict, event_start: datetime) -> datetime:
     return event_start + timedelta(minutes=float(step.get("at_minutes", 0)) + PING_CUSHION_MINUTES)
 

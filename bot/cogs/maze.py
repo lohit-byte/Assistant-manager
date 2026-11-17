@@ -21,6 +21,7 @@ import discord
 from discord.ext import commands
 
 from database import check_premium_status, ensure_user, is_staff_member, supabase
+import entitlement
 from maze_timing import (
     MAZE_DURATION,
     WINDOWS_7D,
@@ -1083,9 +1084,11 @@ class MazeTracker(commands.Cog):
         await self._dm_alert_players(ctx.guild.id, percent, end or datetime.now(timezone.utc))
 
     @commands.command(name="maze")
-    @commands.guild_only()
     async def maze_group(self, ctx, action: str = None, arg1: str = None, *, arg2: str = None):
         action = (action or "").lower()
+        if ctx.guild is None:
+            # A DM has no server: only the player's own maze surface runs here.
+            return await self._dm_maze(ctx, action, arg1)
         if not action:
             return await ctx.send(USAGE)
         if action == "help":
@@ -1122,6 +1125,126 @@ class MazeTracker(commands.Cog):
             return await self.manual_ping(ctx, (arg1 or "") + (arg2 or ""))
 
         await ctx.send("❌ Unknown action. Use `start`, `status`, `stop`, `ping`, `alerts`, `cal` or `set`.")
+
+    # ------------------------------------------------------------- DM commands
+
+    async def _dm_maze(self, ctx, action, arg1):
+        """The player's own maze surface: status and their DM alert toggle."""
+        if not action or action == "help":
+            return await self._dm_maze_help(ctx)
+        if action == "status":
+            if not await entitlement.dm_pass_allows(ctx):
+                return
+            return await self._dm_maze_status(ctx)
+        if action in ("alerts", "alert"):
+            if not await entitlement.dm_pass_allows(ctx):
+                return
+            return await self._dm_maze_alerts(ctx, (arg1 or "").strip().lower())
+        await ctx.send(
+            "❌ That maze command only works in a server. In a DM I can do "
+            "`!maze status` and `!maze alerts on|off` for your Player Pass.\n"
+            f"{entitlement.player_url('/player/hub')}"
+        )
+
+    async def _dm_maze_help(self, ctx):
+        embed = discord.Embed(title="🗺️ Maze in DM", color=discord.Color.purple())
+        embed.description = (
+            "`!maze status` — the live maze, the next discounts and your alert setting\n"
+            "`!maze alerts on|off` — your own discount DMs"
+        )
+        embed.set_footer(text="Staff commands such as `!maze start` work in a server.")
+        await ctx.send(embed=embed)
+
+    async def _dm_maze_rows(self, ctx):
+        try:
+            return (
+                await asyncio.to_thread(
+                    lambda: supabase.table("maze_subscriptions")
+                    .select("*")
+                    .eq("discord_id", ctx.author.id)
+                    .execute()
+                    .data
+                )
+                or []
+            )
+        except Exception:
+            return []
+
+    async def _dm_maze_status(self, ctx):
+        embed = discord.Embed(title="🗺️ Maze Island", color=discord.Color.purple())
+        try:
+            event = await self._fetch_event()
+            events = await self._fetch_events(5)
+        except Exception as exc:  # pragma: no cover - the fetchers already guard
+            return await ctx.send(f"❌ Database error: {exc}")
+        if event:
+            embed = self._event_embed(event)
+        else:
+            embed.description = "No maze on the shared calendar yet."
+
+        live_ids = {str(row.get("id")) for row in events}
+        mine = [row for row in await self._dm_maze_rows(ctx) if str(row.get("event_id")) in live_ids]
+        enabled = any(row.get("alerts_enabled", True) for row in mine)
+        embed.add_field(
+            name="Your DM alerts",
+            value=(
+                "on — you get a DM as each discount opens"
+                if enabled
+                else "off — turn them on with `!maze alerts on`"
+            ),
+            inline=False,
+        )
+        embed.set_footer(text="Player Pass · your own DMs, in your own timezone")
+        await ctx.send(embed=embed)
+
+    async def _dm_maze_alerts(self, ctx, mode):
+        if not mode:
+            rows = await self._dm_maze_rows(ctx)
+            enabled = any(row.get("alerts_enabled", True) for row in rows)
+            return await ctx.send(
+                f"🔔 Maze discount DMs are **{'on' if enabled else 'off'}** for you.\n"
+                "Change with `!maze alerts on` or `!maze alerts off`."
+            )
+        if mode in ("dm", "on", "enable", "here"):
+            enabled = True
+        elif mode in ("off", "disable", "stop"):
+            enabled = False
+        else:
+            return await ctx.send("❌ Use `!maze alerts on` or `!maze alerts off`.")
+
+        events = await self._fetch_events(5)
+        if not events:
+            return await ctx.send(
+                "There is no maze on the shared calendar right now, so there is nothing to "
+                "switch on yet."
+            )
+
+        failures = []
+
+        def save(event_id):
+            return (
+                supabase.table("maze_subscriptions")
+                .upsert(
+                    {
+                        "discord_id": ctx.author.id,
+                        "event_id": event_id,
+                        "alerts_enabled": enabled,
+                    },
+                    on_conflict="discord_id,event_id",
+                )
+                .execute()
+            )
+
+        for event in events:
+            try:
+                await asyncio.to_thread(save, event["id"])
+            except Exception as exc:
+                failures.append(str(exc))
+        if failures:
+            return await ctx.send(f"❌ Could not save your maze alerts: {failures[0]}")
+        if enabled:
+            return await ctx.send("🔔 Maze discount DMs are **on** — I'll message you at every window.")
+        await ctx.send("🔕 Maze discount DMs are **off** for you.")
 
 
 async def setup(bot):

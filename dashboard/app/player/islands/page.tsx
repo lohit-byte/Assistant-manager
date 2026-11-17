@@ -46,7 +46,7 @@ export default async function PlayerIslandsPage() {
       <PlayerMast
         label="Progressive Islands"
         title="Skip schedules, pinged at the right minute."
-        lede="Pick the schedule that fits the way you play. Every skip and collect is listed with the exact time the bot will DM you, in your own timezone, before you decide anything."
+        lede="Set your target reward and the cheapest gem path to it is computed for you. Every claim and collect is listed with the exact time the bot will DM you, in your own timezone, before you decide anything."
         terms={[
           { term: 'Trial', value: '7 days free, full access' },
           { term: 'Card', value: 'not needed for the trial' },
@@ -78,11 +78,11 @@ export default async function PlayerIslandsPage() {
               <div className="px-4 py-4 sm:px-5">
                 <p className="max-w-[48ch] text-[13px] leading-5 text-sheet-ink">
                   No island event is published right now. When the next event opens, this sheet
-                  lists it with every schedule the operator has prepared.
+                  lists it so you can pick your target node and start pings.
                 </p>
                 <ul className="mt-4">
-                  <AlertRow time="Open" label="Each published schedule appears in the list" />
-                  <AlertRow time="Pick" label="Every skip and collect, with its ping time" />
+                  <AlertRow time="Open" label="Each published island event appears here" />
+                  <AlertRow time="Pick" label="Your target node, then the cheapest gem path" />
                   <AlertRow time="Sign-in" label="The bot DMs you 2 minutes after each step" />
                 </ul>
               </div>
@@ -137,16 +137,16 @@ export default async function PlayerIslandsPage() {
             <BoardRows
               items={[
                 {
-                  label: 'A schedule',
-                  detail: 'The target node and buffer that match how you play; saved in this browser, then the hub',
+                  label: 'A target node',
+                  detail: 'The reward you are playing for; every earlier node is cleared on the way',
                 },
                 {
                   label: 'A ping time',
-                  detail: 'Each skip or collect, plus the 2 minute cushion before the next one',
+                  detail: 'Each claim or collect, plus the 2 minute cushion before the next one',
                 },
                 {
-                  label: 'A cost',
-                  detail: 'The gem cost of each skip, or the in-game price when it is not listed',
+                  label: 'A gem cost',
+                  detail: 'The least gems that still reach your target, or the in-game price when not captured',
                 },
               ]}
             />

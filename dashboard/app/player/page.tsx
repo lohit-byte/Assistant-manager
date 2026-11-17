@@ -1,12 +1,17 @@
 import Link from 'next/link'
-import { ArrowRight } from 'lucide-react'
-import { createClient } from '@/lib/supabase/server'
+import { ArrowRight, Sparkles } from 'lucide-react'
+import { createClient, createServiceClient } from '@/lib/supabase/server'
+import { getDiscordUserId } from '@/lib/discord'
+import { ensurePlayerTrial } from '@/lib/player-trial-server'
+import { isPassActive, isTrialPass, trialDaysLeft } from '@/lib/player-trial'
 import {
   getMazeWindows,
+  listMyPasses,
   listPublishedIslandEvents,
   listPublishedMazeEvents,
   mazeEventMoments,
   mazeEventTitle,
+  type PlayerPassRow,
 } from '@/lib/player-data'
 import { MAZE_WINDOWS, type MazeWindow } from '@/lib/constants'
 import MazeTimeline from '@/components/player/maze-timeline'
@@ -21,6 +26,7 @@ import {
   SheetHead,
   boardButtonClass,
 } from '@/components/player/player-sheet'
+import { formatDate } from '@/lib/format'
 
 export const dynamic = 'force-dynamic'
 
@@ -46,6 +52,38 @@ export default async function PlayerLandingPage() {
 
   const moments = mazeEvent ? mazeEventMoments(mazeEvent, mazeWindows) : []
   const nextEvent = islandEvents[0] ?? null
+
+  // The individual page is also the post-login landing: signing in with Discord
+  // here (the same account the bot sees in a DM) starts the one-time 7-day trial.
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+  const discordId = getDiscordUserId(user)
+  let activePass: PlayerPassRow | null = null
+  let trialHistory = false
+  let trialDays: number | null = null
+  if (discordId) {
+    try {
+      await ensurePlayerTrial(createServiceClient(), discordId)
+    } catch {
+      // Service role not configured locally: the hub's /api/player/trial retries.
+    }
+    try {
+      const passes = await listMyPasses(supabase, discordId)
+      trialHistory = passes.some(isTrialPass)
+      const now = new Date()
+      activePass =
+        passes
+          .filter((pass) => isPassActive(pass, now))
+          .sort((a, b) => (a.expires_at ?? '').localeCompare(b.expires_at ?? ''))
+          .at(-1) ?? null
+      if (activePass && isTrialPass(activePass)) {
+        trialDays = trialDaysLeft(activePass.expires_at, now)
+      }
+    } catch {
+      // A missing pass table must not break the public page.
+    }
+  }
 
   return (
     <div>
@@ -74,6 +112,52 @@ export default async function PlayerLandingPage() {
           { term: 'Day 8', value: 'paused until you pay' },
         ]}
       />
+
+      {discordId ? (
+        <div className="mb-8">
+          <Sheet>
+            <SheetHead
+              left={
+                <h2 className="flex items-center gap-1.5 text-[13px] font-medium leading-5 text-sheet-ink">
+                  <Sparkles className="h-3.5 w-3.5 text-sheet-mark-ink" aria-hidden />
+                  Your Player Pass
+                </h2>
+              }
+              right={activePass ? 'active' : 'not active'}
+            />
+            <div className="px-4 py-4 sm:px-5">
+              {activePass ? (
+                <>
+                  <p className="text-[15px] leading-6 text-sheet-ink">
+                    {isTrialPass(activePass)
+                      ? `Free trial · ${trialDays ?? 0} days left`
+                      : `Paid plan · ${activePass.kind === 'player_yearly' ? 'yearly' : 'monthly'}`}
+                  </p>
+                  <p className="mt-1 text-[12.5px] leading-5 text-sheet-muted">
+                    Everything is unlocked — island plans, pings and maze discount DMs — until{' '}
+                    {formatDate(activePass.expires_at)}.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="text-[15px] leading-6 text-sheet-ink">
+                    Please subscribe to enable premium features.
+                  </p>
+                  <p className="mt-1 text-[12.5px] leading-5 text-sheet-muted">
+                    {trialHistory
+                      ? 'Your 7-day trial has ended. Your island plans are saved and resume as soon as a Player Pass is active.'
+                      : 'Start the 7-day free trial below; no card is needed.'}
+                  </p>
+                </>
+              )}
+              <Link href="/player/hub" className={boardButtonClass('md', 'mt-4')}>
+                Open my Player Hub
+                <ArrowRight className="h-4 w-4" aria-hidden />
+              </Link>
+            </div>
+          </Sheet>
+        </div>
+      ) : null}
 
       <div className="grid gap-8 lg:grid-cols-[1.15fr_0.85fr] lg:items-start lg:gap-10">
         <div className="space-y-8">

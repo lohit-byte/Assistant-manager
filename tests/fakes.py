@@ -427,12 +427,25 @@ class FakeBot:
 
 
 class FakeCtx:
-    def __init__(self, guild=None, channel=None, author=None, message=None, bot=None):
-        self.guild = guild or FakeGuild()
-        self.channel = channel or FakeChannel(guild=self.guild)
-        self.bot = bot or FakeBot()
-        self.author = author or FakeMember(guild=self.guild)
-        self.message = message or FakeMessage(author=self.author, guild=self.guild, channel=self.channel)
+    def __init__(self, guild=None, channel=None, author=None, message=None, bot=None, dm=False):
+        self.dm = dm
+        if dm:
+            # A direct message has no guild: that is what the bot's DM gate checks.
+            self.guild = None
+            self.channel = channel or FakeChannel(channel_id=0, guild=None, name="DM")
+            self.bot = bot or FakeBot()
+            self.author = author or FakeMember()
+            self.message = message or FakeMessage(
+                author=self.author, guild=None, channel=self.channel
+            )
+        else:
+            self.guild = guild or FakeGuild()
+            self.channel = channel or FakeChannel(guild=self.guild)
+            self.bot = bot or FakeBot()
+            self.author = author or FakeMember(guild=self.guild)
+            self.message = message or FakeMessage(
+                author=self.author, guild=self.guild, channel=self.channel
+            )
         self.sent = []
         self.command = None
 

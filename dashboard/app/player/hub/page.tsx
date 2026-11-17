@@ -19,23 +19,19 @@ import { createClient } from '@/lib/supabase/client'
 import { getDiscordUserId } from '@/lib/discord'
 import {
   isPlayerAdmin,
-  listMyIslandSubscriptions,
+  listMyIslandPlans,
   listMyMazeSubscriptions,
   listMyPasses,
   listPublishedIslandEvents,
-  listPublishedIslandSchedules,
   getMazeWindows,
   listPublishedMazeEvents,
-  upsertIslandSubscription,
   upsertMazeSubscription,
   type IslandEventRow,
-  type IslandScheduleRow,
-  type IslandSubscriptionRow,
+  type IslandPlanRow,
   type MazeEventRow,
   type MazeSubscriptionRow,
   type PlayerPassRow,
 } from '@/lib/player-data'
-import { upcomingPings, type IslandStep } from '@/lib/island'
 import { buildMazeMoments, upcomingMazeMoments, type MazeMoment } from '@/lib/maze'
 import { MAZE_WINDOWS, type MazeWindow } from '@/lib/constants'
 import { formatDate, formatDateTime } from '@/lib/format'
@@ -70,6 +66,27 @@ async function startTrial(): Promise<boolean> {
   }
 }
 
+/** The next DM of a saved island plan, in local time, or null when none is ahead. */
+function nextPlanPing(plan: IslandPlanRow | null | undefined, now: Date): Date | null {
+  if (!plan) return null
+  const start = new Date(plan.plan_started_at).getTime()
+  if (!Number.isFinite(start)) return null
+  const upcoming = (plan.steps ?? [])
+    .map((step) => ({
+      step,
+      at: new Date(start + (Number(step.at_minutes) + 2) * 60_000),
+    }))
+    .filter((entry) => entry.at.getTime() > now.getTime())
+    .sort((a, b) => a.at.getTime() - b.at.getTime())
+  return upcoming[0]?.at ?? null
+}
+
+function planTargetLabel(event: IslandEventRow, plan: IslandPlanRow | null | undefined): string {
+  if (!plan) return 'no target'
+  const nodes = (event.ladder?.nodes ?? []).filter((node) => !node.ignored)
+  return nodes[plan.target_index - 1]?.label ?? `node ${plan.target_index}`
+}
+
 export default function PlayerHubPage() {
   const router = useRouter()
   const now = useNow(30_000)
@@ -83,9 +100,8 @@ export default function PlayerHubPage() {
   const [mazeEvents, setMazeEvents] = useState<MazeEventRow[]>([])
   const [mazeWindows, setMazeWindows] = useState<MazeWindow[]>(MAZE_WINDOWS)
   const [islandEvents, setIslandEvents] = useState<IslandEventRow[]>([])
-  const [schedules, setSchedules] = useState<Record<number, IslandScheduleRow[]>>({})
+  const [islandPlans, setIslandPlans] = useState<Record<number, IslandPlanRow | null>>({})
   const [mazeSubs, setMazeSubs] = useState<MazeSubscriptionRow[]>([])
-  const [islandSubs, setIslandSubs] = useState<IslandSubscriptionRow[]>([])
   const [busy, setBusy] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -122,13 +138,13 @@ export default function PlayerHubPage() {
         }
       }
 
-      const [adminFlag, mazeRows, islandRows, mazeSubRows, islandSubRows, windows] =
+      const [adminFlag, mazeRows, islandRows, mazeSubRows, islandPlanRows, windows] =
         await Promise.all([
           isPlayerAdmin(supabase),
           listPublishedMazeEvents(supabase),
           listPublishedIslandEvents(supabase),
           listMyMazeSubscriptions(supabase, id),
-          listMyIslandSubscriptions(supabase, id),
+          listMyIslandPlans(supabase, id),
           getMazeWindows(supabase),
         ])
       setMazeWindows(windows)
@@ -136,56 +152,15 @@ export default function PlayerHubPage() {
       const upcomingIsland = islandRows.filter(
         (event) => new Date(event.event_end).getTime() >= Date.now(),
       )
-      const scheduleLists = await Promise.all(
-        upcomingIsland.map((event) => listPublishedIslandSchedules(supabase, event.id)),
-      )
-
-      // The pre-login schedule pick lives in localStorage. Once a pass is
-      // active, persist it (or the recommended first variant) so the bot has
-      // a subscription to ping — otherwise the paying path never delivers.
-      const finalIslandSubs = [...islandSubRows]
-      if (passRows.some((pass) => isPassActive(pass, new Date()))) {
-        for (let index = 0; index < upcomingIsland.length; index += 1) {
-          const event = upcomingIsland[index]
-          const options = scheduleLists[index]
-          if (options.length === 0) continue
-          if (finalIslandSubs.some((row) => row.event_id === event.id)) continue
-
-          const stored = Number(window.localStorage.getItem(`player:island-schedule:${event.id}`))
-          const chosen = options.find((option) => option.id === stored) ?? options[0]
-          try {
-            await upsertIslandSubscription(supabase, {
-              discordId: id,
-              eventId: event.id,
-              scheduleId: chosen.id,
-              pingsEnabled: true,
-            })
-            window.localStorage.removeItem(`player:island-schedule:${event.id}`)
-            finalIslandSubs.push({
-              id: -1,
-              discord_id: id,
-              event_id: event.id,
-              schedule_id: chosen.id,
-              pings_enabled: true,
-              sent_pings: [],
-              last_error: null,
-              created_at: new Date().toISOString(),
-            })
-          } catch {
-            // RLS/DB hiccup: leave the picker for a manual choice.
-          }
-        }
-      }
+      const plans: Record<number, IslandPlanRow | null> = {}
+      for (const plan of islandPlanRows) plans[plan.event_id] = plan
 
       setPasses(passRows)
       setAdmin(adminFlag)
       setMazeEvents(mazeRows)
       setIslandEvents(upcomingIsland)
-      setSchedules(
-        Object.fromEntries(upcomingIsland.map((event, index) => [event.id, scheduleLists[index]])),
-      )
+      setIslandPlans(plans)
       setMazeSubs(mazeSubRows)
-      setIslandSubs(finalIslandSubs)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not load your Player Hub.')
     } finally {
@@ -282,42 +257,26 @@ export default function PlayerHubPage() {
     }
   }
 
-  const chooseSchedule = async (event: IslandEventRow, scheduleId: number, enabled: boolean) => {
+  const togglePlanPings = async (eventId: number, enabled: boolean) => {
     if (!discordId || locked) return
-    setBusy(`island-${event.id}`)
+    setBusy(`island-${eventId}`)
     try {
-      await upsertIslandSubscription(createClient(), {
-        discordId,
-        eventId: event.id,
-        scheduleId,
-        pingsEnabled: enabled,
+      const response = await fetch('/api/player/plan', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ eventId, enabled }),
       })
-      window.localStorage.removeItem(`player:island-schedule:${event.id}`)
-      setIslandSubs((current) => {
-        const existing = current.find((row) => row.event_id === event.id)
-        if (existing) {
-          return current.map((row) =>
-            row.event_id === event.id
-              ? { ...row, schedule_id: scheduleId, pings_enabled: enabled }
-              : row,
-          )
-        }
-        return [
-          ...current,
-          {
-            id: -1,
-            discord_id: discordId,
-            event_id: event.id,
-            schedule_id: scheduleId,
-            pings_enabled: enabled,
-            sent_pings: [],
-            last_error: null,
-            created_at: new Date().toISOString(),
-          },
-        ]
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => ({}))) as { message?: string }
+        throw new Error(payload.message ?? 'Could not save your ping setting.')
+      }
+      setIslandPlans((current) => {
+        const existing = current[eventId]
+        if (!existing) return current
+        return { ...current, [eventId]: { ...existing, pings_enabled: enabled } }
       })
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not save your schedule.')
+      setError(caught instanceof Error ? caught.message : 'Could not save your ping setting.')
     } finally {
       setBusy(null)
     }
@@ -329,12 +288,8 @@ export default function PlayerHubPage() {
   }
 
   const mazeSub = liveMaze ? mazeSubs.find((row) => row.event_id === liveMaze.id) : undefined
-  const hasSchedule = islandSubs.length > 0
-  const completedSteps = [
-    hasSchedule || Object.keys(schedules).length > 0,
-    Boolean(activePass),
-    false,
-  ].filter(Boolean).length
+  const hasPlan = Object.values(islandPlans).some(Boolean)
+  const completedSteps = [hasPlan, Boolean(activePass), false].filter(Boolean).length
   const progress = Math.round(20 + (completedSteps / 3) * 80)
 
   if (signedOut) {
@@ -429,10 +384,10 @@ export default function PlayerHubPage() {
         </Alert>
       ) : null}
       {locked ? (
-        <Alert tone="amber" title="Alerts are paused">
+        <Alert tone="amber" title="Please subscribe to enable premium features">
           <span className="flex items-center gap-1.5">
             <Lock className="h-3.5 w-3.5" />
-            Your picks are saved. They resume as soon as a Player Pass is active.
+            Your plans are saved. DMs and new plans resume as soon as a Player Pass is active.
           </span>
         </Alert>
       ) : null}
@@ -448,7 +403,7 @@ export default function PlayerHubPage() {
           <ProgressBar value={progress} max={100} tone="purple" />
           <div className="grid gap-2 sm:grid-cols-3">
             {[
-              { key: 'schedule', label: 'Choose schedule', done: hasSchedule || Object.keys(schedules).length > 0 },
+              { key: 'schedule', label: 'Set target node', done: hasPlan },
               { key: 'pass', label: 'Pass active', done: Boolean(activePass) },
               { key: 'discord', label: 'Join Discord', done: false },
             ].map((step) => (
@@ -594,8 +549,8 @@ export default function PlayerHubPage() {
 
         <Card>
           <CardHeader
-            title="Island pings"
-            description="Choose a schedule per event"
+            title="Island plans"
+            description="Your target node, computed to the lowest gem cost"
             icon={<Map className="h-4 w-4" />}
           />
           <CardBody className="space-y-4">
@@ -605,21 +560,8 @@ export default function PlayerHubPage() {
               </p>
             ) : (
               islandEvents.map((event) => {
-                const options = schedules[event.id] ?? []
-                const sub = islandSubs.find((row) => row.event_id === event.id)
-                const stored = Number(
-                  typeof window !== 'undefined'
-                    ? window.localStorage.getItem(`player:island-schedule:${event.id}`)
-                    : 0,
-                )
-                const selectedId =
-                  sub?.schedule_id ??
-                  (stored && options.some((option) => option.id === stored) ? stored : options[0]?.id)
-                const selected = options.find((option) => option.id === selectedId)
-                const pings = selected
-                  ? upcomingPings(new Date(event.event_start), selected.steps as IslandStep[], new Date(now), 3)
-                  : []
-
+                const plan = islandPlans[event.id] ?? null
+                const nextPing = nextPlanPing(plan, now)
                 return (
                   <div
                     key={event.id}
@@ -636,45 +578,38 @@ export default function PlayerHubPage() {
                         href={`/player/islands/${event.slug}`}
                         className="text-xs font-semibold text-indigo-300 hover:text-indigo-200"
                       >
-                        Preview
+                        {plan ? 'Adjust plan' : 'Set target node'}
                       </Link>
                     </div>
 
-                    {options.length === 0 ? (
-                      <p className="mt-3 text-xs text-slate-500">No schedules published yet.</p>
+                    {!plan ? (
+                      <p className="mt-3 text-xs text-slate-500">
+                        Set your target node on the island page and the bot starts pinging.
+                      </p>
                     ) : (
                       <div className="mt-3 space-y-2">
-                        <select
-                          value={selectedId ?? ''}
-                          disabled={locked}
-                          onChange={(change) =>
-                            void chooseSchedule(
-                              event,
-                              Number(change.target.value),
-                              sub?.pings_enabled ?? true,
-                            )
-                          }
-                          className="w-full rounded-lg border border-white/[0.1] bg-ink-900 px-3 py-2 text-sm text-slate-200 outline-none focus:border-indigo-400/60 disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          {options.map((option) => (
-                            <option key={option.id} value={option.id}>
-                              {option.name} · target {option.target_index} · {option.buffer_hours}h
-                            </option>
-                          ))}
-                        </select>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+                          <span>
+                            Target{' '}
+                            <span className="font-semibold text-slate-200">
+                              {planTargetLabel(event, plan)}
+                            </span>{' '}
+                            ·{' '}
+                            {plan.total_gems === null
+                              ? 'gem price not captured'
+                              : `~${plan.total_gems} gems`}
+                          </span>
+                          <span>{plan.reachable ? 'zero-gem path' : 'gems unavoidable'}</span>
+                        </div>
                         <div className="flex items-center justify-between">
                           <Toggle
-                            checked={sub?.pings_enabled ?? true}
-                            onChange={(value) =>
-                              void chooseSchedule(event, selectedId ?? options[0].id, value)
-                            }
+                            checked={plan.pings_enabled ?? true}
+                            onChange={(value) => void togglePlanPings(event.id, value)}
                             label="Pings"
                             disabled={locked || busy === `island-${event.id}`}
                           />
                           <span className="text-xs text-slate-500">
-                            {pings.length > 0
-                              ? `Next: ${formatDateTime(pings[0].at)}`
-                              : 'No upcoming pings'}
+                            {nextPing ? `Next: ${formatDateTime(nextPing)}` : 'No upcoming pings'}
                           </span>
                         </div>
                       </div>

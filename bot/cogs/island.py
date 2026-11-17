@@ -1,7 +1,9 @@
-"""`!island status` — a player's Player Pass state and next island pings.
+"""`!island status` — a player's island plan and next pings.
 
-DM delivery lives in ``cogs/player_alerts.py``; this command only reads. It
-works in a server or a DM and never needs a guild channel.
+The plan is created on the island page (target node + the least-gem path); this
+command only reads it. DM delivery lives in ``cogs/player_alerts.py``. It works
+in a server or a DM and never needs a guild channel; in a DM a Player Pass is
+required (``entitlement.player_pass_required``).
 """
 
 import asyncio
@@ -10,8 +12,9 @@ from datetime import datetime, timezone
 import discord
 from discord.ext import commands
 
+import entitlement
 from database import supabase
-from island_logic import next_pings, parse_time
+from island_logic import next_pings, parse_time, target_label
 from pass_logic import pass_active
 
 
@@ -34,9 +37,32 @@ class ProgressiveIslands(commands.Cog):
             or []
         )
 
+    @staticmethod
+    def _fetch_my_passes(discord_id: str):
+        return (
+            supabase.table("player_passes")
+            .select("*")
+            .eq("discord_id", discord_id)
+            .execute()
+            .data
+            or []
+        )
+
+    @staticmethod
+    def _fetch_my_plans(discord_id: str):
+        return (
+            supabase.table("island_player_plans")
+            .select("*")
+            .eq("discord_id", discord_id)
+            .execute()
+            .data
+            or []
+        )
+
     @commands.command(name="island", aliases=["pi", "progressive"])
+    @entitlement.player_pass_required()
     async def island(self, ctx: commands.Context, action: str = None):
-        """Show your Player Pass state and your next island pings."""
+        """Show your island target and your next pings."""
         action = (action or "status").lower()
         if action not in ("status", "help"):
             return await ctx.send("Usage: `!island status`")
@@ -44,36 +70,16 @@ class ProgressiveIslands(commands.Cog):
         now = datetime.now(timezone.utc)
         user_id = str(ctx.author.id)
 
-        def fetch_my_passes():
-            return (
-                supabase.table("player_passes")
-                .select("*")
-                .eq("discord_id", user_id)
-                .execute()
-                .data
-            )
-
-        def fetch_my_subscriptions():
-            return (
-                supabase.table("island_subscriptions")
-                .select("*")
-                .eq("discord_id", user_id)
-                .execute()
-                .data
-            )
-
         try:
-            my_passes = await asyncio.to_thread(fetch_my_passes)
+            my_passes = await asyncio.to_thread(self._fetch_my_passes, user_id)
             events = await asyncio.to_thread(self._fetch_published_events)
-            my_subs = await asyncio.to_thread(fetch_my_subscriptions)
+            my_plans = await asyncio.to_thread(self._fetch_my_plans, user_id)
         except Exception as error:
-            return await ctx.send(f"❌ Could not read your pass: {error}")
+            return await ctx.send(f"❌ Could not read your island plan: {error}")
 
         active = pass_active(my_passes or [], now)
         live = [
-            event
-            for event in events or []
-            if parse_time(event.get("event_end")) > now
+            event for event in events or [] if parse_time(event.get("event_end")) > now
         ]
 
         embed = discord.Embed(
@@ -91,54 +97,43 @@ class ProgressiveIslands(commands.Cog):
             return await ctx.send(embed=embed)
 
         for event in live[:3]:
-            sub = next(
-                (row for row in my_subs or [] if row.get("event_id") == event["id"]), None
+            plan = next(
+                (row for row in my_plans or [] if str(row.get("event_id")) == str(event["id"])),
+                None,
             )
-            if not sub:
+            name = event.get("title", "Event")
+            if not plan:
+                slug = event.get("slug") or ""
+                link = entitlement.player_url("/player/islands/" + slug)
                 embed.add_field(
-                    name=event.get("title", "Event"),
-                    value="No schedule chosen yet — pick one at /player/hub",
+                    name=name,
+                    value=f"No plan yet — set your target node at\n{link}",
                     inline=False,
                 )
                 continue
 
-            def fetch_schedule(schedule_id=sub.get("schedule_id")):
-                return (
-                    supabase.table("island_schedules")
-                    .select("*")
-                    .eq("id", schedule_id)
-                    .limit(1)
-                    .execute()
-                    .data
+            target = target_label(event.get("ladder"), plan.get("target_index"))
+            gems = plan.get("total_gems")
+            gem_line = f"~{gems} gems" if isinstance(gems, int) else "gem price not captured"
+            try:
+                upcoming = next_pings(
+                    plan.get("steps") or [], parse_time(plan.get("plan_started_at")), now, 3
                 )
+            except (TypeError, ValueError):
+                upcoming = []
 
-            rows = await asyncio.to_thread(fetch_schedule)
-            schedule = rows[0] if rows else None
-            if not schedule:
-                embed.add_field(
-                    name=event.get("title", "Event"),
-                    value="Your schedule was replaced — pick a new one at /player/hub",
-                    inline=False,
-                )
-                continue
-
-            upcoming = next_pings(
-                schedule.get("steps") or [], parse_time(event["event_start"]), now, 3
-            )
             lines = [
-                f"Schedule **{schedule.get('name')}** · {len(upcoming)} upcoming pings"
-                if upcoming
-                else f"Schedule **{schedule.get('name')}** · no upcoming pings"
+                f"Target **{target}** (node {plan.get('target_index')}) · {gem_line}"
+                f" · revision {plan.get('revision') or 1}"
+                + ("" if plan.get("pings_enabled", True) else " · pings off")
             ]
             for step, at in upcoming:
                 lines.append(
                     f"• {step.get('node_label')} at <t:{_epoch(at)}:R> (<t:{_epoch(at)}:t>)"
                 )
-            embed.add_field(
-                name=event.get("title", "Event"),
-                value="\n".join(lines)[:1024],
-                inline=False,
-            )
+            if not upcoming:
+                lines.append("• No upcoming pings — rebuild the plan on the dashboard.")
+            embed.add_field(name=name, value="\n".join(lines)[:1024], inline=False)
 
         await ctx.send(embed=embed)
 

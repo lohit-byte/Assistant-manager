@@ -1,9 +1,82 @@
 import discord
 from discord.ext import commands
+
+import entitlement
 from database import is_staff_member
+
 
 def _embed(title, color, desc=None):
     return discord.Embed(title=title, description=desc, color=color)
+
+
+def build_dm_overview():
+    """Help for a direct message: the individual product only, no staff sections."""
+    e = _embed(
+        "📖 Bot Help",
+        discord.Color.blurple(),
+        "You're talking to me in a DM — these work here:",
+    )
+    e.add_field(
+        name="🎫 Player Pass",
+        value="`!pass` — your pass, trial days left and the dashboard link",
+        inline=False,
+    )
+    e.add_field(
+        name="🏝️ Progressive Islands",
+        value="`!island status` — your target node, next pings and the gem estimate",
+        inline=False,
+    )
+    e.add_field(
+        name="🗺️ Maze",
+        value="`!maze status` · `!maze alerts on|off` — your own discount DMs",
+        inline=False,
+    )
+    e.add_field(
+        name="🖥️ Server commands",
+        value=(
+            "War, teams, aliases and setup work in a server where the bot is installed. "
+            "In a DM they answer with a pointer to the dashboard."
+        ),
+        inline=False,
+    )
+    e.set_footer(text=entitlement.link_message())
+    return e
+
+
+def build_dm_topic(topic):
+    """A DM-safe topic page; returns None for an unknown topic."""
+    if topic in ("island", "islands", "pi", "progressive"):
+        e = _embed("🏝️ Islands in DM", discord.Color.teal())
+        e.add_field(
+            name="Commands",
+            value="`!island status` — pass state and your next island pings",
+            inline=False,
+        )
+        e.add_field(
+            name="Where the schedule comes from",
+            value=(
+                "Pick your target node on the island page; the dashboard computes the "
+                "cheapest-gem plan and the bot DMs you at each step."
+            ),
+            inline=False,
+        )
+        e.set_footer(text=entitlement.player_url("/player/islands"))
+        return e
+    if topic == "maze":
+        e = _embed("🗺️ Maze in DM", discord.Color.purple())
+        e.add_field(
+            name="Commands",
+            value=(
+                "`!maze status` — the live maze and your own alert setting\n"
+                "`!maze alerts on|off` — your discount DMs"
+            ),
+            inline=False,
+        )
+        return e
+    if topic in ("pass", "trial", "player"):
+        e = _embed("🎫 Player Pass", discord.Color.blurple(), entitlement.link_message())
+        return e
+    return None
 
 def build_overview(is_staff):
     topics = "`war`, `maze`, `team`, `alias`"
@@ -156,8 +229,10 @@ class Help(commands.Cog):
         self.bot = bot
 
     @commands.command(name="help")
-    @commands.guild_only()
     async def help_command(self, ctx, topic: str = None):
+        if ctx.guild is None:
+            embed = build_dm_topic((topic or "").lower())
+            return await ctx.send(embed=embed or build_dm_overview())
         staff = await is_staff_member(ctx.author)
         if not topic:
             return await ctx.send(embed=build_overview(staff))
