@@ -203,6 +203,13 @@ export async function getIslandEventBySlug(
   return (data as IslandEventRow | null) ?? null
 }
 
+/**
+ * Save an island event and return its public slug.
+ *
+ * A new event's slug comes from the title; if that public link is already taken
+ * (two events with the same title), a numeric suffix is appended rather than
+ * failing the save — the caller shows the real link back to the operator.
+ */
 export async function saveIslandEvent(
   supabase: SupabaseClient,
   input: {
@@ -216,8 +223,8 @@ export async function saveIslandEvent(
     is_fixture: boolean
     published: boolean
   },
-): Promise<void> {
-  const row = {
+): Promise<string> {
+  const base = {
     slug: input.slug.trim(),
     kind: input.kind,
     title: input.title.trim(),
@@ -227,10 +234,24 @@ export async function saveIslandEvent(
     is_fixture: input.is_fixture,
     published: input.published,
   }
-  const { error } = input.id
-    ? await supabase.from('island_events').update(row).eq('id', input.id)
-    : await supabase.from('island_events').insert(row)
-  throwIfError(error, 'Could not save the island event')
+
+  if (input.id) {
+    const { error } = await supabase.from('island_events').update(base).eq('id', input.id)
+    throwIfError(error, 'Could not save the island event')
+    return base.slug
+  }
+
+  let slug = base.slug
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const { error } = await supabase
+      .from('island_events')
+      .insert({ ...base, slug })
+    if (!error) return slug
+    const taken = /duplicate key|unique/i.test(error.message ?? '')
+    if (!taken || attempt === 4) throwIfError(error, 'Could not save the island event')
+    slug = `${base.slug}-${attempt + 2}`
+  }
+  return slug
 }
 
 export async function deleteIslandEvent(supabase: SupabaseClient, id: number): Promise<void> {

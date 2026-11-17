@@ -44,6 +44,9 @@ export const config = {
     '/dashboard/:path*',
     '/choose',
     '/choose/:path*',
+    '/operator',
+    '/operator/:path*',
+    // Legacy operator URLs redirect to /operator.
     '/player/admin',
     '/player/admin/:path*',
   ],

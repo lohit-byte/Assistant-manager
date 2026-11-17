@@ -287,7 +287,7 @@ export function Field({
   className?: string
 }) {
   return (
-    <div className={cn('space-y-1.5', className)}>
+    <div className={cn('min-w-0 space-y-1.5', className)}>
       <label htmlFor={htmlFor} className="block text-[12.5px] font-medium text-slate-300">
         {label}
       </label>
@@ -302,7 +302,7 @@ export function Field({
 }
 
 export const inputClass =
-  'w-full rounded-sm border border-white/[0.12] bg-ink-950/40 px-3 py-2 text-[13px] text-slate-100 placeholder:text-slate-600 transition-colors focus:border-accent-500/60 focus:outline-none focus:ring-1 focus:ring-accent-500/30 disabled:opacity-60'
+  'w-full min-w-0 max-w-full rounded-sm border border-white/[0.12] bg-ink-950/40 px-3 py-2 text-[13px] text-slate-100 placeholder:text-slate-600 transition-colors focus:border-accent-500/60 focus:outline-none focus:ring-1 focus:ring-accent-500/30 disabled:opacity-60'
 
 export function TextInput({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
   return <input className={cn(inputClass, className)} {...props} />

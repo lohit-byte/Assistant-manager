@@ -38,7 +38,7 @@ export default function AdminGuard({ children }: { children: React.ReactNode }) 
           <ShieldAlert className="mx-auto h-8 w-8 text-rose-300" />
           <p className="text-lg font-semibold text-white">Not an operator account</p>
           <p className="mx-auto max-w-md text-sm text-slate-400">
-            Player products are managed by the operator allowlist. To grant access, run this once in
+            Event publishing is limited to the operator allowlist (normal players never see /operator). To grant access, run this once in
             the Supabase SQL editor with your Discord ID:
           </p>
           <code className="mx-auto block max-w-lg rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-xs text-emerald-200">

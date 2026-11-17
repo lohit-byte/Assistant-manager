@@ -65,9 +65,11 @@ command).
   collected per resource; the plan is rebuilt from that moment to the same target — the gem cost
   rises only as far as it must. The full event window is used by default (a safety buffer is
   configurable), because the item pools keep filling until the event ends.
-* **Operator pages** (`/player/admin`): publish maze events, island events and ladders, and
-  grant/revoke passes manually for support or comps. Operator schedules remain available as a
-  preview tool; players no longer need one.
+* **Operator pages** (`/operator`, not part of the player product): publish the game's maze and
+  island events once (title, window, captured ladder), and grant/revoke passes manually for
+  support or comps. Only Discord ids in `player_admins` can open it; normal players never see a
+  link and get an "operator allowlist" card if they guess the URL. The old `/player/admin` URLs
+  redirect there.
 
 ### 📊 Web Dashboard
 * **One-stop Overview:** Server settings, teams, captains and the live per-team snapshot on one page.
@@ -172,7 +174,7 @@ war/maze pings fail silently; re-invite with that URL after granting the two int
    channels the bot already tracks), assign captains, and save.
 5. **Player Pass operator:** insert one row into `player_admins` with the operator's Discord user
    id (taken from server-side config/env, not hardcoded in the repo), then publish a maze or
-   island event from `/player/admin`. The maze discount ladder itself is shared with the team
+   island event from `/operator`. The maze discount ladder itself is shared with the team
    calendar (`maze_settings` row 1, edited from the server maze page or `!maze windows set`);
    the player pages and DMs follow whatever ladder is stored there.
 

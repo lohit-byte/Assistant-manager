@@ -114,6 +114,8 @@ export default function IslandPlanner({
   const [showRepair, setShowRepair] = useState(Boolean(initialPlan))
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState<IslandPlanRow | null>(initialPlan)
+  const [pingsEnabled, setPingsEnabled] = useState(initialPlan?.pings_enabled ?? true)
+  const [pingBusy, setPingBusy] = useState(false)
   const [message, setMessage] = useState<{ tone: Tone; text: string } | null>(null)
 
   const eventEndMs = new Date(eventEnd).getTime()
@@ -232,6 +234,34 @@ export default function IslandPlanner({
       })
     } finally {
       setSaving(false)
+    }
+  }
+
+  const togglePings = async (enabled: boolean) => {
+    if (!signedIn || !saved) return
+    setPingBusy(true)
+    try {
+      const response = await fetch('/api/player/plan', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ eventId, enabled }),
+      })
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => ({}))) as { message?: string }
+        throw new Error(payload.message ?? 'Could not save your ping setting.')
+      }
+      setPingsEnabled(enabled)
+      setMessage({
+        tone: 'green',
+        text: enabled ? 'Island pings are on.' : 'Island pings are off — the plan is kept.',
+      })
+    } catch (error) {
+      setMessage({
+        tone: 'red',
+        text: error instanceof Error ? error.message : 'Could not save your ping setting.',
+      })
+    } finally {
+      setPingBusy(false)
     }
   }
 
@@ -439,12 +469,23 @@ export default function IslandPlanner({
           ) : null}
 
           {passActive ? (
-            <div className="border-t border-sheet-line/15 pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-sheet-line/15 pt-3">
               <p className="text-[11.5px] leading-4 text-sheet-muted">
                 {saved && savedFirstPing
                   ? `Your saved plan pings from ${formatDateTime(savedFirstPing)} (revision ${saved.revision}).`
                   : 'No plan saved yet — press Start pings.'}
               </p>
+              {saved ? (
+                <label className="flex items-center gap-2 text-[12px] text-sheet-ink">
+                  <input
+                    type="checkbox"
+                    checked={pingsEnabled}
+                    disabled={pingBusy}
+                    onChange={(event) => void togglePings(event.target.checked)}
+                  />
+                  Island pings
+                </label>
+              ) : null}
             </div>
           ) : (
             <p className="text-[11.5px] leading-4 text-sheet-muted">

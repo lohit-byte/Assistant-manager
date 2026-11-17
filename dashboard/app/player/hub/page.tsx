@@ -346,9 +346,9 @@ export default function PlayerHubPage() {
         actions={
           <div className="flex items-center gap-2">
             {admin ? (
-              <Link href="/player/admin" className={buttonClass('secondary')}>
+              <Link href="/operator" className={buttonClass('secondary')}>
                 <Settings className="h-4 w-4" />
-                Admin
+                Operator
               </Link>
             ) : null}
             <Link href="/dashboard" className={buttonClass('ghost')}>
