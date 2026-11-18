@@ -968,7 +968,8 @@ def test_war_announcement_falls_back_to_here(clean_db):
     assert channel.sent_kwargs[-1]["allowed_mentions"].everyone is True
 
 
-def test_war_12h_reminder_mentions_team_role_and_missing_players(clean_db):
+def test_war_12h_reminder_mentions_only_missing_players_not_the_team_role(clean_db):
+    """A player reminder must not ping the whole team role: done players get nudged."""
     db = clean_db
     now = datetime.now(timezone.utc)
     start = now - timedelta(hours=36)
@@ -983,9 +984,9 @@ def test_war_12h_reminder_mentions_team_role_and_missing_players(clean_db):
     run(tracker.send_reminder(channel, war, start, "hours_12", "12h warning"))
 
     content = channel.last_text()
-    assert "<@&777>" in content
     assert "<@200>" in content
-    assert content.count("<@200>") == 1  # role prefix + missing mention, no duplicate
+    assert "<@&777>" not in content, "attack reminders must not ping the whole team"
+    assert channel.sent_kwargs[-1]["allowed_mentions"].roles is False
     assert "12 hours left" in content
     assert "@everyone" not in content
 

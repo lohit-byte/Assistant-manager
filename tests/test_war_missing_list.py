@@ -396,6 +396,45 @@ def test_attack_reminder_lists_sorted_aliases_one_per_line(clean_db):
     assert "sam, bob" not in content, "a long alias list must not be one paragraph"
 
 
+def test_attack_reminder_skips_a_stale_entry_for_a_player_who_reported(clean_db):
+    """A stale/combined missing entry must not ping a player who already met the count."""
+    db = clean_db
+    seed_alias(db, SAM, "fbw sam")
+    db.seed("aliases", {"guild_id": GUILD, "discord_id": SAM, "alias_name": "sam"})
+    start = datetime.now(timezone.utc) - timedelta(hours=36)
+    war = seed_war(db, war_start=start.isoformat(),
+                   missing_list=[{"name": "fbw sam, sam", "id": SAM}],
+                   attack_counts={"sam": 6})
+    _bot, guild, channel = _maze_bot()
+    guild.members.append(FakeMember(SAM, "Sam", guild=guild))
+
+    run(war_cog().send_reminder(channel, war, start, "hours_6", "6h warning"))
+
+    content = channel.last_text()
+    assert "<@200>" not in content, "finished players are never pinged"
+    assert "fbw sam" not in content
+    _content, embed = channel.messages[-1]
+    assert "Still to attack:** 0 players" in (embed.description or "")
+
+
+def test_attack_announcement_skips_a_stale_entry_for_a_player_who_reported(clean_db):
+    db = clean_db
+    seed_alias(db, SAM, "fbw sam")
+    db.seed("aliases", {"guild_id": GUILD, "discord_id": SAM, "alias_name": "sam"})
+    start = datetime.now(timezone.utc) - timedelta(hours=25)
+    war = seed_war(db, war_start=start.isoformat(),
+                   missing_list=[{"name": "fbw sam, sam", "id": SAM}],
+                   attack_counts={"sam": 6})
+    _bot, guild, channel = _maze_bot()
+    guild.members.append(FakeMember(SAM, "Sam", guild=guild))
+
+    run(war_cog().announce_attack(channel, start, war))
+
+    content = channel.last_text()
+    assert "fbw sam" not in content
+    assert "<@200>" not in content
+
+
 def test_attack_announcement_lists_sorted_aliases(clean_db):
     db = clean_db
     now = datetime.now(timezone.utc)

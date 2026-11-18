@@ -35,7 +35,9 @@ command).
   player who is away).
 * **Missing Attack Lists:** Track who missed attacks using an alias mapping system (no accidental
   `@mentions`). Reminder pings list the aliases alphabetically, one per line, so a long list stays
-  readable on a phone.
+  readable on a phone. Attack reminders mention **only the players who still owe attacks** — the
+  team role is not pinged, and a stale list row for a player who already reported is filtered out
+  before the ping goes out.
 * **Persistent warning list:** when a war ends every alias still missing becomes a **Pending**
   row in the server's warning list (War page → Warnings tab). The list survives the war; staff
   click **Issue warning** on a row and the bot posts the existing one-player warning ping in that

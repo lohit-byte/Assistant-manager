@@ -1021,18 +1021,20 @@ class WarTracker(commands.Cog):
         except (AttributeError, TypeError, ValueError):
             return None
 
-    def _announcement_mentions(self, channel, war=None, allow_users=False, channel_ping=True):
+    def _announcement_mentions(self, channel, war=None, allow_users=False,
+                               channel_ping=True, role_ping=True):
         """Pings belong to announcements only.
 
         A configured team role is used first, so separate team channels ping
         their own role; otherwise @here is used when the bot may mention
         everyone. ``allow_users`` lets a caller put player mentions in the
         content (the 12h reminder) without also prefixing them here — that
-        would notify each player twice. Command replies and board edits never
-        ping.
+        would notify each player twice. Player-targeted attack reminders pass
+        ``role_ping=False``: pinging the whole team role nags players who have
+        already done their attacks. Command replies and board edits never ping.
         """
         parts = []
-        role = self._team_role(channel, war)
+        role = self._team_role(channel, war) if role_ping else None
         used_here = False
         if role is not None:
             parts.append(role.mention)
@@ -1046,9 +1048,11 @@ class WarTracker(commands.Cog):
         )
         return (" ".join(parts) if parts else None), allowed
 
-    async def _send_ping(self, channel, content, embed=None, war=None, allow_users=False, channel_ping=True, view=None):
+    async def _send_ping(self, channel, content, embed=None, war=None, allow_users=False,
+                         channel_ping=True, view=None, role_ping=True):
         prefix, allowed = self._announcement_mentions(
-            channel, war, allow_users=allow_users, channel_ping=channel_ping)
+            channel, war, allow_users=allow_users, channel_ping=channel_ping,
+            role_ping=role_ping)
         if prefix:
             content = f"{prefix} {content}" if content else prefix
         try:
@@ -1283,12 +1287,16 @@ class WarTracker(commands.Cog):
         content = ("⚔️ **Attack phase started!** Use `attacks done` or the "
                    "**✅ I attacked** button after attacking.")
         # Everyone is covered by the team ping, so list the aliases that still
-        # owe attacks without pinging each player a second time.
+        # owe attacks without pinging each player a second time. A stale list
+        # row for a player who already reported is filtered out.
+        guild_id = war.get("guild_id") or getattr(getattr(channel, "guild", None), "id", None)
+        cfg = await get_settings(guild_id, getattr(channel, "id", None))
+        missing = await self._owing_entries(war, cfg["attacks_required"])
+        war = {**war, "missing_list": missing}
         roll, _tagged = await self._missing_roll(
             war, getattr(channel, "guild", None), war.get("team_roster") or None,
-            mention=False, limit=900)
+            mention=False, limit=900, entries=missing)
         if roll:
-            missing = _sort_entries(war.get("missing_list") or [])
             content += (f"\n**Still to attack ({_players_text(missing)}):**\n"
                         f"{roll}")
         return await self._send_ping(
@@ -1299,7 +1307,51 @@ class WarTracker(commands.Cog):
             view=self.attack_view,
         )
 
-    async def _missing_roll(self, war, guild=None, roster=None, mention=True, limit=1400):
+    async def _owing_entries(self, war, required):
+        """Missing entries whose player is genuinely still short of attacks.
+
+        Belt and braces for the pings: the missing list is reconciled every
+        minute, but a stale row (e.g. a combined alias label written before the
+        sync existed, while the count was logged under one of its aliases) must
+        never make a player who finished get pinged. Attack counts are summed
+        over every alias of the entry's Discord user.
+        """
+        entries = _sort_entries(war.get("missing_list") or [])
+        try:
+            cap = max(0, int(required or 0))
+        except (TypeError, ValueError):
+            cap = 0
+        if not entries or not cap:
+            return entries
+        counts = {
+            str(name).strip().lower(): int(total or 0)
+            for name, total in (war.get("attack_counts") or {}).items()
+        }
+        names_by_id = {}
+        if war.get("guild_id"):
+            try:
+                res = await asyncio.to_thread(
+                    lambda: supabase.table("aliases")
+                    .select("alias_name, discord_id")
+                    .eq("guild_id", war["guild_id"]).execute())
+                for row in res.data or []:
+                    names_by_id.setdefault(str(row.get("discord_id")), []).append(
+                        (row.get("alias_name") or "").strip().lower())
+            except Exception as e:
+                print(f"Owing-alias lookup failed: {e}")
+        owing = []
+        for entry in entries:
+            names = {_entry_name(entry)}
+            discord_id = entry.get("id") if isinstance(entry, dict) else None
+            if discord_id is not None:
+                names.update(names_by_id.get(str(discord_id), []))
+            if sum(counts.get(name, 0) for name in names if name) >= cap:
+                continue
+            owing.append(entry)
+        return owing
+
+    async def _missing_roll(self, war, guild=None, roster=None, mention=True, limit=1400,
+                            entries=None):
         """Sorted bullet lines for the aliases that still owe attacks.
 
         Returns ``(text, has_mentions)``. With ``mention=True`` every player we
@@ -1308,7 +1360,8 @@ class WarTracker(commands.Cog):
         linked member are listed by name only. One alias per line, alphabetical,
         so a long list stays readable on a phone.
         """
-        entries = _sort_entries(war.get("missing_list") or [])
+        entries = (_sort_entries(entries) if entries is not None
+                   else _sort_entries(war.get("missing_list") or []))
         if not entries:
             return "", False
 
@@ -1351,35 +1404,42 @@ class WarTracker(commands.Cog):
 
     async def send_reminder(self, channel, war, start, key, label):
         war_end = start + WAR
-        missing = _sort_entries(war.get("missing_list") or [])
         war_ts = int(war_end.timestamp())
         if key in ATTACK_REMINDER_TITLES:
             # Attack-phase reminders point at the aliases that still owe
-            # attacks (and ping those players) instead of just the team.
+            # attacks and ping only those players: no team-role ping, so players
+            # who already did their attacks are never notified again.
             title = ATTACK_REMINDER_TITLES[key]
+            guild_id = war.get("guild_id") or getattr(getattr(channel, "guild", None), "id", None)
+            cfg = await get_settings(guild_id, getattr(channel, "id", None))
+            missing = await self._owing_entries(war, cfg["attacks_required"])
+            war = {**war, "missing_list": missing}
             roll, tagged = await self._missing_roll(
-                war, getattr(channel, "guild", None), war.get("team_roster") or None)
+                war, getattr(channel, "guild", None), war.get("team_roster") or None,
+                entries=missing)
             if roll:
                 content = (f"⏱️ **{title}!** {_players_text(missing)} still to attack:\n"
                            f"{roll}\n"
                            "Use `attacks done` or the **✅ I attacked** button after you attack.")
             else:
-                content = (f"⏱️ **{title}!** Use `attacks done` or the "
-                           "**✅ I attacked** button after you attack.")
+                content = (f"⏱️ **{title}!** Everyone has done their attacks. 🎉")
+            # The clean sorted list is in the message content; repeating it as
+            # one comma paragraph in the embed is what made long lists look messy.
             embed = discord.Embed(
                 title=f"⏱️ {title} in the war",
                 description=(
                     f"**War ends:** <t:{war_ts}:R>\n"
-                    f"**Missing attacks ({len(missing)})**: {join_names(missing) or 'None'}"
+                    f"**Still to attack:** {_players_text(missing)}"
                 ),
                 color=discord.Color.orange(),
             )
             return await self._send_ping(
                 channel, content, embed, war=war,
-                allow_users=tagged, channel_ping=False,
+                allow_users=tagged, channel_ping=False, role_ping=False,
                 view=self.attack_view,
             )
 
+        missing = _sort_entries(war.get("missing_list") or [])
         embed = self.build_embed(war, channel=channel)
         embed.title = f"⏰ {label}"
         embed.description = (
