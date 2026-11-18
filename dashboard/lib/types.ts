@@ -39,6 +39,8 @@ export interface War {
   war_start: string | null
   phase: 'defence' | 'defense' | 'attack' | 'ended' | string | null
   missing_list: WarEntry[] | null
+  /** Players staff removed by hand; the bot's auto-sync keeps them off the missing list. */
+  missing_excluded: WarEntry[] | null
   absent_list: WarEntry[] | null
   attack_counts: Record<string, number> | null
   is_active: boolean | null
@@ -88,12 +90,31 @@ export interface Alias {
   alias_name: string
 }
 
+/**
+ * The persistent warning list. Rows forwarded from a war's missing list at war end are
+ * `pending` (`source='war_end'`) until staff issue the warning; manual records are `warned`.
+ */
 export interface Warning {
   id: number
   guild_id: Id
   discord_id: Id
   reason: string | null
   issued_by: Id | null
+  /** `pending` = waiting for staff; `warned` = the warning (ping) has been issued. */
+  status: 'pending' | 'warned' | string | null
+  /** `war_end` = auto-forwarded from a finished war; `manual` = recorded by staff. */
+  source: 'manual' | 'war_end' | string | null
+  /** War channel the warning ping goes to (NULL for legacy manual warnings). */
+  channel_id: Id | null
+  /** The war that produced the row (NULL for legacy manual warnings). */
+  war_start: string | null
+  /** Alias snapshot used by the ping. */
+  alias_name: string | null
+  /** Progress snapshot at war end / issue time. */
+  attacks: number | null
+  required: number | null
+  /** When the warning ping was issued. */
+  warned_at: string | null
   created_at: string | null
 }
 

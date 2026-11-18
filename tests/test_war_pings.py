@@ -78,16 +78,33 @@ def test_active_war_posts_one_player_warning_and_clears_the_queue(clean_db):
     assert db.rows("war_pings") == [], "the drained row must be deleted"
 
 
-def test_inactive_war_is_skipped_but_the_row_is_deleted(clean_db):
+def test_ended_war_still_posts_the_warning_from_the_persistent_list(clean_db):
+    """A warning issued after the war ended must still ping the player."""
     db = clean_db
     db.seed("users", {"discord_id": DISCORD_ID})
-    seed_war(db, is_active=False)
+    start = (datetime.now(timezone.utc) - timedelta(hours=50)).isoformat()
+    seed_war(db, war_start=start, is_active=False)
+    seed_ping(db, war_start=start)
+    ctx = make_ctx(channel_id=CHANNEL)
+
+    run(WarTracker(ctx.bot)._drain_warning_pings())
+
+    assert len(ctx.channel.sent_messages) == 1
+    content, _embed = ctx.channel.messages[0]
+    assert f"<@{DISCORD_ID}>" in content
+    assert "war has ended" in content.lower()
+    assert db.rows("war_pings") == []
+
+
+def test_channel_without_any_war_skips_but_deletes_the_row(clean_db):
+    db = clean_db
+    db.seed("users", {"discord_id": DISCORD_ID})
     seed_ping(db)
     ctx = make_ctx(channel_id=CHANNEL)
 
     run(WarTracker(ctx.bot)._drain_warning_pings())
 
-    assert ctx.channel.messages == [], "no message for a channel with no active war"
+    assert ctx.channel.messages == [], "no war row in the channel means no warning"
     assert db.rows("war_pings") == [], "a skipped warning must not stay queued"
 
 

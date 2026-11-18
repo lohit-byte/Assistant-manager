@@ -1444,7 +1444,7 @@ def test_alias_rename_moves_war_data_to_the_new_name(clean_db):
     db = clean_db
     seed_alias(db, 900, "sam")
     seed_war(db, attack_counts={"sam": 4}, missing_list=[{"name": "sam"}],
-             absent_list=[{"name": "bob"}])
+             absent_list=[{"name": "bob"}], missing_excluded=[{"name": "sam"}])
     ctx = make_ctx()
 
     run(call(Admin.alias_group, admin_cog(), ctx, "rename", args="sam sammy"))
@@ -1455,6 +1455,8 @@ def test_alias_rename_moves_war_data_to_the_new_name(clean_db):
     assert war["attack_counts"] == {"sammy": 4}
     assert war["missing_list"] == [{"name": "sammy"}]
     assert war["absent_list"] == [{"name": "bob"}]
+    # The staff removal must follow the rename, or the auto-sync re-adds them.
+    assert war["missing_excluded"] == [{"name": "sammy"}]
 
 
 def test_alias_rename_also_renames_excused_and_other_wars(clean_db):
@@ -2270,7 +2272,9 @@ def test_roles_is_staff_only(clean_db):
 # ------------------------------- legacy war rows (plain-string list entries)
 
 def test_join_names_accepts_legacy_plain_string_entries():
-    assert join_names(["sam", {"name": "bob"}]) == "sam, bob"
+    # Sorted and de-duplicated: every war list reads in a stable order.
+    assert join_names(["sam", {"name": "bob"}]) == "bob, sam"
+    assert join_names(["sam", {"name": "sam"}]) == "sam"
 
 
 def test_get_war_normalises_legacy_plain_string_entries(clean_db):
@@ -2310,17 +2314,29 @@ def test_missing_list_command_handles_legacy_string_entries(clean_db):
 def test_12h_reminder_mentions_legacy_string_missing_entries(clean_db):
     db = clean_db
     seed_alias(db, 200, "sam")
+    now = datetime.now(timezone.utc)
+    start = now - timedelta(hours=36)
+    war = seed_war(db, war_start=start.isoformat(), missing_list=["sam"])
+    _bot, guild, channel = _maze_bot()
+    guild.members.append(FakeMember(200, "Sam", guild=guild))
 
-    mentions = run(war_cog()._missing_mentions({"guild_id": GUILD, "missing_list": ["sam"]}))
+    run(war_cog().send_reminder(channel, war, start, "hours_12", "12h warning"))
 
-    assert mentions == ["<@200>"]
+    assert "sam (<@200>)" in channel.last_text()
 
 
 def test_12h_reminder_keeps_stored_discord_ids(clean_db):
-    mentions = run(war_cog()._missing_mentions(
-        {"guild_id": GUILD, "missing_list": [{"name": "sam", "id": 200}]}))
+    db = clean_db
+    now = datetime.now(timezone.utc)
+    start = now - timedelta(hours=36)
+    war = seed_war(db, war_start=start.isoformat(),
+                   missing_list=[{"name": "sam", "id": 200}])
+    _bot, guild, channel = _maze_bot()
+    guild.members.append(FakeMember(200, "Sam", guild=guild))
 
-    assert mentions == ["<@200>"]
+    run(war_cog().send_reminder(channel, war, start, "hours_12", "12h warning"))
+
+    assert "sam (<@200>)" in channel.last_text()
 
 
 # ----------------------------------------- help embeds stay inside Discord limits
@@ -2725,16 +2741,19 @@ def test_war_missing_list_marks_a_member_who_left(clean_db):
 def test_12h_reminder_skips_members_who_left(clean_db):
     db = clean_db
     seed_alias(db, 900, "sam")
-    ctx = make_ctx(channel_id=CHANNEL)
-    ctx.guild.members.append(FakeMember(900, "Sam", guild=ctx.guild))
+    now = datetime.now(timezone.utc)
+    start = now - timedelta(hours=36)
+    war = seed_war(db, war_start=start.isoformat(),
+                   missing_list=[{"name": "gone", "id": 200},
+                                 {"name": "sam", "id": 900}])
+    _bot, guild, channel = _maze_bot()
+    guild.members.append(FakeMember(900, "Sam", guild=guild))
 
-    mentions = run(war_cog()._missing_mentions(
-        {"guild_id": GUILD, "missing_list": [{"name": "gone", "id": 200},
-                                             {"name": "sam", "id": 900}]},
-        ctx.guild,
-    ))
+    run(war_cog().send_reminder(channel, war, start, "hours_12", "12h warning"))
 
-    assert mentions == ["<@900>"]
+    content = channel.last_text()
+    assert "<@900>" in content
+    assert "<@200>" not in content and "gone" not in content
 
 
 # ------------------------------------ per-team rosters and per-team war rules
@@ -3136,7 +3155,8 @@ def test_attack_announcement_lists_missing_aliases(clean_db):
     run(war_cog().announce_attack(channel, start, war))
 
     content = channel.last_text()
-    assert "Still to attack:" in content and "sam, bob" in content
+    assert "Still to attack" in content
+    assert content.index("• bob") < content.index("• sam"), "sorted, one alias per line"
     assert "<@200>" not in content
 
 

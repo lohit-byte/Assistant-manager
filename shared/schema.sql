@@ -45,15 +45,31 @@ CREATE TABLE aliases (
     UNIQUE(guild_id, alias_name)
 );
 
--- 4. WARNINGS TABLE (war punishments)
+-- 4. WARNINGS TABLE (persistent warning list + war punishments)
+-- A war end forwards every alias still on its missing list as status='pending'
+-- (source='war_end'); staff issue the warning from the dashboard, the bot posts
+-- the ping and the row becomes status='warned' (warned_at set). Manual warnings
+-- recorded from the dashboard/Discord are inserted already 'warned' with
+-- channel_id/war_start NULL, so several manual warnings per player stay allowed.
 CREATE TABLE warnings (
     id BIGSERIAL PRIMARY KEY,
     guild_id BIGINT REFERENCES guilds(guild_id) ON DELETE CASCADE,
     discord_id BIGINT REFERENCES users(discord_id) ON DELETE CASCADE,
     reason TEXT,
     issued_by BIGINT, -- Discord ID of the staff member
+    status TEXT DEFAULT 'warned', -- 'pending' (war-end forward) | 'warned' (issued)
+    source TEXT DEFAULT 'manual', -- 'manual' | 'war_end'
+    channel_id BIGINT, -- war channel the warning ping goes to
+    war_start TIMESTAMP WITH TIME ZONE, -- the war that produced the row
+    alias_name TEXT, -- alias snapshot used by the ping
+    attacks INTEGER,
+    required INTEGER,
+    warned_at TIMESTAMP WITH TIME ZONE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
+CREATE UNIQUE INDEX warnings_war_player_key
+    ON warnings (guild_id, channel_id, war_start, discord_id);
+CREATE INDEX warnings_guild_status_idx ON warnings (guild_id, status, created_at DESC);
 
 -- 5. WAR SETTINGS TABLE (per-server attack rules)
 CREATE TABLE war_settings (
@@ -69,6 +85,7 @@ CREATE TABLE wars (
     war_start TIMESTAMP WITH TIME ZONE,
     phase TEXT, -- 'defence' or 'attack' (then 'ended')
     missing_list JSONB DEFAULT '[]'::jsonb, -- [{ "name": "sam" }]; id is optional when known
+    missing_excluded JSONB DEFAULT '[]'::jsonb, -- players staff removed; auto-sync keeps them out
     absent_list JSONB DEFAULT '[]'::jsonb,
     attack_counts JSONB DEFAULT '{}'::jsonb, -- { "sam": 6 }
     status_message_id BIGINT, -- live war board message; NULL = auto-create, -1 = stopped by staff
@@ -147,6 +164,7 @@ CREATE TABLE war_pings (
     attacks INTEGER,
     required INTEGER,
     reason TEXT,
+    war_start TIMESTAMP WITH TIME ZONE, -- the war the warning belongs to (lets the ping post after it ends)
     requested_by BIGINT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
@@ -257,10 +275,33 @@ CREATE TABLE IF NOT EXISTS war_pings (
     attacks INTEGER,
     required INTEGER,
     reason TEXT,
+    war_start TIMESTAMP WITH TIME ZONE, -- the war the warning belongs to (lets the ping post after it ends)
     requested_by BIGINT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS war_pings_created_idx ON war_pings (created_at);
+
+-- MIGRATION 2026-11-18 (persistent warning list): a war end forwards its final
+-- missing list into `warnings` as status='pending'; the dashboard's War page
+-- shows the table and staff issue the ping. `wars.missing_excluded` stops the
+-- bot's auto-sync from re-adding entries staff removed by hand.
+-- Run once in the Supabase SQL editor; the whole block is idempotent.
+ALTER TABLE warnings ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'warned';
+ALTER TABLE warnings ADD COLUMN IF NOT EXISTS source TEXT DEFAULT 'manual';
+ALTER TABLE warnings ADD COLUMN IF NOT EXISTS channel_id BIGINT;
+ALTER TABLE warnings ADD COLUMN IF NOT EXISTS war_start TIMESTAMP WITH TIME ZONE;
+ALTER TABLE warnings ADD COLUMN IF NOT EXISTS alias_name TEXT;
+ALTER TABLE warnings ADD COLUMN IF NOT EXISTS attacks INTEGER;
+ALTER TABLE warnings ADD COLUMN IF NOT EXISTS required INTEGER;
+ALTER TABLE warnings ADD COLUMN IF NOT EXISTS warned_at TIMESTAMP WITH TIME ZONE;
+UPDATE warnings SET status = 'warned' WHERE status IS NULL;
+UPDATE warnings SET source = 'manual' WHERE source IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS warnings_war_player_key
+    ON warnings (guild_id, channel_id, war_start, discord_id);
+CREATE INDEX IF NOT EXISTS warnings_guild_status_idx
+    ON warnings (guild_id, status, created_at DESC);
+ALTER TABLE war_pings ADD COLUMN IF NOT EXISTS war_start TIMESTAMP WITH TIME ZONE;
+ALTER TABLE wars ADD COLUMN IF NOT EXISTS missing_excluded JSONB DEFAULT '[]'::jsonb;
 
 ALTER TABLE player_ping_settings ADD COLUMN IF NOT EXISTS maze_alert_mode TEXT DEFAULT 'here';
 UPDATE player_ping_settings

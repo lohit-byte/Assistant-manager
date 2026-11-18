@@ -17,7 +17,6 @@ from database import (
     get_team_by_channel,
     get_team_players,
     get_team_role_id,
-    get_team_roster,
 )
 
 # Human names for the plan-aware team-limit message.
@@ -177,9 +176,178 @@ def _normalise_entries(entries):
             for entry in entries or []]
 
 
+def _entry_identity(entry):
+    """``("id", "<id>")`` or ``("name", "<lowercase name>")`` for a list entry."""
+    if isinstance(entry, dict):
+        discord_id = entry.get("id")
+        if discord_id is not None and str(discord_id).strip():
+            return ("id", str(discord_id).strip())
+    return ("name", _entry_name(entry))
+
+
+def _sort_entries(entries):
+    """De-duplicate by name and sort case-insensitively — clean, stable display order."""
+    seen, ordered = set(), []
+    for entry in _normalise_entries(entries):
+        name = _entry_name(entry)
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        ordered.append(entry)
+    ordered.sort(key=lambda entry: _entry_label(entry).casefold())
+    return ordered
+
+
+def _entries_equal(left, right):
+    """Same list content (order, names and ids), tolerant of int/str ids."""
+    left, right = _normalise_entries(left), _normalise_entries(right)
+    if len(left) != len(right):
+        return False
+    return all(
+        _entry_name(a) == _entry_name(b) and _entry_identity(a) == _entry_identity(b)
+        for a, b in zip(left, right)
+    )
+
+
+def _without_exclusion(war, *names):
+    """``missing_excluded`` without the given names — a player who reports again is chased."""
+    wanted = {str(name).strip().lower() for name in names if name}
+    return [item for item in _normalise_entries(war.get("missing_excluded"))
+            if _entry_name(item) not in wanted]
+
+
 def join_names(items, limit=1000):
-    text = ", ".join(_entry_label(i) for i in items)
+    """Sorted, de-duplicated, comma-separated display list (clipped to ``limit``)."""
+    text = ", ".join(_entry_label(i) for i in _sort_entries(items))
     return text if len(text) <= limit else text[:limit - 3] + "..."
+
+
+def format_alias_lines(entries, limit=1000, display=None):
+    """Sorted, de-duplicated aliases, one bullet per line.
+
+    ``display`` optionally maps a lower-case alias name to the line to show
+    (e.g. ``"sam (<@200>)"`` when that player is being pinged). Returns
+    ``(text, shown)``; when the list is clipped the last line is
+    ``• …and N more``. Pure, so the exact wording is testable offline.
+    """
+    ordered = _sort_entries(entries)
+    total = len(ordered)
+    lines, shown = [], 0
+    for entry in ordered:
+        label = (display or {}).get(_entry_name(entry)) or _entry_label(entry)
+        candidate = "\n".join(lines + [f"• {label}"])
+        if len(candidate) > limit:
+            break
+        lines.append(f"• {label}")
+        shown += 1
+
+    if shown < total:
+        footer = f"• …and {total - shown} more"
+        while lines and len("\n".join(lines + [footer])) > limit:
+            lines.pop()
+            shown -= 1
+        if lines:
+            return "\n".join(lines + [footer]), shown
+        return footer[:limit], shown
+    return "\n".join(lines), shown
+
+
+def reconcile_missing(war, aliases, roster_ids=(), required=6, exempt_absent=True):
+    """Every aliased player who still owes attacks — the auto-filled missing list.
+
+    Pure. One entry per player (a player's several aliases are folded into one
+    identity and their attack counts are summed). ``roster_ids`` scopes the
+    universe to one team's roster; an empty roster means every alias in the
+    server (legacy single-team servers that never linked a team). Absent players
+    are left out only while ``exempt_absent`` is on, and players staff removed by
+    hand (``war["missing_excluded"]``) are never re-added. Name-only legacy
+    entries that no alias row resolves are kept while they are short.
+
+    Entries are ``{"name": <lower-case alias>, "id": <discord id>}`` sorted by
+    name, so every announcement and reminder lists them in the same clean order.
+    """
+    try:
+        cap = max(0, int(required or 0))
+    except (TypeError, ValueError):
+        cap = 0
+    if not cap:
+        return _sort_entries(war.get("missing_list") or [])
+
+    counts = {
+        str(name).strip().lower(): int(total or 0)
+        for name, total in (war.get("attack_counts") or {}).items()
+    }
+    absent = {_entry_identity(entry) for entry in war.get("absent_list") or []}
+    excluded = {_entry_identity(entry) for entry in war.get("missing_excluded") or []}
+    existing = {}
+    for entry in _normalise_entries(war.get("missing_list") or []):
+        existing.setdefault(_entry_identity(entry), entry)
+    roster = {str(value) for value in (roster_ids or ()) if value is not None}
+
+    players = {}  # identity -> {"id": ..., "names": [...], "entry": existing entry}
+
+    def add_player(discord_id, name):
+        is_id = discord_id is not None and str(discord_id).strip() != ""
+        identity = ("id", str(discord_id).strip()) if is_id else ("name", _entry_name(name))
+        player = players.get(identity)
+        if player is None:
+            player = {"id": discord_id if is_id else None, "names": [], "entry": None}
+            players[identity] = player
+        if name and _entry_name(name) not in player["names"]:
+            player["names"].append(_entry_name(name))
+        return identity, player
+
+    for row in aliases or []:
+        discord_id = row.get("discord_id")
+        if roster and str(discord_id) not in roster:
+            continue
+        if discord_id is None:
+            continue
+        identity, player = add_player(discord_id, row.get("alias_name"))
+        existing_entry = existing.get(identity)
+        if existing_entry is not None:
+            player["entry"] = existing_entry
+
+    # Name-only legacy/manual entries (no alias row resolves them) stay tracked.
+    # A legacy entry whose name is one of a player's aliases is the same player,
+    # not a second row.
+    alias_owner = {name: identity for identity, player in players.items()
+                   for name in player["names"]}
+    for entry in existing.values():
+        identity = _entry_identity(entry)
+        if identity in players:
+            continue
+        if identity[0] == "name" and identity[1] in alias_owner:
+            continue
+        players[identity] = {"id": None, "names": [_entry_name(entry)],
+                             "entry": dict(entry)}
+
+    missing = []
+    for identity, player in players.items():
+        if (identity in excluded
+                or any(("name", n) in excluded for n in player["names"])):
+            continue
+        if exempt_absent and (identity in absent
+                              or any(("name", n) in absent for n in player["names"])):
+            continue
+        total = sum(counts.get(name, 0) for name in player["names"])
+        if total >= cap:
+            continue
+        entry = player["entry"]
+        if entry is not None:
+            missing.append(dict(entry))
+            continue
+        # Display the alias the attacks were reported under, else the first
+        # alphabetically: one stable identity for the dashboard and Discord.
+        reported = next((name for name in player["names"] if counts.get(name)),
+                        None)
+        label = reported or sorted(player["names"])[0]
+        row = {"name": label}
+        if player["id"] is not None:
+            row["id"] = player["id"]
+        missing.append(row)
+
+    return _sort_entries(missing)
 
 
 def _short(text, limit):
@@ -188,12 +356,14 @@ def _short(text, limit):
     return text if len(text) <= limit else text[:limit - 1] + "…"
 
 
-def warning_ping_content(row, war_end):
+def warning_ping_content(row, war_end, ended=False):
     """The one-player warning the dashboard's "send warning ping" action posts.
 
     Kept pure so the exact wording is testable offline: the player's mention,
     their alias and progress, and the war's end as a Discord relative
-    timestamp. Nothing else is mentioned (no @here, no team role).
+    timestamp. Nothing else is mentioned (no @here, no team role). A warning
+    issued after the war ended (from the persistent warning list) keeps the same
+    wording and only swaps the countdown tail for "The war has ended.".
     """
     # Never let a crafted alias inject a second mention into a warning.
     alias = _short(discord.utils.escape_mentions(row.get("alias_name") or "unknown"), 100)
@@ -201,7 +371,12 @@ def warning_ping_content(row, war_end):
     required = row.get("required")
     progress = f"{attacks}/{int(required)}" if required else str(attacks)
     stamp = int(war_end.timestamp()) if war_end else None
-    tail = f"<t:{stamp}:R> left" if stamp else "The war is ending"
+    if ended:
+        tail = "The war has ended."
+    elif stamp:
+        tail = f"<t:{stamp}:R> left"
+    else:
+        tail = "The war is ending"
     return (
         f"⚠️ <@{int(row['discord_id'])}> — **{alias}** has {progress} attacks "
         f"logged. {tail} — complete your attacks!"
@@ -266,6 +441,7 @@ async def get_war(channel_id):
         # lists; every command below assumes the {"name": ...} shape.
         war["missing_list"] = _normalise_entries(war.get("missing_list"))
         war["absent_list"] = _normalise_entries(war.get("absent_list"))
+        war["missing_excluded"] = _normalise_entries(war.get("missing_excluded"))
     return war
 
 async def get_settings(guild_id, channel_id=None):
@@ -420,6 +596,8 @@ class WarTracker(commands.Cog):
         self.board_locks = defaultdict(asyncio.Lock)
         self.board_updated = {}
         self._warning_ping_task = None
+        # Last time each war channel's missing list was reconciled with its roster.
+        self.missing_synced = {}
         # discord.py >= 2.6 needs a running event loop to build a ui.View, so
         # the persistent view is created lazily from the async command paths
         # (cog __init__ runs on the event loop in production, but tests build
@@ -566,38 +744,100 @@ class WarTracker(commands.Cog):
 
         await ctx.send("❌ Unknown war action. Use `!war help`.")
 
+    async def _missing_universe(self, guild_id, channel_id):
+        """``(alias_rows, roster_ids, team, skipped)`` for this channel.
+
+        A linked team scopes the list to its roster; a server with no teams at
+        all (legacy single-team setup) falls back to every alias in the guild.
+        When the guild has teams but this channel is not linked to one, the
+        channel is left manual: seeding every alias there would pull other
+        teams' players into the wrong channel.
+        """
+        team = await asyncio.to_thread(get_team_by_channel, guild_id, channel_id)
+        try:
+            teams = await asyncio.to_thread(
+                lambda: supabase.table("teams").select("id")
+                .eq("guild_id", guild_id).limit(1).execute())
+            has_teams = bool(teams.data)
+        except Exception as e:
+            print(f"Team lookup failed for channel {channel_id}: {e}")
+            has_teams = team is not None
+
+        roster = set()
+        if team:
+            roster = set(await asyncio.to_thread(
+                get_team_players, guild_id, team["id"]))
+        elif has_teams:
+            return [], set(), None, 0
+
+        try:
+            res = await asyncio.to_thread(
+                lambda: supabase.table("aliases")
+                .select("alias_name, discord_id")
+                .eq("guild_id", guild_id).execute())
+        except Exception as e:
+            print(f"Alias lookup failed for channel {channel_id}: {e}")
+            res = None
+        alias_rows = [
+            row for row in (res.data if res else []) or []
+            if not roster or str(row.get("discord_id")) in {str(i) for i in roster}
+        ]
+        owners = {str(row.get("discord_id")) for row in alias_rows
+                  if row.get("discord_id") is not None}
+        skipped = len({str(i) for i in roster} - owners)
+        return alias_rows, roster, team, skipped
+
+    async def _sync_missing(self, guild_id, channel_id, war=None, required=None,
+                            exempt_absent=None, persist=True):
+        """Reconcile the war's missing list with who still owes attacks.
+
+        Reads the channel's roster/aliases and persists the reconciled list when
+        it changed, so a player added to the team mid-war (or a war started
+        before the rosters existed) is chased without staff adding them by hand.
+        Returns ``(entries, skipped, team)``.
+        """
+        if war is None:
+            war = await get_war(channel_id)
+        if not war:
+            return [], 0, None
+        if required is None or exempt_absent is None:
+            cfg = await get_settings(guild_id, channel_id)
+            required = cfg["attacks_required"] if required is None else required
+            exempt_absent = cfg["exempt_absent"] if exempt_absent is None else exempt_absent
+        alias_rows, roster, team, skipped = await self._missing_universe(
+            guild_id, channel_id)
+        entries = reconcile_missing(
+            war, alias_rows, roster_ids=roster, required=required,
+            exempt_absent=exempt_absent)
+        if persist and not _entries_equal(entries, war.get("missing_list") or []):
+            try:
+                await asyncio.to_thread(
+                    supabase.table("wars").update({"missing_list": entries})
+                    .eq("channel_id", channel_id).execute)
+                war["missing_list"] = entries
+            except Exception as e:
+                print(f"Missing list sync failed in {channel_id}: {e}")
+        return entries, skipped, team
+
     async def _seed_missing(self, guild_id, channel_id):
         """Start everyone on the team roster as missing: reporting is compulsory.
 
-        The bot cannot see in-game attacks, so each rostered player with an alias
-        starts on the missing list and clears themselves by sending
-        ``attacks done``. Returns ``(entries, skipped)`` where ``skipped`` counts
-        rostered players who have no alias yet (they cannot report, so staff add
-        them by hand).
+        The bot cannot see in-game attacks, so each aliased player starts on the
+        missing list and clears themselves by sending ``attacks done``. Returns
+        ``(entries, skipped, team)`` where ``skipped`` counts rostered players
+        who have no alias yet (they cannot report, so staff add them by hand).
         """
-        team = await asyncio.to_thread(get_team_by_channel, guild_id, channel_id)
-        if not team:
-            return [], 0, None
-        roster = await asyncio.to_thread(get_team_roster, guild_id, team)
-        entries, seen, skipped = [], set(), 0
-        for row in roster or []:
-            discord_id = row.get("discord_id")
-            if discord_id is None or int(discord_id) in seen:
-                continue
-            seen.add(int(discord_id))
-            aliases = row.get("aliases") or []
-            if not aliases:
-                skipped += 1
-                continue
-            entries.append({"name": aliases[0].lower(), "id": discord_id})
-        entries.sort(key=lambda entry: entry["name"])
-        return entries, skipped, team
+        return await self._sync_missing(
+            guild_id, channel_id,
+            {"missing_list": [], "attack_counts": {}, "absent_list": [],
+             "missing_excluded": []},
+            persist=False)
 
     @staticmethod
     def _seed_missing_note(seeded, skipped, team):
         """What the war-start embed says about the auto-filled missing list."""
         if seeded:
-            note = (f"{len(seeded)} roster player(s) start missing — each clears "
+            note = (f"{len(seeded)} player(s) start missing — each clears "
                     "by sending `attacks done`.")
             if skipped:
                 note += f" {skipped} rostered player(s) skipped (no alias yet)."
@@ -666,6 +906,7 @@ class WarTracker(commands.Cog):
                 seeded, skipped, team = await self._seed_missing(ctx.guild.id, ctx.channel.id)
             if fresh_war:
                 war_data["missing_list"] = seeded
+                war_data["missing_excluded"] = []
                 war_data["absent_list"] = []
                 war_data["attack_counts"] = {}
                 war_data["status_message_id"] = None
@@ -863,9 +1104,12 @@ class WarTracker(commands.Cog):
         """Post one queued warning in its war channel; False when skipped.
 
         Skipped without a message (but the queue row is still deleted) when the
-        channel is gone, the server has no active plan or the channel has no
-        active war. Only the named player is mentioned: the team role and
-        @here stay quiet, so a warning never pings the whole team.
+        channel is gone, the server has no active plan or the channel has no war
+        at all. A warning queued from the persistent warning list belongs to the
+        war in ``row["war_start"]`` and may be issued after that war ended — it
+        still posts (with the "war has ended" tail). Only the named player is
+        mentioned: the team role and @here stay quiet, so a warning never pings
+        the whole team.
         """
         try:
             channel_id = int(row.get("channel_id"))
@@ -891,15 +1135,18 @@ class WarTracker(commands.Cog):
             print(f"War warning ping skipped: server {guild_id} has no active plan")
             return False
         war = await get_war(channel_id)
-        if not war or not war.get("is_active"):
-            print(f"War warning ping skipped: no active war in channel {channel_id}")
+        if not war:
+            print(f"War warning ping skipped: no war in channel {channel_id}")
             return False
-        start = to_utc(war.get("war_start"))
+        # The queued row names its war. Falling back to the channel's current war
+        # keeps old queue rows (written before war_start existed) working.
+        start = to_utc(row.get("war_start")) or to_utc(war.get("war_start"))
         if not start:
             print(f"War warning ping skipped: no war start in channel {channel_id}")
             return False
+        ended = datetime.now(timezone.utc) >= start + WAR
 
-        content = warning_ping_content(row, start + WAR)
+        content = warning_ping_content(row, start + WAR, ended=ended)
         # A warning names one player only: no team-role or @here ping goes out.
         war = {**war, "team_role_id": None}
         return await self._send_ping(
@@ -972,6 +1219,17 @@ class WarTracker(commands.Cog):
                     await asyncio.sleep(60)
                     continue
 
+                # Reporting is compulsory for the whole war: keep the missing list
+                # reconciled with the roster before any reminder or board edit, so
+                # a late roster addition is chased and a reported player is dropped.
+                # Once a minute is plenty and keeps the DB reads light.
+                if guild_id and time.monotonic() - self.missing_synced.get(channel_id, 0.0) >= 60:
+                    try:
+                        await self._sync_missing(guild_id, channel_id, war)
+                        self.missing_synced[channel_id] = time.monotonic()
+                    except Exception as e:
+                        print(f"Missing list sync failed in {channel_id}: {e}")
+
                 war_end = start + WAR
                 sent = _sent_keys(war)
                 changed = False
@@ -1030,7 +1288,9 @@ class WarTracker(commands.Cog):
             war, getattr(channel, "guild", None), war.get("team_roster") or None,
             mention=False, limit=900)
         if roll:
-            content += f"\n**Still to attack:** {roll}"
+            missing = _sort_entries(war.get("missing_list") or [])
+            content += (f"\n**Still to attack ({_players_text(missing)}):**\n"
+                        f"{roll}")
         return await self._send_ping(
             channel,
             content,
@@ -1040,15 +1300,16 @@ class WarTracker(commands.Cog):
         )
 
     async def _missing_roll(self, war, guild=None, roster=None, mention=True, limit=1400):
-        """Aliases that still owe attacks, ready to drop into a message.
+        """Sorted bullet lines for the aliases that still owe attacks.
 
         Returns ``(text, has_mentions)``. With ``mention=True`` every player we
-        can resolve to a Discord member is shown as ``alias (@user)`` so they
-        get pinged; players who left the server/team are skipped and aliases
-        with no linked member are listed by name only.
+        can resolve to a Discord member is shown as ``alias (@user)`` so they get
+        pinged; players who left the server/team are skipped and aliases with no
+        linked member are listed by name only. One alias per line, alphabetical,
+        so a long list stays readable on a phone.
         """
-        missing = war.get("missing_list") or []
-        if not missing:
+        entries = _sort_entries(war.get("missing_list") or [])
+        if not entries:
             return "", False
 
         def _present(discord_id):
@@ -1062,7 +1323,7 @@ class WarTracker(commands.Cog):
 
         linked = {}
         if mention and war.get("guild_id") and any(
-                not (isinstance(m, dict) and m.get("id")) for m in missing):
+                not (isinstance(m, dict) and m.get("id")) for m in entries):
             try:
                 res = await asyncio.to_thread(
                     supabase.table("aliases").select("alias_name, discord_id")
@@ -1073,35 +1334,24 @@ class WarTracker(commands.Cog):
             except Exception as e:
                 print(f"Missing alias lookup failed: {e}")
 
-        items, seen, tagged = [], set(), False
-        for entry in missing:
+        display, shown_entries, tagged = {}, [], False
+        for entry in entries:
             name, label = _entry_name(entry), _entry_label(entry)
-            if not name or name in seen:
-                continue
-            seen.add(name)
             discord_id = entry.get("id") if isinstance(entry, dict) else None
             discord_id = discord_id or linked.get(name)
             if mention and discord_id:
                 if not _present(discord_id):
                     continue
-                items.append(f"{label} (<@{int(discord_id)}>)")
+                display[name] = f"{label} (<@{int(discord_id)}>)"
                 tagged = True
-            else:
-                items.append(label)
+            shown_entries.append(entry)
 
-        text, shown = "", 0
-        for item in items:
-            candidate = f"{text}, {item}" if text else item
-            if len(candidate) > limit:
-                break
-            text, shown = candidate, shown + 1
-        if shown < len(items):
-            text += f" …and {len(items) - shown} more"
+        text, shown = format_alias_lines(shown_entries, limit=limit, display=display)
         return text, tagged and shown > 0
 
     async def send_reminder(self, channel, war, start, key, label):
         war_end = start + WAR
-        missing = war.get("missing_list") or []
+        missing = _sort_entries(war.get("missing_list") or [])
         war_ts = int(war_end.timestamp())
         if key in ATTACK_REMINDER_TITLES:
             # Attack-phase reminders point at the aliases that still owe
@@ -1109,12 +1359,13 @@ class WarTracker(commands.Cog):
             title = ATTACK_REMINDER_TITLES[key]
             roll, tagged = await self._missing_roll(
                 war, getattr(channel, "guild", None), war.get("team_roster") or None)
-            content = f"⏱️ **{title}!** "
             if roll:
-                content += ("Still to attack: " + roll +
-                            " — use `attacks done` or the **✅ I attacked** button after you attack.")
+                content = (f"⏱️ **{title}!** {_players_text(missing)} still to attack:\n"
+                           f"{roll}\n"
+                           "Use `attacks done` or the **✅ I attacked** button after you attack.")
             else:
-                content += "Use `attacks done` or the **✅ I attacked** button after you attack."
+                content = (f"⏱️ **{title}!** Use `attacks done` or the "
+                           "**✅ I attacked** button after you attack.")
             embed = discord.Embed(
                 title=f"⏱️ {title} in the war",
                 description=(
@@ -1139,40 +1390,6 @@ class WarTracker(commands.Cog):
         return await self._send_ping(channel, f"⏰ **{label}**", embed, war=war,
                                      view=self.view_for_phase(war))
 
-    async def _missing_mentions(self, war, guild=None, roster=None):
-        def _present(discord_id):
-            try:
-                value = int(discord_id)
-            except (TypeError, ValueError):
-                return True
-            if guild is not None and guild.get_member(value) is None:
-                return False
-            return not roster or value in roster
-
-        missing = war.get("missing_list") or []
-        ids = [str(m["id"]) for m in missing
-               if isinstance(m, dict) and m.get("id") and _present(m["id"])]
-        names = [_entry_name(m) for m in missing
-                 if not (isinstance(m, dict) and m.get("id"))]
-        if names and war.get("guild_id"):
-            try:
-                res = await asyncio.to_thread(
-                    supabase.table("aliases").select("alias_name, discord_id")
-                    .eq("guild_id", war["guild_id"]).execute
-                )
-                wanted = {n.lower() for n in names if n}
-                for row in res.data:
-                    if (row.get("alias_name") or "").lower() in wanted and _present(row.get("discord_id")):
-                        ids.append(str(row["discord_id"]))
-            except Exception as e:
-                print(f"Missing alias lookup failed: {e}")
-        seen, mentions = set(), []
-        for discord_id in ids:
-            if discord_id not in seen and _present(discord_id):
-                seen.add(discord_id)
-                mentions.append(f"<@{discord_id}>")
-        return mentions[:50]
-
     async def _attach_roster(self, war, guild_id, channel_id):
         """Attach the channel's team and roster for membership-aware displays."""
         if not war:
@@ -1188,25 +1405,36 @@ class WarTracker(commands.Cog):
         war["team_roster"] = roster
         return war
 
+    def _entry_display_label(self, entry, guild, roster=None):
+        """Alias label, marking members who left the server or their team."""
+        label = _entry_label(entry)
+        entry_id = entry.get("id") if isinstance(entry, dict) else None
+        if entry_id is not None:
+            try:
+                entry_id = int(entry_id)
+            except (TypeError, ValueError):
+                entry_id = None
+        if entry_id is not None:
+            if guild is not None and guild.get_member(entry_id) is None:
+                label = f"{label} (left)"
+            elif roster and entry_id not in roster:
+                label = f"{label} (left team)"
+        return label
+
     def _display_entries(self, items, guild, roster=None):
-        """Entry names, marking members who left the server or their team."""
-        labels = []
-        for entry in items:
-            label = _entry_label(entry)
-            entry_id = entry.get("id") if isinstance(entry, dict) else None
-            if entry_id is not None:
-                try:
-                    entry_id = int(entry_id)
-                except (TypeError, ValueError):
-                    entry_id = None
-            if entry_id is not None:
-                if guild is not None and guild.get_member(entry_id) is None:
-                    label = f"{label} (left)"
-                elif roster and entry_id not in roster:
-                    label = f"{label} (left team)"
-            labels.append(label)
+        """Sorted, de-duplicated comma list, marking members who left."""
+        labels = [self._entry_display_label(entry, guild, roster)
+                  for entry in _sort_entries(items)]
         text = ", ".join(labels)
         return text[:1000] if len(text) > 1000 else text
+
+    def _display_lines(self, items, guild, roster=None, limit=1000):
+        """Sorted bullet lines (one alias per line) for an embed field."""
+        ordered = _sort_entries(items)
+        display = {_entry_name(entry): self._entry_display_label(entry, guild, roster)
+                   for entry in ordered}
+        text, _shown = format_alias_lines(ordered, limit=limit, display=display)
+        return text
 
     def build_embed(self, war, channel=None, title_prefix=None):
         start = to_utc(war.get("war_start")) if war else None
@@ -1216,8 +1444,8 @@ class WarTracker(commands.Cog):
 
         current = phase_at(start, now)
         war_end = start + WAR
-        missing = war.get("missing_list") or []
-        absent = war.get("absent_list") or []
+        missing = _sort_entries(war.get("missing_list") or [])
+        absent = _sort_entries(war.get("absent_list") or [])
         sent = _sent_keys(war)
         total = len(PING_SCHEDULE) + 1  # + the war-end staff ping
         sent_count = sum(1 for key, _o, _l in PING_SCHEDULE if key in sent)
@@ -1230,7 +1458,8 @@ class WarTracker(commands.Cog):
                 title=f"🏁 WAR ENDED{team}",
                 color=discord.Color.red(),
                 description=(
-                    f"**Missing attacks ({len(missing)})**: {self._display_entries(missing, guild, roster) or 'None'}\n"
+                    f"**Missing attacks ({len(missing)})**:\n"
+                    f"{self._display_lines(missing, guild, roster) or 'None'}\n"
                     f"**Pings sent:** {sent_count + (1 if WAR_END_KEY in sent else 0)}/{total}"
                 ),
             )
@@ -1261,10 +1490,10 @@ class WarTracker(commands.Cog):
 
         embed = discord.Embed(title=title, color=color, description="\n".join(lines))
         embed.add_field(name=f"⚠️ Missing ({len(missing)})",
-                        value=self._display_entries(missing, guild, roster) or "None", inline=False)
+                        value=self._display_lines(missing, guild, roster) or "None", inline=False)
         embed.add_field(
             name=f"🏖️ Excused (absence channel) — {len(absent)}",
-            value=self._display_entries(absent, guild, roster) or "None",
+            value=self._display_lines(absent, guild, roster) or "None",
             inline=False,
         )
         team_role = self._team_role(channel, war)
@@ -1375,7 +1604,15 @@ class WarTracker(commands.Cog):
         if task and task is not asyncio.current_task():
             task.cancel()
         self.board_updated.pop(channel_id, None)
+        self.missing_synced.pop(channel_id, None)
         war.update({"is_active": False, "phase": "ended", "sent_pings": sorted(sent)})
+        # The final missing list becomes the persistent warning list: one pending
+        # row per player, so staff can review it after the war and issue warnings.
+        forwarded = 0
+        try:
+            forwarded = await self._forward_missing_to_warnings(war, missing)
+        except Exception as e:
+            print(f"Warning-list forward failed in {channel_id}: {e}")
         try:
             message_id = war.get("status_message_id")
             if message_id:
@@ -1386,10 +1623,16 @@ class WarTracker(commands.Cog):
                         AttributeError, TypeError):
                     pass
 
+            warning_line = (
+                f"**Warning list:** {forwarded} player(s) moved to pending warnings "
+                "— issue them from the dashboard's War → Warnings tab.\n"
+                if forwarded else ""
+            )
             embed = discord.Embed(
                 title="🏁 The War Has Ended!",
                 description=(
                     f"**Missing attacks ({len(missing)})**: {join_names(missing) or 'None'}\n"
+                    f"{warning_line}"
                     "Staff: start the next war with `!war defence ends <time>`."
                 ),
                 color=discord.Color.red(),
@@ -1398,6 +1641,72 @@ class WarTracker(commands.Cog):
         except Exception as e:
             print(f"War end notices failed in {channel_id}: {e}")
         return True
+
+    async def _forward_missing_to_warnings(self, war, missing):
+        """Move a finished war's missing aliases into the persistent warning list.
+
+        One ``warnings`` row per player per war with ``status='pending'`` and
+        ``source='war_end'``. The dashboard shows those rows in War → Warnings;
+        staff issue the ping and the row becomes ``warned``. Idempotent via the
+        unique (guild_id, channel_id, war_start, discord_id) key. A name with no
+        Discord id and no alias row cannot be pinged, so it is skipped.
+        """
+        guild_id = war.get("guild_id")
+        channel_id = war.get("channel_id")
+        war_start = war.get("war_start")
+        entries = _sort_entries(missing)
+        if not guild_id or not channel_id or not entries:
+            return 0
+
+        linked = {}
+        try:
+            res = await asyncio.to_thread(
+                lambda: supabase.table("aliases").select("alias_name, discord_id")
+                .eq("guild_id", guild_id).execute())
+            for row in res.data or []:
+                linked[(row.get("alias_name") or "").lower()] = row.get("discord_id")
+        except Exception as e:
+            print(f"Warning-list alias lookup failed in {channel_id}: {e}")
+
+        cfg = await get_settings(guild_id, channel_id)
+        required = cfg["attacks_required"]
+        counts = {
+            str(name).strip().lower(): int(total or 0)
+            for name, total in (war.get("attack_counts") or {}).items()
+        }
+        forwarded = 0
+        for entry in entries:
+            name = _entry_name(entry)
+            discord_id = entry.get("id") if isinstance(entry, dict) else None
+            discord_id = discord_id or linked.get(name)
+            if not discord_id:
+                continue
+            attacks = counts.get(name, 0)
+            row = {
+                "guild_id": guild_id,
+                "discord_id": discord_id,
+                "channel_id": channel_id,
+                "war_start": war_start,
+                "alias_name": _entry_label(entry) or name,
+                "attacks": attacks,
+                "required": required,
+                "reason": f"Missed {attacks}/{required} attacks — war ended",
+                "issued_by": None,
+                "status": "pending",
+                "source": "war_end",
+                "warned_at": None,
+            }
+            try:
+                await asyncio.to_thread(ensure_user, discord_id)
+                await asyncio.to_thread(
+                    lambda row=row: supabase.table("warnings").upsert(
+                        row,
+                        on_conflict="guild_id,channel_id,war_start,discord_id",
+                    ).execute())
+                forwarded += 1
+            except Exception as e:
+                print(f"Warning-list forward failed in {channel_id}: {e}")
+        return forwarded
 
     async def _send_staff_ping(self, channel, embed, war=None):
         """Ping the configured staff roles to start the next war."""
@@ -1558,8 +1867,13 @@ class WarTracker(commands.Cog):
                             _entry_name(entry) == key for entry in missing):
                         missing = list(missing) + [{"name": my_alias, "id": user.id}]
                 await asyncio.to_thread(
-                    supabase.table("wars").update(
-                        {"attack_counts": counts, "missing_list": missing})
+                    supabase.table("wars").update({
+                        "attack_counts": counts,
+                        "missing_list": missing,
+                        # A player who reports again is chased again, even if
+                        # staff had removed them from the missing list earlier.
+                        "missing_excluded": _without_exclusion(war, my_alias),
+                    })
                     .eq("channel_id", channel_id).execute
                 )
                 if new_total > old_total:
@@ -1650,11 +1964,15 @@ class WarTracker(commands.Cog):
             if not war:
                 return await ctx.send("ℹ️ No war data found.")
             war = await self._attach_roster(war, ctx.guild.id, ctx.channel.id)
-            missing, absent = war.get("missing_list") or [], war.get("absent_list") or []
+            missing = _sort_entries(war.get("missing_list") or [])
+            absent = war.get("absent_list") or []
+            excluded = _normalise_entries(war.get("missing_excluded") or [])
             if sub == "list":
                 if not missing:
                     return await ctx.send("✅ The missing list is empty.")
-                return await ctx.send("⚠️ **Missing:** " + (self._display_entries(missing, ctx.guild) or "None"))
+                return await ctx.send("⚠️ **Missing:** " + (
+                    self._display_entries(missing, ctx.guild, war.get("team_roster"))
+                    or "None"))
             if sub == "remove":
                 targets = split_targets(args)
                 if not targets:
@@ -1668,9 +1986,16 @@ class WarTracker(commands.Cog):
                     else:
                         notes.append(f"❌ `{name or target}` is not on the missing list.")
                 if removed:
+                    # Staff said "stop chasing them": remember it, or the bot's
+                    # roster auto-sync re-adds them on the next tick.
+                    for name in removed:
+                        if not any(_entry_name(item) == name for item in excluded):
+                            excluded.append({"name": name})
+                    excluded = _sort_entries(excluded)
                     await asyncio.to_thread(
-                        supabase.table("wars").update({"missing_list": missing})
-                        .eq("channel_id", ctx.channel.id).execute
+                        supabase.table("wars").update({
+                            "missing_list": missing, "missing_excluded": excluded,
+                        }).eq("channel_id", ctx.channel.id).execute
                     )
                     notes.insert(0, f"✅ Removed {_players_text(removed)} from missing: "
                                     f"{_name_list(removed)}.")
@@ -1702,9 +2027,14 @@ class WarTracker(commands.Cog):
                     missing.append(entry)
                     added.append(name)
             if added:
+                kept_exclusions = [item for item in excluded
+                                   if _entry_name(item) not in set(added)]
+                missing = _sort_entries(missing)
                 await asyncio.to_thread(
-                    supabase.table("wars").update({"missing_list": missing})
-                    .eq("channel_id", ctx.channel.id).execute
+                    supabase.table("wars").update({
+                        "missing_list": missing,
+                        "missing_excluded": kept_exclusions,
+                    }).eq("channel_id", ctx.channel.id).execute
                 )
                 notes.insert(0, f"✅ Added {_players_text(added)} to missing: "
                                 f"{_name_list(added)}. War announcements will ping them.")
@@ -1817,8 +2147,11 @@ class WarTracker(commands.Cog):
                         entry["id"] = discord_id
                     missing.append(entry)
             await asyncio.to_thread(
-                supabase.table("wars").update({"attack_counts": counts, "missing_list": missing})
-                .eq("channel_id", ctx.channel.id).execute
+                supabase.table("wars").update({
+                    "attack_counts": counts,
+                    "missing_list": missing,
+                    "missing_excluded": _without_exclusion(war, name),
+                }).eq("channel_id", ctx.channel.id).execute
             )
             if new_count != old_count:
                 # war_logs.source='staff': audit trail for manual corrections.
@@ -2040,8 +2373,11 @@ class WarTracker(commands.Cog):
             missing = list(missing) + [{"name": my_alias, "id": message.author.id}]
 
         await asyncio.to_thread(
-            supabase.table("wars").update({"missing_list": missing, "attack_counts": counts})
-            .eq("channel_id", message.channel.id).execute
+            supabase.table("wars").update({
+                "missing_list": missing,
+                "attack_counts": counts,
+                "missing_excluded": _without_exclusion(war, my_alias),
+            }).eq("channel_id", message.channel.id).execute
         )
         # A lower text count is a correction, not a new attack: never log a
         # negative delta from the text path (only the staff undo is negative).
@@ -2145,7 +2481,11 @@ class WarTracker(commands.Cog):
                 # an alias rename.
                 missing = list(missing) + [dict(entry)]
                 counts[name] = 0
-                await asyncio.to_thread(supabase.table("wars").update({"missing_list": missing, "attack_counts": counts}).eq("channel_id", payload.channel_id).execute)
+                await asyncio.to_thread(supabase.table("wars").update({
+                    "missing_list": missing,
+                    "attack_counts": counts,
+                    "missing_excluded": _without_exclusion(war, name),
+                }).eq("channel_id", payload.channel_id).execute)
                 if old_total:
                     await _log_attack_safely(
                         payload.guild_id, payload.channel_id,

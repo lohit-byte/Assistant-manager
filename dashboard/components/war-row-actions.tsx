@@ -66,6 +66,40 @@ export function WarAliasPingButton({ alias, busy = false, onClick }: WarAliasPin
   )
 }
 
+export interface WarIssueWarningButtonProps {
+  /** Display label of the player, used in the accessible name. */
+  player: string
+  busy?: boolean
+  onClick: () => void
+}
+
+/**
+ * The bell on a **pending** warning row: staff issue the warning the bot forwarded at war end.
+ * Presentational only — the page queues the ping and flips the row.
+ */
+export function WarIssueWarningButton({
+  player,
+  busy = false,
+  onClick,
+}: WarIssueWarningButtonProps) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={busy}
+      aria-label={`Issue warning for ${player}`}
+      title="Issue warning"
+      className={PING_TAP}
+    >
+      {busy ? (
+        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+      ) : (
+        <BellRing className="h-3.5 w-3.5" aria-hidden />
+      )}
+    </button>
+  )
+}
+
 /** The actions `<td>`: the `+` that opens the drawer, and the bin when the player is listed. */
 export function WarRowActionsCell({
   alias,

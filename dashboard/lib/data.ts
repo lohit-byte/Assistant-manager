@@ -11,6 +11,7 @@ import type {
   Team,
   TeamCaptain,
   War,
+  WarEntry,
   WarLog,
   WarSettings,
   Warning,
@@ -456,7 +457,7 @@ export async function renameAlias(
 
   const { data, error: warsError } = await supabase
     .from('wars')
-    .select('channel_id,attack_counts,missing_list,absent_list')
+    .select('channel_id,attack_counts,missing_list,absent_list,missing_excluded')
     .eq('guild_id', guildId)
   if (warsError) {
     throw new Error(
@@ -492,7 +493,10 @@ export async function renameAlias(
     return { entries: next, changed }
   }
 
-  for (const war of (data ?? []) as Pick<War, 'channel_id' | 'attack_counts' | 'missing_list' | 'absent_list'>[]) {
+  for (const war of (data ?? []) as Pick<
+    War,
+    'channel_id' | 'attack_counts' | 'missing_list' | 'absent_list' | 'missing_excluded'
+  >[]) {
     const counts: Record<string, number> = {}
     let changed = false
     for (const [name, value] of Object.entries(war.attack_counts ?? {})) {
@@ -505,7 +509,9 @@ export async function renameAlias(
     }
     const missing = renameEntries(war.missing_list)
     const absent = renameEntries(war.absent_list)
-    if (!changed && !missing.changed && !absent.changed) continue
+    // A staff removal follows the rename too, or the bot's auto-sync re-adds the player.
+    const excluded = renameEntries(war.missing_excluded)
+    if (!changed && !missing.changed && !absent.changed && !excluded.changed) continue
 
     const { error: updateError } = await supabase
       .from('wars')
@@ -513,6 +519,7 @@ export async function renameAlias(
         attack_counts: counts,
         missing_list: missing.entries ?? [],
         absent_list: absent.entries ?? [],
+        missing_excluded: excluded.entries ?? [],
       })
       .eq('channel_id', war.channel_id)
     throwIfError(updateError, 'Alias renamed, but a war could not be updated')
@@ -907,6 +914,92 @@ export async function getTeamsOverview(
 
 /* --------------------------------------------------------------- warnings */
 
+/** Normalise a war list entry (`{ name, id }`); legacy rows may still hold a plain string. */
+export function normaliseWarEntries(entries: unknown): WarEntry[] {
+  if (!Array.isArray(entries)) return []
+  const normalised: WarEntry[] = []
+  for (const raw of entries) {
+    if (typeof raw === 'string') {
+      const name = raw.trim()
+      if (name) normalised.push({ name })
+      continue
+    }
+    if (!raw || typeof raw !== 'object') continue
+    const entry = raw as { name?: unknown; id?: unknown }
+    const name = typeof entry.name === 'string' ? entry.name.trim() : ''
+    const id =
+      entry.id === null || entry.id === undefined || String(entry.id).trim() === ''
+        ? undefined
+        : (entry.id as Id)
+    if (!name && id === undefined) continue
+    normalised.push(id === undefined ? { name } : { name, id })
+  }
+  return normalised
+}
+
+/** `id:<discord id>` or `name:<lowercase name>`, mirroring the bot's `_entry_identity`. */
+export function warEntryIdentity(entry: unknown): string {
+  const [normalised] = normaliseWarEntries([entry])
+  if (!normalised) return ''
+  if (normalised.id !== undefined) return `id:${String(normalised.id).trim()}`
+  return `name:${normalised.name.trim().toLowerCase()}`
+}
+
+/**
+ * Next `wars.missing_excluded` after a dashboard missing-list edit. A removal is appended so the
+ * bot's auto-sync does not add the player straight back; adding a player clears their exclusion.
+ * Identity is the Discord id when present, else the lowercase name — the same rule the bot uses.
+ */
+export function nextMissingExcluded(
+  current: unknown,
+  change: { removed?: unknown; added?: unknown },
+): WarEntry[] {
+  const added = normaliseWarEntries(change.added)
+  const addedIds = new Set(
+    added.filter((entry) => entry.id !== undefined).map((entry) => String(entry.id).trim()),
+  )
+  const addedNames = new Set(
+    added.map((entry) => entry.name.trim().toLowerCase()).filter(Boolean),
+  )
+
+  const next: WarEntry[] = []
+  const seen = new Set<string>()
+  for (const entry of normaliseWarEntries(current)) {
+    if (entry.id !== undefined && addedIds.has(String(entry.id).trim())) continue
+    if (addedNames.has(entry.name.trim().toLowerCase())) continue
+    const identity = warEntryIdentity(entry)
+    if (seen.has(identity)) continue
+    seen.add(identity)
+    next.push(entry)
+  }
+  for (const entry of normaliseWarEntries(change.removed)) {
+    const identity = warEntryIdentity(entry)
+    if (seen.has(identity)) continue
+    seen.add(identity)
+    next.push(entry)
+  }
+  return next
+}
+
+/** Pending warnings first: they are the staff work queue. */
+export function warningStatusRank(status: string | null | undefined): number {
+  return status === 'pending' ? 0 : 1
+}
+
+/** Pending first, then newest first within each status. */
+export function sortWarningsForList(warnings: Warning[]): Warning[] {
+  return [...warnings].sort((left, right) => {
+    const rank = warningStatusRank(left.status) - warningStatusRank(right.status)
+    if (rank !== 0) return rank
+    const leftCreated = left.created_at ? Date.parse(left.created_at) : 0
+    const rightCreated = right.created_at ? Date.parse(right.created_at) : 0
+    if (Number.isFinite(leftCreated) && Number.isFinite(rightCreated) && leftCreated !== rightCreated) {
+      return rightCreated - leftCreated
+    }
+    return right.id - left.id
+  })
+}
+
 export async function listWarnings(
   supabase: SupabaseClient,
   guildId: string,
@@ -915,11 +1008,12 @@ export async function listWarnings(
     .from('warnings')
     .select('*')
     .eq('guild_id', guildId)
+    .order('status', { ascending: true })
     .order('created_at', { ascending: false })
-    .limit(50)
+    .limit(200)
 
   throwIfError(error, 'Could not load warnings')
-  return (data as Warning[] | null) ?? []
+  return sortWarningsForList((data as Warning[] | null) ?? [])
 }
 
 export async function addWarning(
@@ -934,6 +1028,8 @@ export async function addWarning(
     discord_id: discordId.replace(/\D/g, ''),
     reason: reason.trim() || 'No reason provided',
     issued_by: issuedBy,
+    status: 'warned',
+    source: 'manual',
   })
   throwIfError(error, 'Could not add warning')
 }
@@ -944,6 +1040,8 @@ export interface WarPingTarget {
   aliasName: string
   attacks: number
   required: number
+  /** The war the warning belongs to; lets the ping post after that war ended. */
+  warStart?: string | null
 }
 
 /**
@@ -965,6 +1063,7 @@ export async function sendWarPing(
   const { error } = await supabase.from('war_pings').insert({
     guild_id: guildId,
     channel_id: target.channelId,
+    war_start: target.warStart ?? null,
     discord_id: discordId,
     alias_name: target.aliasName,
     attacks: target.attacks,
@@ -973,6 +1072,58 @@ export async function sendWarPing(
     requested_by: requestedBy,
   })
   throwIfError(error, 'Could not send the warning ping')
+}
+
+/**
+ * Issue a pending warning from the persistent list: queue the bot's one-player ping in the
+ * warning's own war channel (the row names its war, so this still works after the war ended)
+ * and flip the warning to `warned`. The ping wording lives in the bot; this only fills the
+ * snapshot columns it reads.
+ */
+export async function issueWarning(
+  supabase: SupabaseClient,
+  guildId: string,
+  warning: Warning,
+  requestedBy: string | null,
+): Promise<void> {
+  if (warning.status !== 'pending') {
+    throw new Error('Could not issue the warning: it has already been issued.')
+  }
+  const channelId =
+    warning.channel_id === null || warning.channel_id === undefined
+      ? ''
+      : String(warning.channel_id).trim()
+  const warStart = (warning.war_start ?? '').trim()
+  if (!channelId) throw new Error('Could not issue the warning: it has no war channel.')
+  if (!warStart) throw new Error('Could not issue the warning: it has no war start.')
+
+  const attacks = Number(warning.attacks ?? 0)
+  const required =
+    warning.required === null || warning.required === undefined
+      ? null
+      : Number(warning.required)
+  const reason =
+    warning.reason?.trim() || `Warning ping — ${attacks}/${required ?? attacks} attacks reported`
+
+  const { error: pingError } = await supabase.from('war_pings').insert({
+    guild_id: guildId,
+    channel_id: channelId,
+    war_start: warStart,
+    discord_id: String(warning.discord_id).replace(/\D/g, ''),
+    alias_name: warning.alias_name ?? '',
+    attacks,
+    required,
+    reason,
+    requested_by: requestedBy,
+  })
+  throwIfError(pingError, 'Could not queue the warning ping')
+
+  const { error } = await supabase
+    .from('warnings')
+    .update({ status: 'warned', warned_at: new Date().toISOString() })
+    .eq('id', warning.id)
+    .eq('guild_id', guildId)
+  throwIfError(error, 'Could not mark the warning as issued')
 }
 
 export async function deleteWarning(

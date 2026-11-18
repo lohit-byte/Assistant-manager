@@ -24,12 +24,23 @@ command).
 
 ### ⚔️ War Tracker
 * **Dynamic Timers:** 48-hour phase timers (Defense & Attack) managed via Discord commands.
-* **Compulsory self-reporting:** the bot cannot see in-game attacks, so a new war auto-fills the
-  missing list from the team roster: every rostered player starts "missing" until they send a
-  plain `attacks done` (or `attacks done 4/6` to report a partial count). A longer message that
-  merely mentions the phrase is not counted — the bot tags the player and reacts ❓ so they resend
-  it cleanly. Players who already met the requirement are never put back on the missing list.
-* **Missing Attack Lists:** Track who missed attacks using an alias mapping system (no accidental `@mentions`).
+* **Compulsory self-reporting:** the bot cannot see in-game attacks, so the missing list is
+  auto-filled and kept in sync for the whole war: every aliased player on the team roster (or
+  every alias in the server when no team is linked) stays "missing" until they reach the required
+  count with `attacks done`, the **✅ I attacked** button, or **✏️ Custom**. A player added to the
+  roster mid-war starts being chased automatically, and a longer message that merely mentions the
+  phrase is not counted — the bot tags the player and reacts ❓ so they resend it cleanly. Players
+  who already met the requirement are never put back on the missing list. Staff can still remove a
+  player by hand; the removal is remembered so the sync does not re-add them (use Excused for a
+  player who is away).
+* **Missing Attack Lists:** Track who missed attacks using an alias mapping system (no accidental
+  `@mentions`). Reminder pings list the aliases alphabetically, one per line, so a long list stays
+  readable on a phone.
+* **Persistent warning list:** when a war ends every alias still missing becomes a **Pending**
+  row in the server's warning list (War page → Warnings tab). The list survives the war; staff
+  click **Issue warning** on a row and the bot posts the existing one-player warning ping in that
+  team's war channel — even after the war clock has ended. The row then shows as **Warned**.
+  Manual warnings recorded from the dashboard or `!warning add` keep working alongside it.
 * **One-tap "I attacked":** A persistent button on the live board, phase announcement and reminders; every tap is recorded in `war_logs` and removes the player from the missing list at the required count.
 * **Approval Workflows:** Staff can approve/reject player self-logged attacks.
 * **Warning System:** Issue and track warnings with automatic DM notifications to players.
@@ -80,6 +91,9 @@ command).
 * **Current-war attendance:** every rostered alias with attacks reported vs required —
   Done / Partial / Not reported / Excused — visible to members so the team can chase itself;
   staff can still add or remove missing entries, but never add a player who already reported.
+* **Warning list:** the Warnings tab is persistent across wars — pending war-end forwards and
+  already-issued warnings, with an **Issue warning** action per pending row that queues the bot's
+  channel ping (works for a finished war too).
 * **Activity Rating:** One war score and grade (A+ … D) per player, visible to members; the raw attack log and undo trail stay staff/captain-only.
 * **Two-door Discord OAuth2 login:** **Player login** goes straight to the Player Hub;
   **Server login** checks the visitor's Discord roles — staff get a chooser (server dashboard or
@@ -145,10 +159,12 @@ war/maze pings fail silently; re-invite with that URL after granting the two int
    SQL editor in order; all of them are idempotent and safe to re-run. The schema file creates
    the base tables (`guilds`, `teams`, `team_captains`, `war_logs`, …) and the idempotent
    column/RLS blocks. The migrations then add, in filename order: guild roles/channels, the
-   premium write locks, the Player Pass tables and policies, the race-condition fix and war
-   warning pings, and they end with
-   `shared/migrations/2026-11-17-tenant-rls.sql`, which replaces the coarse policies with
-   tenant-scoped RLS.
+   premium write locks, the Player Pass tables and policies, the race-condition fix, war
+   warning pings and the persistent warning list
+   (`shared/migrations/2026-11-18-war-warning-list.sql`: `warnings.status/source/...`,
+   `war_pings.war_start`, `wars.missing_excluded`). `2026-11-17-tenant-rls.sql` (run before the
+   2026-11-18 file) replaces the coarse policies with tenant-scoped RLS; the warning-list
+   migration only adds columns/indexes, so it needs no new policies.
 2. **Player Pass migration detail:** `shared/migrations/2026-11-16-player-modes.sql` creates the
    player tables (`island_events`, `island_schedules`, `player_passes`, `maze_subscriptions`,
    `island_subscriptions`, `player_admins`), the `current_discord_id()` / `is_player_admin()`

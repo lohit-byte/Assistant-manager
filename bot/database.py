@@ -465,7 +465,7 @@ def _migrate_war_names(guild_id: int, old: str, new: str) -> None:
     """Move a renamed alias's live war data to the new name for every war row."""
     try:
         res = supabase.table("wars").select(
-            "channel_id, attack_counts, missing_list, absent_list"
+            "channel_id, attack_counts, missing_list, absent_list, missing_excluded"
         ).eq("guild_id", guild_id).execute()
     except Exception as e:
         print(f"Alias war-data migration lookup failed: {e}")
@@ -481,13 +481,17 @@ def _migrate_war_names(guild_id: int, old: str, new: str) -> None:
                 new_counts[key] = value
         missing, missing_changed = _rename_entries(war.get("missing_list"), old, new)
         absent, absent_changed = _rename_entries(war.get("absent_list"), old, new)
-        if not (counts_changed or missing_changed or absent_changed):
+        excluded, excluded_changed = _rename_entries(
+            war.get("missing_excluded"), old, new)
+        if not (counts_changed or missing_changed or absent_changed
+                or excluded_changed):
             continue
         try:
             supabase.table("wars").update({
                 "attack_counts": new_counts,
                 "missing_list": missing,
                 "absent_list": absent,
+                "missing_excluded": excluded,
             }).eq("channel_id", war["channel_id"]).execute()
         except Exception as e:
             print(f"Alias war-data migration failed for channel {war.get('channel_id')}: {e}")

@@ -12,7 +12,7 @@ import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { ChevronDown, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { useGuild } from '@/components/guild-shell'
-import { ADD_ALIAS_FIRST_LINE, WarAliasPingButton } from '@/components/war-row-actions'
+import { ADD_ALIAS_FIRST_LINE, WarAliasPingButton, WarIssueWarningButton } from '@/components/war-row-actions'
 import {
   Alert,
   Badge,
@@ -43,14 +43,17 @@ import {
   deleteWarning,
   getWar,
   getWarSettings,
+  issueWarning,
   listAliases,
   listTeamPlayers,
   listWarnings,
   listWarLogs,
+  nextMissingExcluded,
   saveWarSettings,
   saveWarTeamRole,
   sendWarPing,
   updateWar,
+  warningStatusRank,
 } from '@/lib/data'
 import {
   addToMissingBlockReason,
@@ -111,6 +114,14 @@ const ATTENDANCE_STATUS: Record<AttendanceStatus, { label: string; tone: Tone }>
   partial: { label: 'Partial', tone: 'amber' },
   none: { label: 'Not reported', tone: 'red' },
   excused: { label: 'Excused', tone: 'blue' },
+}
+
+/** A warning forwarded at war end is `pending` until staff issue it, then `warned`. */
+function warningStatusMeta(status: string | null | undefined): { label: string; tone: Tone } {
+  const key = (status ?? '').trim().toLowerCase()
+  if (key === 'pending') return { label: 'Pending', tone: 'amber' }
+  if (key === 'warned' || key === '') return { label: 'Warned', tone: 'green' }
+  return { label: status ?? 'Warned', tone: 'slate' }
 }
 
 /** War list entries are `{ name, id }` objects now, but old rows may still hold plain strings. */
@@ -312,6 +323,10 @@ export default function WarPage() {
 
   const warWindow = getWarWindow(war)
   const missing = useMemo<WarEntry[]>(() => war?.missing_list ?? [], [war])
+  const missingExcluded = useMemo<WarEntry[]>(
+    () => war?.missing_excluded ?? [],
+    [war],
+  )
   const excused = war?.absent_list ?? []
   const required = settings.attacks_required
   const attendance = useMemo(
@@ -457,10 +472,13 @@ export default function WarPage() {
     }
   }
 
-  const restoreMissing = async (list: WarEntry[]) => {
+  const restoreMissing = async (list: WarEntry[], excluded: WarEntry[]) => {
     if (!channelId) return
     try {
-      await updateWar(createClient(), channelId, { missing_list: list })
+      await updateWar(createClient(), channelId, {
+        missing_list: list,
+        missing_excluded: excluded,
+      })
       await load('refresh')
       toast.info('Missing list restored.', 'The bot treats the roster exactly as it did before.')
     } catch (caught) {
@@ -474,37 +492,46 @@ export default function WarPage() {
   /**
    * One writer for the missing list. The list renders immediately (attendance derives from the
    * war row), reconciles against the server, and rolls back on failure. Reversible changes get
-   * an Undo that writes the previous list back.
+   * an Undo that writes the previous list back. `wars.missing_excluded` is written with it so
+   * the bot's auto-sync cannot re-add a player staff removed (and re-adds clear it again).
    */
   const commitMissingList = async ({
     next,
     previous,
+    nextExcluded,
+    previousExcluded,
     message,
     detail,
     undoLabel,
   }: {
     next: WarEntry[]
     previous: WarEntry[]
+    nextExcluded: WarEntry[]
+    previousExcluded: WarEntry[]
     message: string
     detail?: string
     undoLabel?: string
   }) => {
     if (!channelId) return
     const snapshot = missing
-    applyWar({ missing_list: next })
+    const snapshotExcluded = missingExcluded
+    applyWar({ missing_list: next, missing_excluded: nextExcluded })
     setBusy('missing')
     try {
-      await updateWar(createClient(), channelId, { missing_list: next })
+      await updateWar(createClient(), channelId, {
+        missing_list: next,
+        missing_excluded: nextExcluded,
+      })
       await load('refresh')
       toast.success(
         message,
         detail,
         undoLabel && previous
-          ? { label: undoLabel, onClick: () => void restoreMissing(previous) }
+          ? { label: undoLabel, onClick: () => void restoreMissing(previous, previousExcluded) }
           : undefined,
       )
     } catch (caught) {
-      applyWar({ missing_list: snapshot })
+      applyWar({ missing_list: snapshot, missing_excluded: snapshotExcluded })
       toast.error(
         'Could not update the missing list.',
         caught instanceof Error ? caught.message : undefined,
@@ -526,6 +553,8 @@ export default function WarPage() {
     await commitMissingList({
       next: [...missing, resolution.entry],
       previous: missing,
+      nextExcluded: nextMissingExcluded(missingExcluded, { added: [resolution.entry] }),
+      previousExcluded: missingExcluded,
       message: `${resolution.label} added to the missing list.`,
       detail: 'The bot’s war check now counts them as short.',
       undoLabel: 'Undo',
@@ -552,6 +581,8 @@ export default function WarPage() {
     await commitMissingList({
       next: [...missing, ...additions],
       previous: missing,
+      nextExcluded: nextMissingExcluded(missingExcluded, { added: additions }),
+      previousExcluded: missingExcluded,
       message: `${additions.length} added to the missing list.`,
       detail:
         skipped > 0
@@ -584,12 +615,15 @@ export default function WarPage() {
   const removeMissing = async (rows: AttendanceRow[]) => {
     if (!rows.length) return
     const matches = matchesRowPredicate(rows)
+    const removed = missing.filter((entry) => matches(entry))
+    if (!removed.length) return
     const next = missing.filter((entry) => !matches(entry))
-    if (next.length === missing.length) return
     setRowModal(null)
     await commitMissingList({
       next,
       previous: missing,
+      nextExcluded: nextMissingExcluded(missingExcluded, { removed }),
+      previousExcluded: missingExcluded,
       message:
         rows.length === 1
           ? `Removed ${rows[0].alias} from the missing list.`
@@ -607,6 +641,14 @@ export default function WarPage() {
       discord_id: discordId,
       reason,
       issued_by: null,
+      status: 'warned',
+      source: 'manual',
+      channel_id: null,
+      war_start: null,
+      alias_name: null,
+      attacks: null,
+      required: null,
+      warned_at: new Date().toISOString(),
       created_at: new Date().toISOString(),
     }
     setWarnings((current) => [optimistic, ...current])
@@ -738,6 +780,7 @@ export default function WarPage() {
           aliasName: row.alias,
           attacks: row.attacks,
           required: row.required,
+          warStart: war?.war_start ?? null,
         },
         null,
       )
@@ -749,6 +792,27 @@ export default function WarPage() {
     } catch (caught) {
       toast.error(
         'Could not send the warning ping.',
+        caught instanceof Error ? caught.message : undefined,
+      )
+    } finally {
+      setPinging(null)
+    }
+  }
+
+  /* Issue a pending warning from the persistent list: queue the post-war ping, flip the row. */
+  const issueWarningFromList = async (warning: Warning) => {
+    const key = `warning:${warning.id}`
+    setPinging(key)
+    try {
+      await issueWarning(createClient(), guildId, warning, null)
+      setWarnings(await listWarnings(createClient(), guildId))
+      toast.success(
+        `Warning issued to ${playerLabel(warning.alias_name, aliases, warning.discord_id)}.`,
+        'The bot posts the ping in that war’s channel within about 20 seconds, even after the war ended.',
+      )
+    } catch (caught) {
+      toast.error(
+        'Could not issue the warning.',
         caught instanceof Error ? caught.message : undefined,
       )
     } finally {
@@ -909,10 +973,39 @@ export default function WarPage() {
         key: 'player',
         header: 'Player',
         sortable: true,
-        value: (warning) => playerLabel(null, aliases, warning.discord_id),
+        // The row keeps its own alias snapshot, so a renamed player still shows the war's name.
+        value: (warning) => playerLabel(warning.alias_name, aliases, warning.discord_id),
         cell: (warning) => (
           <span className="truncate text-slate-200">
-            {playerLabel(null, aliases, warning.discord_id)}
+            {playerLabel(warning.alias_name, aliases, warning.discord_id)}
+          </span>
+        ),
+      },
+      {
+        key: 'status',
+        header: 'Status',
+        sortable: true,
+        value: (warning) => warningStatusRank(warning.status),
+        cell: (warning) => {
+          const meta = warningStatusMeta(warning.status)
+          return (
+            <Badge tone={meta.tone} dot={meta.label === 'Pending'}>
+              {meta.label}
+            </Badge>
+          )
+        },
+      },
+      {
+        key: 'attacks',
+        header: 'Attacks',
+        align: 'right',
+        sortable: true,
+        value: (warning) => warning.attacks ?? -1,
+        cell: (warning) => (
+          <span className="data-mono text-[12.5px] text-slate-300">
+            {warning.attacks === null || warning.attacks === undefined
+              ? '—'
+              : `${warning.attacks}/${warning.required ?? '—'}`}
           </span>
         ),
       },
@@ -943,16 +1036,29 @@ export default function WarPage() {
         key: 'actions',
         header: 'Actions',
         align: 'right',
-        cell: (warning) => (
-          <button
-            type="button"
-            onClick={() => void removeWarning(warning)}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-sm text-slate-500 transition-colors hover:text-danger-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
-            aria-label={`Delete warning for ${playerLabel(null, aliases, warning.discord_id)}`}
-          >
-            <Trash2 className="h-3.5 w-3.5" aria-hidden />
-          </button>
-        ),
+        cell: (warning) => {
+          const player = playerLabel(warning.alias_name, aliases, warning.discord_id)
+          const pending = (warning.status ?? '').trim().toLowerCase() === 'pending'
+          return (
+            <span className="flex items-center justify-end gap-1" data-row-ignore>
+              {pending ? (
+                <WarIssueWarningButton
+                  player={player}
+                  busy={pinging === `warning:${warning.id}`}
+                  onClick={() => void issueWarningFromList(warning)}
+                />
+              ) : null}
+              <button
+                type="button"
+                onClick={() => void removeWarning(warning)}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-sm text-slate-500 transition-colors hover:text-danger-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
+                aria-label={`Delete warning for ${player}`}
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden />
+              </button>
+            </span>
+          )
+        },
       })
     }
     return columns
@@ -1036,7 +1142,9 @@ export default function WarPage() {
     columns: warningColumns,
     getRowId: (warning) => warning.id,
     searchKeys: (warning) =>
-      `${playerLabel(null, aliases, warning.discord_id)} ${warning.reason ?? ''}`,
+      `${playerLabel(warning.alias_name, aliases, warning.discord_id)} ${warning.reason ?? ''} ${
+        warningStatusMeta(warning.status).label
+      }`,
   })
 
   const logRowsBySource = useMemo(
@@ -1632,8 +1740,8 @@ export default function WarPage() {
                           title="Warnings"
                           description={
                             isStaff
-                              ? 'Recorded for this server'
-                              : 'Staff records for this server'
+                              ? 'Pending warnings from ended wars first — issue one to ping the player in the team war channel'
+                              : 'Warnings issued for this server'
                           }
                           action={
                             isStaff ? (
@@ -1669,11 +1777,11 @@ export default function WarPage() {
                           onClearQuery={() => warningsTable.setQuery('')}
                           empty={
                             <EmptyState
-                              title="No warnings recorded"
+                              title="No warnings yet"
                               description={
                                 isStaff
-                                  ? 'Warnings are staff records only. Record one when a player misses attacks twice.'
-                                  : 'Nothing has been recorded for this server yet.'
+                                  ? 'When a war ends, every player still missing attacks is added here as Pending. Issue a warning to have the bot ping them in their team war channel, even after the war ended.'
+                                  : 'Players still missing attacks when a war ends appear here once staff issue a warning.'
                               }
                               action={
                                 isStaff ? (
