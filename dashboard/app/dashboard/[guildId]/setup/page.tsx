@@ -23,16 +23,17 @@ import {
 import { getTeamsOverview } from '@/lib/data'
 import { createClient } from '@/lib/supabase/client'
 import { effectiveTeamLimit } from '@/lib/plans'
-import { buildSetupSummary } from '@/lib/setup'
+import { buildSetupSummary, GUILD_SETUP_FIELDS } from '@/lib/setup'
 import type { Alias, TeamCaptain } from '@/lib/types'
 
-/** The four guild-row snowflakes the bot reads; teams are the fifth setup step. */
-const TOTAL_ID_FIELDS = 4
+/** The guild-row snowflakes the bot reads; teams are the extra setup step. */
+const TOTAL_ID_FIELDS = GUILD_SETUP_FIELDS.length
 
 /**
  * Staff-only server setup page: progress at a glance, then a numbered checklist that points
  * at the one form which owns every write. TeamSetup owns team creation, channel linking,
- * captains, roles and the maze channel; this page only loads what it needs and keeps it fresh.
+ * captains, roles, the maze channel and the absence channel; this page only loads what it
+ * needs and keeps it fresh.
  */
 export default function SetupPage() {
   const { isStaff } = useGuild()
@@ -96,6 +97,7 @@ function SetupContent() {
     coleadRoleId: guild.colead_role_id,
     staffRoleId: guild.staff_role_id,
     mazeChannelId: guild.maze_channel_id,
+    absenceChannelId: guild.absence_channel_id,
   })
 
   const remainingFields = setup.tasks.filter(
@@ -156,7 +158,7 @@ function SetupContent() {
                 />
                 <Reassurance
                   items={[
-                    'One Save writes all four ID fields',
+                    `One Save writes all ${TOTAL_ID_FIELDS} ID fields`,
                     'Team changes save immediately',
                     'Empty means “not set”, not an error',
                   ]}
@@ -169,6 +171,7 @@ function SetupContent() {
               <CardBody className="space-y-2 text-[11.5px] leading-5 text-slate-500">
                 <p>Role IDs decide who counts as staff in war lists.</p>
                 <p>The maze channel receives discount pings.</p>
+                <p>The absence channel collects date-range absence posts.</p>
                 <p>Each team owns one war channel and its captains.</p>
               </CardBody>
             </Card>

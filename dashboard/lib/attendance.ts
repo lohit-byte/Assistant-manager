@@ -77,6 +77,32 @@ interface PlayerAggregate {
 }
 
 /**
+ * True while an absence entry excuses the player.
+ *
+ * Absence entries written from the Discord absence channel carry `start`/`end`
+ * ISO timestamps; a future entry is not excused yet and an expired one no
+ * longer excuses. Manual `!war absent add` entries have no period and always
+ * count. Invalid/missing timestamps are treated as a manual entry rather than
+ * silently dropping the excuse.
+ */
+export function isAbsenceActive(entry: unknown, now: number = Date.now()): boolean {
+  if (!entry || typeof entry !== 'object') return true
+  const value = entry as { start?: unknown; end?: unknown }
+  const start = typeof value.start === 'string' ? Date.parse(value.start) : NaN
+  const end = typeof value.end === 'string' ? Date.parse(value.end) : NaN
+  if (Number.isNaN(start) && Number.isNaN(end)) return true
+  if (!Number.isNaN(start) && now < start) return false
+  if (!Number.isNaN(end) && now > end) return false
+  return true
+}
+
+/** The absent-list entries that excuse their player at `now`. */
+export function activeAbsences(entries: unknown, now: number = Date.now()): unknown[] {
+  if (!Array.isArray(entries)) return []
+  return entries.filter((entry) => isAbsenceActive(entry, now))
+}
+
+/**
  * Pure current-war attendance. No Supabase/React: the page loads `wars`, `aliases` and the
  * team roster, and this function decides one row per player.
  *
@@ -209,7 +235,9 @@ export function computeAttendance(input: AttendanceInput): AttendanceResult {
   }
 
   addListEntries(war?.missing_list, missingNames, missingIds)
-  addListEntries(war?.absent_list, absentNames, absentIds)
+  // Dated absence-channel entries only excuse inside their period; manual
+  // entries (no dates) keep counting as before.
+  addListEntries(activeAbsences(war?.absent_list), absentNames, absentIds)
 
   const matchesList = (
     player: PlayerAggregate,

@@ -71,6 +71,7 @@ function guildSetupValues(row: Guild): GuildSetupValues {
     colead_role_id: id(row.colead_role_id),
     staff_role_id: id(row.staff_role_id),
     maze_channel_id: id(row.maze_channel_id),
+    absence_channel_id: id(row.absence_channel_id),
   }
 }
 
@@ -93,9 +94,9 @@ function validateChannelId(value: string, label: string): string | null {
 }
 
 /**
- * Staff-only server configuration: the guild-level staff roles and maze channel, plus the
- * teams (one war channel each) and their captains. TeamSetup owns every write; the setup
- * page only loads the extra rows it needs and reloads after each save.
+ * Staff-only server configuration: the guild-level staff roles, maze and absence channels,
+ * plus the teams (one war channel each) and their captains. TeamSetup owns every write; the
+ * setup page only loads the extra rows it needs and reloads after each save.
  */
 export function TeamSetup({
   guild,
@@ -123,6 +124,7 @@ export function TeamSetup({
     guild.colead_role_id,
     guild.staff_role_id,
     guild.maze_channel_id,
+    guild.absence_channel_id,
   ])
 
   /** Editing a field clears its inline error; the next save re-validates everything. */
@@ -193,7 +195,7 @@ export function TeamSetup({
 
     setBusy('server')
     try {
-      // One write for all four fields: the role ids and the maze channel travel together.
+      // One write for all five fields: the role ids and the channels travel together.
       const { error } = await createClient()
         .from('guilds')
         .update(result.update)
@@ -539,7 +541,7 @@ export function TeamSetup({
           <Divider />
 
           <div>
-            <p className="mono-label mb-2">Maze alerts</p>
+            <p className="mono-label mb-2">Channels</p>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field
                 label={GUILD_SETUP_LABELS.maze_channel_id}
@@ -548,6 +550,19 @@ export function TeamSetup({
                 <TextInput
                   value={server.maze_channel_id}
                   onChange={(event) => updateServer('maze_channel_id', event.target.value)}
+                  placeholder="Channel ID"
+                  inputMode="numeric"
+                  className="data-mono"
+                />
+              </Field>
+              <Field
+                label={GUILD_SETUP_LABELS.absence_channel_id}
+                error={serverErrors.absence_channel_id}
+                hint="Players post absences there as “alias 19 Nov - 21 Nov” (or with times). Staff can still use !war absent add."
+              >
+                <TextInput
+                  value={server.absence_channel_id}
+                  onChange={(event) => updateServer('absence_channel_id', event.target.value)}
                   placeholder="Channel ID"
                   inputMode="numeric"
                   className="data-mono"

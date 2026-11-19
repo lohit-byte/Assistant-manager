@@ -86,7 +86,7 @@ CREATE TABLE wars (
     phase TEXT, -- 'defence' or 'attack' (then 'ended')
     missing_list JSONB DEFAULT '[]'::jsonb, -- [{ "name": "sam" }]; id is optional when known
     missing_excluded JSONB DEFAULT '[]'::jsonb, -- players staff removed; auto-sync keeps them out
-    absent_list JSONB DEFAULT '[]'::jsonb,
+    absent_list JSONB DEFAULT '[]'::jsonb, -- excused: [{"name","id","start","end","message_id"}]; no dates = manual !war absent add, always excused
     attack_counts JSONB DEFAULT '{}'::jsonb, -- { "sam": 6 }
     status_message_id BIGINT, -- live war board message; NULL = auto-create, -1 = stopped by staff
     sent_pings JSONB DEFAULT '[]'::jsonb, -- reminder keys already sent, e.g. ["hours_12"]

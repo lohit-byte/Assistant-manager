@@ -148,6 +148,7 @@ export default function OverviewPage() {
     coleadRoleId: guild.colead_role_id,
     staffRoleId: guild.staff_role_id,
     mazeChannelId: guild.maze_channel_id,
+    absenceChannelId: guild.absence_channel_id,
   })
 
   /*
@@ -574,7 +575,7 @@ export default function OverviewPage() {
                   tone={setup.complete ? 'green' : 'purple'}
                   hint={
                     setup.complete
-                      ? 'All five settings are saved. The bot reads them on its next command.'
+                      ? `All ${setup.total} settings are saved. The bot reads them on its next command.`
                       : `${setup.total - setup.configured} left. Each one is a paste into the setup page.`
                   }
                 />

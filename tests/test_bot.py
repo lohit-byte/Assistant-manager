@@ -67,13 +67,13 @@ def seed_alias(db, discord_id, name, guild=GUILD):
 
 
 def seed_war(db, **overrides):
-    # An active war is seeded in its attack phase: 30 h into the 48 h war keeps
-    # ``phase_at()`` at "attack" no matter when the suite is run.
+    # An active war is seeded 37h into the 48h war: still the attack phase, but
+    # inside the last-12h window where the missing list is live.
     now = datetime.now(timezone.utc)
     row = {
         "channel_id": CHANNEL,
         "guild_id": GUILD,
-        "war_start": (now - timedelta(hours=30)).isoformat(),
+        "war_start": (now - timedelta(hours=37)).isoformat(),
         "phase": "attack",
         "missing_list": [{"name": "sam"}, {"name": "bob"}],
         "absent_list": [],
@@ -140,7 +140,7 @@ def test_war_missing_unknown_subcommand_does_not_remove(clean_db):
 def _seed_two_missing_players(db, now):
     seed_alias(db, 200, "sam")
     seed_alias(db, 201, "bob")
-    seed_war(db, war_start=(now - timedelta(hours=1)).isoformat(), missing_list=[])
+    seed_war(db, war_start=(now - timedelta(hours=37)).isoformat(), missing_list=[])
 
 
 def test_war_missing_add_accepts_several_mentions_in_one_command(clean_db):
@@ -180,7 +180,7 @@ def test_war_missing_add_keeps_an_alias_name_with_spaces_whole(clean_db):
     db = clean_db
     now = datetime.now(timezone.utc)
     seed_alias(db, 200, "fbw lloyd frontiera")
-    seed_war(db, war_start=(now - timedelta(hours=1)).isoformat(), missing_list=[])
+    seed_war(db, war_start=(now - timedelta(hours=37)).isoformat(), missing_list=[])
     ctx = make_ctx(channel_id=CHANNEL)
 
     run(war_cog().war_missing(ctx, "add", "fbw lloyd frontiera"))
@@ -194,7 +194,7 @@ def test_war_missing_remove_accepts_several_mentions(clean_db):
     now = datetime.now(timezone.utc)
     seed_alias(db, 200, "sam")
     seed_alias(db, 201, "bob")
-    seed_war(db, war_start=(now - timedelta(hours=1)).isoformat(),
+    seed_war(db, war_start=(now - timedelta(hours=37)).isoformat(),
              missing_list=[{"name": "sam", "id": 200}, {"name": "bob", "id": 201}])
     ctx = make_ctx(channel_id=CHANNEL)
 
@@ -813,7 +813,7 @@ def test_war_board_embed_matches_live_style():
     now = datetime.now(timezone.utc)
     war = {
         "channel_id": CHANNEL, "guild_id": GUILD,
-        "war_start": (now - timedelta(hours=31)).isoformat(),
+        "war_start": (now - timedelta(hours=37)).isoformat(),
         "phase": "attack", "is_active": True,
         "missing_list": [{"name": "sam"}],
         "absent_list": [{"name": "FBW SunnyMC47"}],
@@ -828,7 +828,8 @@ def test_war_board_embed_matches_live_style():
     assert "Defence phase ended" in embed.description
     fields = {field.name: field.value for field in embed.fields}
     assert "🏖️ Excused (absence channel) — 1" in fields
-    assert "12h warning" in fields["🔔 Pings"]
+    assert "⚠️ Missing (1)" in fields, "37h in: the missing list is live"
+    assert "6h warning" in fields["🔔 Pings"]
     assert "Pings sent: 2/7" in fields["🔔 Pings"]
 
 
@@ -848,7 +849,7 @@ def test_war_board_command_posts_live_message(clean_db):
 def test_war_missing_add_is_alias_only_and_does_not_ping(clean_db):
     db = clean_db
     now = datetime.now(timezone.utc)
-    seed_war(db, war_start=(now - timedelta(hours=1)).isoformat(), missing_list=[])
+    seed_war(db, war_start=(now - timedelta(hours=37)).isoformat(), missing_list=[])
     seed_alias(db, 200, "sam")
     ctx = make_ctx(channel_id=CHANNEL)
     member = FakeMember(200, "Sam", administrator=False, guild=ctx.guild)
@@ -994,7 +995,7 @@ def test_war_12h_reminder_mentions_only_missing_players_not_the_team_role(clean_
 def test_war_missing_rejects_unknown_alias(clean_db):
     db = clean_db
     now = datetime.now(timezone.utc)
-    seed_war(db, war_start=(now - timedelta(hours=1)).isoformat(), missing_list=[])
+    seed_war(db, war_start=(now - timedelta(hours=37)).isoformat(), missing_list=[])
     ctx = make_ctx(channel_id=CHANNEL)
 
     run(war_cog().war_missing(ctx, "add", "ghost"))
@@ -1108,7 +1109,7 @@ def test_finish_war_falls_back_to_the_team_role_without_staff_roles(clean_db):
 def test_war_missing_remove_works_after_the_alias_is_deleted(clean_db):
     db = clean_db
     now = datetime.now(timezone.utc)
-    seed_war(db, war_start=(now - timedelta(hours=1)).isoformat(),
+    seed_war(db, war_start=(now - timedelta(hours=37)).isoformat(),
              missing_list=[{"name": "ghost"}])
     ctx = make_ctx(channel_id=CHANNEL)
 
@@ -1229,26 +1230,24 @@ def _war_started_fields(ctx):
     return {field.name: field.value for field in embed.fields}
 
 
-def test_war_start_fills_missing_from_the_team_roster(clean_db):
-    """The bot cannot see in-game attacks, so every rostered alias starts missing."""
+def test_war_start_does_not_seed_the_missing_list(clean_db):
+    """The list is silent for defence + the first 12h: a fresh war starts empty."""
     db = clean_db
     team_id = seed_team(db, war_channel_id=CHANNEL)
     seed_team_player(db, team_id, 200, alias="sam")
     seed_team_player(db, team_id, 201, alias="bob")
-    seed_team_player(db, team_id, 202)  # rostered, but still has no alias
     ctx = make_ctx(channel_id=CHANNEL)
 
     start_war(war_cog(), ctx)
 
-    missing = db.one("wars", channel_id=CHANNEL)["missing_list"]
-    assert {entry["name"] for entry in missing} == {"sam", "bob"}
-    assert {int(entry["id"]) for entry in missing} == {200, 201}
+    assert db.one("wars", channel_id=CHANNEL)["missing_list"] == []
     field = _war_started_fields(ctx)["Missing list"]
-    assert "2" in field
-    assert "no alias" in field.lower()
+    assert "starts in" in field.lower()
+    assert "12h" in field
 
 
-def test_war_start_seeds_one_alias_for_a_player_who_has_two(clean_db):
+def test_starting_inside_the_window_fills_one_entry_per_player(clean_db):
+    """5h left in the attack phase: the window is open, so the list fills at once."""
     db = clean_db
     team_id = seed_team(db, war_channel_id=CHANNEL)
     seed_team_player(db, team_id, 200, alias="sam")
@@ -1256,24 +1255,24 @@ def test_war_start_seeds_one_alias_for_a_player_who_has_two(clean_db):
     seed_team_player(db, team_id, 201, alias="bob")
     ctx = make_ctx(channel_id=CHANNEL)
 
-    start_war(war_cog(), ctx)
+    start_war(war_cog(), ctx, phase="attack", time_left="5h")
 
     missing = db.one("wars", channel_id=CHANNEL)["missing_list"]
     assert len(missing) == 2
     assert {int(entry["id"]) for entry in missing} == {200, 201}
 
 
-def test_war_start_without_a_team_keeps_the_missing_list_manual(clean_db):
+def test_war_start_without_a_team_keeps_the_missing_list_empty(clean_db):
     db = clean_db
     ctx = make_ctx(channel_id=CHANNEL)
 
     start_war(war_cog(), ctx)
 
     assert db.one("wars", channel_id=CHANNEL)["missing_list"] == []
-    assert "Not auto-filled" in _war_started_fields(ctx)["Missing list"]
+    assert "starts in" in _war_started_fields(ctx)["Missing list"].lower()
 
 
-def test_war_start_with_an_empty_roster_points_staff_at_team_add(clean_db):
+def test_war_start_with_an_empty_roster_stays_silent(clean_db):
     db = clean_db
     seed_team(db, name="FBW", war_channel_id=CHANNEL)
     ctx = make_ctx(channel_id=CHANNEL)
@@ -1282,8 +1281,8 @@ def test_war_start_with_an_empty_roster_points_staff_at_team_add(clean_db):
 
     assert db.one("wars", channel_id=CHANNEL)["missing_list"] == []
     note = _war_started_fields(ctx)["Missing list"]
-    assert "no players on its roster" in note.lower()
-    assert "!team add" in note
+    assert "starts in" in note.lower()
+    assert "12h" in note
 
 
 def test_rebasing_an_active_war_keeps_reports_and_missing_entries(clean_db):
@@ -2305,6 +2304,7 @@ def test_war_check_handles_legacy_string_missing_and_absent_entries(clean_db):
 def test_missing_list_command_handles_legacy_string_entries(clean_db):
     db = clean_db
     seed_war(db, missing_list=["sam"])
+    # (seed_war defaults to 37h in, where the missing list is live.)
     ctx = make_ctx(channel_id=CHANNEL)
 
     run(WarTracker.war_missing(war_cog(), ctx, "list", None))
@@ -2893,7 +2893,7 @@ def test_war_board_marks_a_player_who_left_the_team(clean_db):
     db = clean_db
     ctx = make_ctx(channel_id=CHANNEL)
     ctx.guild.members.append(FakeMember(200, "Sam", guild=ctx.guild))
-    start = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()
+    start = (datetime.now(timezone.utc) - timedelta(hours=37)).isoformat()
     war = {
         "war_start": start,
         "missing_list": [{"name": "sam", "id": 200}],
@@ -3145,7 +3145,8 @@ def test_later_attack_reminders_mention_missing_aliases(clean_db):
     assert channel.sent_kwargs[-1]["allowed_mentions"].users is True
 
 
-def test_attack_announcement_lists_missing_aliases(clean_db):
+def test_attack_announcement_has_no_still_to_attack_roll(clean_db):
+    """24h left: the missing window is not open, so the announcement lists nobody."""
     db = clean_db
     now = datetime.now(timezone.utc)
     start = now - timedelta(hours=25)
@@ -3156,8 +3157,8 @@ def test_attack_announcement_lists_missing_aliases(clean_db):
     run(war_cog().announce_attack(channel, start, war))
 
     content = channel.last_text()
-    assert "Still to attack" in content
-    assert content.index("• bob") < content.index("• sam"), "sorted, one alias per line"
+    assert "Still to attack" not in content
+    assert "• bob" not in content and "• sam" not in content
     assert "<@200>" not in content
 
 

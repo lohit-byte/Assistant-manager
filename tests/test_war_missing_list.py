@@ -16,11 +16,19 @@ from fakes import (
     FakeGuild,
     FakeInteraction,
     FakeMember,
+    FakeMessage,
     make_ctx,
     run,
 )
 
-from cogs.war import WarTracker, format_alias_lines, reconcile_missing
+from cogs.war import (
+    MISSING_WINDOW,
+    WarTracker,
+    format_alias_lines,
+    missing_window_open,
+    missing_window_starts,
+    reconcile_missing,
+)
 from test_bot import (
     CHANNEL,
     _maze_bot,
@@ -261,7 +269,8 @@ def test_sync_leaves_an_unlinked_team_channel_alone(clean_db):
 # --------------------------------------------------------------- sync writer
 
 
-def test_war_start_with_a_team_seeds_the_whole_roster(clean_db):
+def test_war_start_with_a_team_keeps_the_missing_list_silent(clean_db):
+    """The list only fills in the last 12h, so a fresh war starts empty."""
     db = clean_db
     team_id = seed_team(db, war_channel_id=CHANNEL)
     seed_team_player(db, team_id, SAM, alias="sam")
@@ -271,11 +280,11 @@ def test_war_start_with_a_team_seeds_the_whole_roster(clean_db):
     start_war(war_cog(), ctx)
 
     row = db.one("wars", channel_id=CHANNEL)
-    assert [entry["name"] for entry in row["missing_list"]] == ["bob", "sam"]
+    assert row["missing_list"] == []
 
 
-def test_war_start_without_any_team_seeds_every_server_alias(clean_db):
-    """Legacy single-team servers never linked a team; their aliases are the roster."""
+def test_war_start_without_any_team_keeps_the_missing_list_silent(clean_db):
+    """Legacy single-team servers never linked a team; the list still opens at 36h."""
     db = clean_db
     seed_alias(db, SAM, "sam")
     seed_alias(db, BOB, "bob")
@@ -284,7 +293,7 @@ def test_war_start_without_any_team_seeds_every_server_alias(clean_db):
     start_war(war_cog(), ctx)
 
     row = db.one("wars", channel_id=CHANNEL)
-    assert [entry["name"] for entry in row["missing_list"]] == ["bob", "sam"]
+    assert row["missing_list"] == []
 
 
 def test_war_start_with_teams_but_no_linked_channel_keeps_it_manual(clean_db):
@@ -554,6 +563,27 @@ def test_alias_lines_are_sorted_one_per_line_and_capped():
     assert len(capped) <= 80
 
 
+def test_attack_reminder_refreshes_the_missing_list_inside_the_window(clean_db):
+    """The 12h ping must not trust a stale empty row when the window is open."""
+    db = clean_db
+    team_id = seed_team(db, war_channel_id=CHANNEL)
+    seed_team_player(db, team_id, SAM, alias="sam")
+    seed_team_player(db, team_id, BOB, alias="bob")
+    start = datetime.now(timezone.utc) - timedelta(hours=36)
+    war = seed_war(db, war_start=start.isoformat(), missing_list=[],
+                   attack_counts={})
+    _bot, guild, channel = _maze_bot()
+    guild.members.append(FakeMember(SAM, "Sam", guild=guild))
+    guild.members.append(FakeMember(BOB, "Bob", guild=guild))
+
+    run(war_cog().send_reminder(channel, dict(war), start, "hours_12",
+                                "12h warning"))
+
+    content = channel.last_text()
+    assert "<@200>" in content and "<@201>" in content, (
+        f"the 12h reminder must name the players who still owe attacks: {content!r}")
+
+
 def test_attack_reminder_lists_sorted_aliases_one_per_line(clean_db):
     db = clean_db
     seed_alias(db, SAM, "sam")
@@ -627,12 +657,14 @@ def test_attack_reminder_skips_a_player_whose_alias_was_deleted(clean_db):
     _bot, guild, channel = _maze_bot()
     guild.members.append(FakeMember(gone, "Gone", guild=guild))
 
+    guild.members.append(FakeMember(SAM, "Sam", guild=guild))
+
     run(war_cog().send_reminder(channel, war, start, "hours_6", "6h warning"))
 
     content = channel.last_text()
     assert f"<@{gone}>" not in content
-    _content, embed = channel.messages[-1]
-    assert "Still to attack:** 0 players" in (embed.description or "")
+    assert "gone" not in content
+    assert f"<@{SAM}>" in content, "the current alias row is chased instead"
 
 
 def test_attack_announcement_lists_sorted_aliases(clean_db):
@@ -670,3 +702,203 @@ def test_attack_button_does_not_double_count_after_a_direct_rename(clean_db):
     assert db.rows("war_logs")[-1]["attacks"] == 3, "only the 3 new attacks logged"
     assert any("6/6" in text for text in interaction.texts)
 
+
+
+# ------------------------------------------------------- missing window
+
+
+def _war_started_hours_ago(db, hours, **overrides):
+    start = datetime.now(timezone.utc) - timedelta(hours=hours)
+    return seed_war(db, war_start=start.isoformat(), **overrides)
+
+
+def test_missing_window_helpers_mark_the_last_12h():
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    assert MISSING_WINDOW == timedelta(hours=12)
+    assert missing_window_starts(start) == start + timedelta(hours=36)
+    assert not missing_window_open(start, start + timedelta(hours=35, minutes=59))
+    assert missing_window_open(start, start + timedelta(hours=36))
+    assert missing_window_open(start, start + timedelta(hours=47, minutes=59))
+    assert not missing_window_open(start, start + timedelta(hours=48))
+
+
+def test_sync_is_silent_during_defence_and_clears_stale_rows(clean_db):
+    """Defence + the first 12h of attack: persisted empty, never auto-filled."""
+    db = clean_db
+    seed_alias(db, SAM, "sam")
+    war = _war_started_hours_ago(
+        db, 10, phase="defence", missing_list=[{"name": "sam", "id": SAM}])
+
+    entries, _skipped, _team = run(war_cog()._sync_missing(GUILD, CHANNEL, war))
+
+    assert entries == []
+    assert db.one("wars", channel_id=CHANNEL)["missing_list"] == []
+
+
+def test_sync_in_the_last_12h_lists_every_non_reporter(clean_db):
+    db = clean_db
+    seed_alias(db, SAM, "sam")
+    seed_alias(db, BOB, "bob")
+    war = _war_started_hours_ago(db, 37, missing_list=[], attack_counts={})
+
+    entries, _skipped, _team = run(war_cog()._sync_missing(GUILD, CHANNEL, war))
+
+    assert [entry["name"] for entry in entries] == ["bob", "sam"]
+    assert {int(entry["id"]) for entry in entries} == {SAM, BOB}
+    assert [entry["name"] for entry in
+            db.one("wars", channel_id=CHANNEL)["missing_list"]] == ["bob", "sam"]
+
+
+def test_reporting_in_the_window_drops_the_player_immediately(clean_db):
+    db = clean_db
+    seed_alias(db, 900, "sam")
+    _war_started_hours_ago(
+        db, 37, missing_list=[{"name": "sam", "id": 900}], attack_counts={})
+    ctx = make_ctx(channel_id=CHANNEL, author_id=900, display_name="Sam")
+    message = FakeMessage(content="attacks done", author=ctx.author,
+                          guild=ctx.guild, channel=ctx.channel)
+
+    run(war_cog().on_message(message))
+
+    row = db.one("wars", channel_id=CHANNEL)
+    assert row["attack_counts"] == {"sam": 6}
+    assert row["missing_list"] == [], "the reporter is dropped at once"
+
+
+def test_downward_report_outside_the_window_does_not_re_add(clean_db):
+    """A correction before the window must leave the silent list empty."""
+    db = clean_db
+    seed_alias(db, 900, "sam")
+    _war_started_hours_ago(
+        db, 10, phase="defence", missing_list=[], attack_counts={"sam": 6})
+    ctx = make_ctx(channel_id=CHANNEL, author_id=900, display_name="Sam")
+    message = FakeMessage(content="2 attacks done", author=ctx.author,
+                          guild=ctx.guild, channel=ctx.channel)
+
+    run(war_cog().on_message(message))
+
+    row = db.one("wars", channel_id=CHANNEL)
+    assert row["attack_counts"] == {"sam": 2}
+    assert row["missing_list"] == []
+
+
+def test_active_absence_is_excused(clean_db):
+    db = clean_db
+    now = datetime.now(timezone.utc)
+    seed_alias(db, SAM, "sam")
+    absent = {"name": "sam", "id": SAM,
+              "start": (now - timedelta(hours=1)).isoformat(),
+              "end": (now + timedelta(hours=1)).isoformat()}
+    war = _war_started_hours_ago(db, 37, absent_list=[absent], missing_list=[])
+
+    entries, _skipped, _team = run(war_cog()._sync_missing(GUILD, CHANNEL, war))
+
+    assert entries == []
+    assert [entry["name"] for entry in
+            db.one("wars", channel_id=CHANNEL)["absent_list"]] == ["sam"]
+
+
+def test_expired_absence_is_pruned_and_the_player_is_chased_again(clean_db):
+    db = clean_db
+    now = datetime.now(timezone.utc)
+    seed_alias(db, SAM, "sam")
+    ended = {"name": "sam", "id": SAM,
+             "start": (now - timedelta(hours=5)).isoformat(),
+             "end": (now - timedelta(hours=1)).isoformat()}
+    war = _war_started_hours_ago(db, 37, absent_list=[ended], missing_list=[])
+
+    entries, _skipped, _team = run(war_cog()._sync_missing(GUILD, CHANNEL, war))
+
+    assert [entry["name"] for entry in entries] == ["sam"]
+    row = db.one("wars", channel_id=CHANNEL)
+    assert row["absent_list"] == [], "the ended absence is pruned and persisted"
+
+
+def test_missing_commands_before_the_window_do_not_mutate(clean_db):
+    db = clean_db
+    seed_alias(db, SAM, "sam")
+    _war_started_hours_ago(
+        db, 10, phase="defence", missing_list=[{"name": "sam", "id": SAM}])
+    ctx = make_ctx(channel_id=CHANNEL)
+    tracker = war_cog()
+
+    run(tracker.war_missing(ctx, "list", None))
+    run(tracker.war_missing(ctx, "remove", "sam"))
+    run(tracker.war_missing(ctx, "add", "sam"))
+
+    text = "\n".join(ctx.texts)
+    assert "starts in" in text.lower()
+    assert "last 12h" in text.lower()
+    assert [entry["name"] for entry in
+            db.one("wars", channel_id=CHANNEL)["missing_list"]] == ["sam"], \
+        "the list is not mutated before the window"
+
+
+def test_board_hides_the_missing_field_before_the_window(clean_db):
+    now = datetime.now(timezone.utc)
+    war = {
+        "channel_id": CHANNEL, "guild_id": GUILD, "is_active": True,
+        "war_start": (now - timedelta(hours=10)).isoformat(),
+        "phase": "defence", "missing_list": [{"name": "sam"}],
+        "absent_list": [], "sent_pings": [],
+    }
+    embed = war_cog().build_embed(
+        war, channel=FakeChannel(CHANNEL, name="team-a"))
+
+    fields = {field.name: field.value for field in embed.fields}
+    assert not any(name.startswith("⚠️ Missing") for name in fields)
+    assert "Missing list starts in" in (embed.description or "")
+
+
+def test_war_end_force_recomputes_the_final_list_and_forwards_warnings(clean_db):
+    """The war-end warning still sees the final list, even though the window shut."""
+    db = clean_db
+    seed_alias(db, SAM, "sam")
+    start = datetime.now(timezone.utc) - timedelta(hours=49)
+    seed_war(db, war_start=start.isoformat(), phase="attack",
+             missing_list=[], attack_counts={})
+    ctx = make_ctx(channel_id=CHANNEL)
+
+    assert run(war_cog().finish_war(CHANNEL, ctx.channel)) is True
+
+    row = db.one("wars", channel_id=CHANNEL)
+    assert [entry["name"] for entry in row["missing_list"]] == ["sam"]
+    warnings = db.rows("warnings")
+    assert [w["discord_id"] for w in warnings] == [SAM]
+    assert warnings[0]["status"] == "pending"
+
+
+def test_absent_list_command_shows_the_absence_period(clean_db):
+    db = clean_db
+    now = datetime.now(timezone.utc)
+    seed_alias(db, SAM, "sam")
+    absent = {"name": "sam", "id": SAM,
+              "start": (now - timedelta(hours=2)).isoformat(),
+              "end": (now + timedelta(hours=2)).isoformat()}
+    _war_started_hours_ago(db, 37, absent_list=[absent])
+    ctx = make_ctx(channel_id=CHANNEL)
+
+    run(war_cog().war_absent(ctx, "list", None))
+
+    text = "\n".join(ctx.texts)
+    assert "sam" in text
+    assert "→" in text and "UTC" in text, "the excused entry shows its period"
+
+
+def test_future_absence_is_kept_but_does_not_excuse_yet(clean_db):
+    """A dated absence that has not started is not pruned by the sync."""
+    db = clean_db
+    now = datetime.now(timezone.utc)
+    seed_alias(db, SAM, "sam")
+    future = {"name": "sam", "id": SAM,
+              "start": (now + timedelta(hours=2)).isoformat(),
+              "end": (now + timedelta(hours=4)).isoformat()}
+    war = _war_started_hours_ago(db, 37, absent_list=[future], missing_list=[])
+
+    entries, _skipped, _team = run(war_cog()._sync_missing(GUILD, CHANNEL, war))
+
+    assert [entry["name"] for entry in entries] == ["sam"]
+    row = db.one("wars", channel_id=CHANNEL)
+    assert [entry["name"] for entry in row["absent_list"]] == ["sam"]
+    assert row["absent_list"][0]["start"] == future["start"]

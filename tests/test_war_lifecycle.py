@@ -62,7 +62,7 @@ def test_start_after_a_stale_ended_war_announces_it_then_starts_fresh(clean_db):
 
     row = db.one("wars", channel_id=CHANNEL)
     assert row["is_active"] is True
-    assert _missing_names(row) == ["bob", "sam"]  # seeded roster, old list gone
+    assert _missing_names(row) == [], "a fresh war starts with a silent missing list"
     assert "ghost" not in _missing_names(row)
     assert row["attack_counts"] == {}
     new_start = datetime.fromisoformat(row["war_start"])
@@ -89,7 +89,7 @@ def test_rebasing_a_truly_active_war_keeps_reports_and_missing_entries(clean_db)
 
 
 def test_start_after_a_properly_finished_war_resets_the_missing_list(clean_db):
-    """A closed war (is_active=False) is not re-announced; the new one reseeds."""
+    """A closed war (is_active=False) is not re-announced; the new one starts empty."""
     db = clean_db
     seed_roster(db)
     now = datetime.now(timezone.utc)
@@ -103,7 +103,7 @@ def test_start_after_a_properly_finished_war_resets_the_missing_list(clean_db):
     row = db.one("wars", channel_id=CHANNEL)
     assert row["is_active"] is True
     assert row["phase"] == "defence"
-    assert _missing_names(row) == ["bob", "sam"]
+    assert _missing_names(row) == [], "fresh wars never seed the roster"
     assert row["attack_counts"] == {}
     assert not _end_announcements(ctx.channel)
     new_start = datetime.fromisoformat(row["war_start"])

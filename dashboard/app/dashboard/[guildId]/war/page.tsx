@@ -56,6 +56,7 @@ import {
   warningStatusRank,
 } from '@/lib/data'
 import {
+  activeAbsences,
   addToMissingBlockReason,
   computeAttendance,
   type AttendanceRow,
@@ -327,7 +328,9 @@ export default function WarPage() {
     () => war?.missing_excluded ?? [],
     [war],
   )
-  const excused = war?.absent_list ?? []
+  // Dated absence-channel entries only excuse inside their period; manual
+  // entries have no dates and always count.
+  const excused = useMemo(() => activeAbsences(war?.absent_list), [war])
   const required = settings.attacks_required
   const attendance = useMemo(
     () =>

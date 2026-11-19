@@ -24,28 +24,41 @@ command).
 
 ### ⚔️ War Tracker
 * **Dynamic Timers:** 48-hour phase timers (Defense & Attack) managed via Discord commands.
-* **Compulsory self-reporting:** the bot cannot see in-game attacks, so the missing list is
-  auto-filled and kept in sync for the whole war: every aliased player on the team roster (or
-  every alias in the server when no team is linked) stays "missing" until they reach the required
-  count with `attacks done`, the **✅ I attacked** button, or **✏️ Custom**. A player added to the
-  roster mid-war starts being chased automatically, and a longer message that merely mentions the
-  phrase is not counted — the bot tags the player and reacts ❓ so they resend it cleanly. Players
-  who already met the requirement are never put back on the missing list. Staff can still remove a
-  player by hand; the removal is remembered so the sync does not re-add them (use Excused for a
-  player who is away). The alias table is the membership source: deleting an alias (from the
-  dashboard, `!alias prune`, or the Supabase table editor) drops that player from the live war
+* **Compulsory self-reporting (last 12h):** the bot cannot see in-game attacks. The missing list is
+  deliberately **silent through defence and the first 12h of attack** — a fresh war no longer starts
+  with the whole roster on it. In the **last 12h of the war** it auto-fills with every aliased player
+  on the team roster (or every alias in the server when no team is linked) who is still short of the
+  required count, and a player drops off the moment they report with `attacks done`, the
+  **✅ I attacked** button, or **✏️ Custom**. A downward correction puts them back. A player added to
+  the roster mid-window starts being chased automatically, and a longer message that merely mentions
+  the phrase is not counted — the bot tags the player and reacts ❓ so they resend it cleanly. Players
+  who already met the requirement are never put back on the missing list. Before the window the board
+  says when the list opens and `!war missing` explains there is nothing to add yet. Staff can still
+  remove a player by hand; the removal is remembered so the sync does not re-add them (use the absence
+  channel for a player who is away). The alias table is the membership source: deleting an alias (from
+  the dashboard, `!alias prune`, or the Supabase table editor) drops that player from the live war
   lists instead of chasing them, and an alias renamed outside the dashboard is relabelled with its
   attack counts folded onto the new name, so pings and the war-end warning list always match the
   current team.
+* **Absence channel (excused):** link an **Absence channel ID** in Server setup. Members (or staff)
+  post one absence per line as `alias 19 Nov - 21 Nov` — times are optional
+  (`sam 19 Nov 18:00 to 21 Nov 22:00`), aliases may contain spaces, several aliases can share a
+  period (`sam, bob 19-21 Nov`), and a bare `@mention` works too. The bot excuses the player only
+  while that period is running: they are left out of the last-12h missing list and every attack
+  reminder, the board and `!war absent list` show the period, they are chased again when it ends,
+  and deleting or editing the post revokes/replaces the excuse. `!war absent add|remove` still works
+  for a manual, no-date excuse (the `exempt_absent` team/server rule still controls whether absences
+  are excused at all).
 * **Missing Attack Lists:** Track who missed attacks using an alias mapping system (no accidental
   `@mentions`). Reminder pings list the aliases alphabetically, one per line, so a long list stays
   readable on a phone. Attack reminders mention **only the players who still owe attacks** — the
   team role is not pinged, and a stale list row for a player who already reported is filtered out
   before the ping goes out.
 * **Persistent warning list:** when a war ends every alias still missing becomes a **Pending**
-  row in the server's warning list (War page → Warnings tab). The list survives the war; staff
-  click **Issue warning** on a row and the bot posts the existing one-player warning ping in that
-  team's war channel — even after the war clock has ended. The row then shows as **Warned**.
+  row in the server's warning list (War page → Warnings tab). The final list is computed at war end
+  even though the live missing window has closed, so the forward still works. The list survives the
+  war; staff click **Issue warning** on a row and the bot posts the existing one-player warning ping
+  in that team's war channel — even after the war clock has ended. The row then shows as **Warned**.
   Manual warnings recorded from the dashboard or `!warning add` keep working alongside it.
 * **One-tap "I attacked":** A persistent button on the live board, phase announcement and reminders; every tap is recorded in `war_logs` and removes the player from the missing list at the required count.
 * **Approval Workflows:** Staff can approve/reject player self-logged attacks.
@@ -92,7 +105,7 @@ command).
 
 ### 📊 Web Dashboard
 * **One-stop Overview:** Server settings, teams, captains and the live per-team snapshot on one page.
-* **Server setup page:** staff-only **Manage → Server setup** is the single place to link each subteam’s war channel, name the team, assign its captains, and set the **Leader**, **Helper staff (co-lead)** and **Staff** role IDs the bot treats as staff (the Overview and Settings pages link straight to it).
+* **Server setup page:** staff-only **Manage → Server setup** is the single place to link each subteam’s war channel, name the team, assign its captains, set the **Maze channel** and **Absence channel**, and set the **Leader**, **Helper staff (co-lead)** and **Staff** role IDs the bot treats as staff (the Overview and Settings pages link straight to it).
 * **Teams & Captains:** Link a war channel, name the team, and assign up to **4 captains per team** (1 leader + 3 co-leads, matching the game) who act as staff for that team only (bot commands + dashboard, never settings, billing or other teams).
 * **Current-war attendance:** every rostered alias with attacks reported vs required —
   Done / Partial / Not reported / Excused — visible to members so the team can chase itself;

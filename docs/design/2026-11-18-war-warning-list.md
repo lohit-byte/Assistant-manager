@@ -4,6 +4,16 @@ Date: 2026-11-18
 Status: approved by the user (pending queue + War page Warnings tab; partial reporters stay
 missing until the required attack count).
 
+## Update 2026-11-19
+
+The user revised the missing-list timing: it is now **silent through defence and the first 12h of
+attack**, and only the last 12h of the 48h war list players who still owe attacks (they drop off
+the moment they report). A war end still computes the final list for the pending-warning forward.
+An **absence channel** (`guilds.absence_channel_id`, set in Server setup) now feeds dated excused
+entries: a post `alias 19 Nov - 21 Nov` excuses that player only inside the period, keeps them out
+of the missing list and attack reminders, and the entry is pruned once the period ends. Manual
+`!war absent add` entries stay no-date and always excused.
+
 ## Goal
 
 1. The active war's **missing list** contains every aliased player who has not yet reported

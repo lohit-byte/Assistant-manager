@@ -1,3 +1,4 @@
+import { activeAbsences } from './attendance'
 import { NO_ALIAS_LABEL } from './format'
 import type { Alias, Id, War, WarSettings } from './types'
 
@@ -135,12 +136,16 @@ export function computeRatings(input: RatingInput): RatingRow[] {
 
   addListRows(input.war?.missing_list)
   // Excused players may sit only on the absent list (staff remove them from missing), but the
-  // UI still lists them, so they join the union as unranked rows.
+  // UI still lists them, so they join the union as unranked rows. A dated absence only *excuses*
+  // while its period is running (manual entries have no period and always count), but the row
+  // still exists so the player does not disappear from the table.
   addListRows(input.war?.absent_list)
+  const absentEntries = input.warSettings?.exempt_absent
+    ? activeAbsences(input.war?.absent_list)
+    : []
 
   const absentNames = new Set<string>()
   const absentIds = new Set<string>()
-  const absentEntries = input.warSettings?.exempt_absent ? input.war?.absent_list ?? [] : []
   for (const entry of absentEntries) {
     if (typeof entry === 'string') {
       const name = normalizeName(entry)

@@ -85,12 +85,14 @@ const LEADER = '111111111111111111'
 const COLEAD = '222222222222222222'
 const STAFF = '333333333333333333'
 const MAZE = '444444444444444444'
+const ABSENCE = '555555555555555555'
 
 const EMPTY = {
   leader_role_id: '',
   colead_role_id: '',
   staff_role_id: '',
   maze_channel_id: '',
+  absence_channel_id: '',
 }
 
 function same(actual, expected) {
@@ -167,6 +169,7 @@ check('validateGuildSetup with everything empty is ok and clears every field', (
     colead_role_id: null,
     staff_role_id: null,
     maze_channel_id: null,
+    absence_channel_id: null,
   })) problems.push(`update not cleared: ${JSON.stringify(result.update)}`)
   return problems
 })
@@ -177,6 +180,7 @@ check('validateGuildSetup normalises a full valid form for one update call', () 
     colead_role_id: COLEAD,
     staff_role_id: STAFF,
     maze_channel_id: MAZE,
+    absence_channel_id: ABSENCE,
   })
   const problems = []
   if (!result.ok) problems.push('valid form rejected')
@@ -185,6 +189,7 @@ check('validateGuildSetup normalises a full valid form for one update call', () 
     colead_role_id: COLEAD,
     staff_role_id: STAFF,
     maze_channel_id: MAZE,
+    absence_channel_id: ABSENCE,
   })) problems.push(`update payload wrong: ${JSON.stringify(result.update)}`)
   return problems
 })
@@ -206,15 +211,35 @@ check('validateGuildSetup blocks a bad field but keeps the good ones', () => {
   return problems
 })
 
+check('validateGuildSetup validates the absence channel like any other channel', () => {
+  const problems = []
+  const empty = validateGuildSetup({ ...EMPTY })
+  if (!empty.ok) problems.push('missing absence channel should be fine')
+  if (empty.update.absence_channel_id !== null) problems.push('missing absence channel should save null')
+
+  const bad = validateGuildSetup({ ...EMPTY, absence_channel_id: 'nope' })
+  if (bad.ok) problems.push('bad absence channel accepted')
+  if (!bad.errors.absence_channel_id) problems.push('absence error missing')
+  if (!bad.errors.absence_channel_id.includes('Absence channel ID')) {
+    problems.push(`absence error does not name the field: ${bad.errors.absence_channel_id}`)
+  }
+  if (!bad.errors.absence_channel_id.includes('channel')) problems.push('absence error does not say channel')
+  if (bad.update.absence_channel_id !== null) problems.push('invalid absence channel leaked into the update')
+  return problems
+})
+
 check('buildSetupSummary starts from a head start, never 0%', () => {
   const summary = buildSetupSummary({ teamCount: 0, maxTeams: 3 })
   const problems = []
-  if (summary.total !== 5) problems.push(`total = ${summary.total}, want 5`)
+  if (summary.total !== 6) problems.push(`total = ${summary.total}, want 6`)
   if (summary.configured !== 0) problems.push(`configured = ${summary.configured}, want 0`)
-  if (summary.percent !== 17) problems.push(`percent = ${summary.percent}, want 17 (bot head start)`)
+  if (summary.percent !== 14) problems.push(`percent = ${summary.percent}, want 14 (bot head start)`)
   if (summary.complete) problems.push('empty setup marked complete')
   if (!summary.next || summary.next.key !== 'teams') problems.push(`next = ${summary.next && summary.next.key}, want teams`)
   if (summary.next && summary.next.value !== '0 of 3') problems.push(`teams value = ${summary.next && summary.next.value}`)
+  const keys = summary.tasks.map((task) => task.key).join(',')
+  const wantKeys = 'teams,leader_role_id,colead_role_id,staff_role_id,maze_channel_id,absence_channel_id'
+  if (keys !== wantKeys) problems.push(`task order = ${keys}, want ${wantKeys}`)
   return problems
 })
 
@@ -235,12 +260,14 @@ check('buildSetupSummary counts teams and roles, with a monotonic percent', () =
   })
   const problems = []
   if (summary.configured !== 3) problems.push(`configured = ${summary.configured}, want 3`)
-  if (summary.percent !== 67) problems.push(`percent = ${summary.percent}, want 67`)
+  if (summary.percent !== 57) problems.push(`percent = ${summary.percent}, want 57`)
   const tasks = Object.fromEntries(summary.tasks.map((task) => [task.key, task]))
   if (!tasks.teams.configured || tasks.teams.value !== '2 of 2') problems.push('teams task wrong')
   if (!tasks.leader_role_id.configured || tasks.leader_role_id.value !== 'Set') problems.push('leader task wrong')
   if (tasks.colead_role_id.configured) problems.push('helper role reported configured')
   if (!tasks.staff_role_id.configured) problems.push('staff role reported unset')
+  if (tasks.absence_channel_id.configured) problems.push('absence channel reported configured')
+  if (tasks.absence_channel_id.value !== 'Not set') problems.push('absence channel value wrong')
   if (tasks.colead_role_id.value !== 'Not set') problems.push('unset task value wrong')
   if (!summary.next || summary.next.key !== 'colead_role_id') problems.push(`next = ${summary.next && summary.next.key}, want colead_role_id`)
   return problems
@@ -254,9 +281,11 @@ check('buildSetupSummary is complete at 100% only when every task is set', () =>
     coleadRoleId: COLEAD,
     staffRoleId: STAFF,
     mazeChannelId: MAZE,
+    absenceChannelId: ABSENCE,
   })
   const problems = []
   if (!summary.complete) problems.push('full setup not marked complete')
+  if (summary.total !== 6) problems.push(`total = ${summary.total}, want 6`)
   if (summary.percent !== 100) problems.push(`percent = ${summary.percent}, want 100`)
   if (summary.next !== null) problems.push('next should be null when complete')
   if (summary.configured !== summary.total) problems.push('configured/total mismatch')
@@ -271,6 +300,7 @@ check('buildSetupSummary treats whitespace-only ids as not set', () => {
     coleadRoleId: '',
     staffRoleId: ' ',
     mazeChannelId: '',
+    absenceChannelId: '',
   })
   const problems = []
   if (summary.configured !== 0) problems.push(`configured = ${summary.configured}, want 0`)

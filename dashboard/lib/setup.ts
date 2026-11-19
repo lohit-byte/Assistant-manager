@@ -6,9 +6,10 @@ import { isSnowflake } from './format'
  * no React) so `scripts/check-setup.cjs` can compile and assert it offline, the same way
  * `scripts/check-rating.cjs` checks `lib/rating.ts`.
  *
- * The guild row stores four optional snowflakes the bot reads:
+ * The guild row stores five optional snowflakes the bot reads:
  *   leader_role_id / colead_role_id / staff_role_id  -> bot/database.py get_staff_role_ids
  *   maze_channel_id                                  -> maze discount pings
+ *   absence_channel_id                               -> absence posts with date ranges
  * Empty means "not set", never the string `''`.
  */
 
@@ -17,12 +18,14 @@ export type GuildSetupField =
   | 'colead_role_id'
   | 'staff_role_id'
   | 'maze_channel_id'
+  | 'absence_channel_id'
 
 export interface GuildSetupValues {
   leader_role_id: string
   colead_role_id: string
   staff_role_id: string
   maze_channel_id: string
+  absence_channel_id: string
 }
 
 /** Validated values ready for `from('guilds').update(...)`; null means "not set". */
@@ -42,6 +45,7 @@ export const GUILD_SETUP_FIELDS: GuildSetupField[] = [
   'colead_role_id',
   'staff_role_id',
   'maze_channel_id',
+  'absence_channel_id',
 ]
 
 export const GUILD_SETUP_LABELS: Record<GuildSetupField, string> = {
@@ -49,6 +53,7 @@ export const GUILD_SETUP_LABELS: Record<GuildSetupField, string> = {
   colead_role_id: 'Helper staff role ID',
   staff_role_id: 'Staff role ID',
   maze_channel_id: 'Maze channel ID',
+  absence_channel_id: 'Absence channel ID',
 }
 
 /**
@@ -128,11 +133,12 @@ export function validateGuildSetup(values: GuildSetupValues): GuildSetupValidati
     colead_role_id: null,
     staff_role_id: null,
     maze_channel_id: null,
+    absence_channel_id: null,
   }
 
   for (const field of GUILD_SETUP_FIELDS) {
     const parsed =
-      field === 'maze_channel_id'
+      field === 'maze_channel_id' || field === 'absence_channel_id'
         ? parseChannelId(values[field], GUILD_SETUP_LABELS[field])
         : parseRoleId(values[field], GUILD_SETUP_LABELS[field])
     update[field] = parsed.value
@@ -173,6 +179,7 @@ export interface SetupSummaryInput {
   coleadRoleId?: string | number | null
   staffRoleId?: string | number | null
   mazeChannelId?: string | number | null
+  absenceChannelId?: string | number | null
 }
 
 /** Turn the guild row + team count into the Overview checklist. Pure, so it is easy to test. */
@@ -215,6 +222,12 @@ export function buildSetupSummary(input: SetupSummaryInput): SetupSummary {
       label: 'Maze channel',
       value: normalizeId(input.mazeChannelId) ? 'Set' : 'Not set',
       configured: Boolean(normalizeId(input.mazeChannelId)),
+    },
+    {
+      key: 'absence_channel_id',
+      label: 'Absence channel',
+      value: normalizeId(input.absenceChannelId) ? 'Set' : 'Not set',
+      configured: Boolean(normalizeId(input.absenceChannelId)),
     },
   ]
 

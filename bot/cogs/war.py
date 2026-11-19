@@ -18,6 +18,7 @@ from database import (
     get_team_players,
     get_team_role_id,
 )
+from absence_logic import format_period, is_active, prune_ended
 
 # Human names for the plan-aware team-limit message.
 PLAN_NAMES = {
@@ -29,6 +30,9 @@ PLAN_NAMES = {
 DEFENCE = ("defence", "defense")
 PHASE = timedelta(hours=24)
 WAR = timedelta(hours=48)
+# The missing list is silent for defence and the first 12h of attack: it only
+# appears in the last 12h of the war, when chasing players can still help.
+MISSING_WINDOW = timedelta(hours=12)
 # How often the bot drains dashboard "send warning ping" requests (`war_pings`).
 WARNING_PING_POLL = 20
 # A report counts only when it is the whole plain message. Anything longer is chat: the
@@ -156,6 +160,31 @@ def phase_bounds(start: datetime, phase: str):
     if phase == "defence": return start, start + PHASE
     return start + PHASE, start + WAR
 
+
+def missing_window_starts(start: datetime) -> datetime | None:
+    """When the missing list opens: the last 12h of the 48h war."""
+    return start + WAR - MISSING_WINDOW if start else None
+
+
+def missing_window_open(start: datetime, now: datetime | None = None) -> bool:
+    """True only during the last 12h of the war (``start + 36h`` .. ``start + 48h``)."""
+    if not start:
+        return False
+    now = now or datetime.now(timezone.utc)
+    return missing_window_starts(start) <= now < start + WAR
+
+
+def missing_window_eta(start: datetime, now: datetime | None = None) -> str:
+    """``"starts in 36h 0m"`` before the window, ``"is live now"`` inside it."""
+    starts = missing_window_starts(start)
+    if not starts:
+        return ""
+    now = now or datetime.now(timezone.utc)
+    if missing_window_open(start, now):
+        return "is live now"
+    return f"starts in {fmt_td(starts - now)}"
+
+
 def _entry_name(entry):
     """Name of a missing/absent list entry (dict ``{"name": ...}`` or legacy str)."""
     if isinstance(entry, dict):
@@ -252,16 +281,19 @@ def format_alias_lines(entries, limit=1000, display=None):
     return "\n".join(lines), shown
 
 
-def reconcile_missing(war, aliases, roster_ids=(), required=6, exempt_absent=True):
+def reconcile_missing(war, aliases, roster_ids=(), required=6, exempt_absent=True,
+                      now=None):
     """Every aliased player who still owes attacks — the auto-filled missing list.
 
     Pure. One entry per player (a player's several aliases are folded into one
     identity and their attack counts are summed). ``roster_ids`` scopes the
     universe to one team's roster; an empty roster means every alias in the
     server (legacy single-team servers that never linked a team). Absent players
-    are left out only while ``exempt_absent`` is on, and players staff removed by
-    hand (``war["missing_excluded"]``) are never re-added. Name-only legacy
-    entries that no alias row resolves are kept while they are short.
+    are left out only while ``exempt_absent`` is on and the absence is active at
+    ``now`` (manual ``!war absent add`` entries carry no period and always count;
+    a dated entry stops excusing once it ends). Players staff removed by hand
+    (``war["missing_excluded"]``) are never re-added. Name-only legacy entries
+    that no alias row resolves are kept while they are short.
 
     The alias rows are the membership source: an existing entry that carries a
     Discord id but no longer owns any alias row (staff deleted the alias, or the
@@ -293,7 +325,8 @@ def reconcile_missing(war, aliases, roster_ids=(), required=6, exempt_absent=Tru
         str(name).strip().lower(): int(total or 0)
         for name, total in (war.get("attack_counts") or {}).items()
     }
-    absent = {_entry_identity(entry) for entry in war.get("absent_list") or []}
+    absent = {_entry_identity(entry) for entry in war.get("absent_list") or []
+              if is_active(entry, now)}
     excluded = {_entry_identity(entry) for entry in war.get("missing_excluded") or []}
     existing = {}
     for entry in _normalise_entries(war.get("missing_list") or []):
@@ -889,86 +922,94 @@ class WarTracker(commands.Cog):
         return alias_rows, roster, team, skipped, aliases_ok
 
     async def _sync_missing(self, guild_id, channel_id, war=None, required=None,
-                            exempt_absent=None, persist=True):
+                            exempt_absent=None, persist=True, force=False):
         """Reconcile the war's missing list with who still owes attacks.
 
-        Reads the channel's roster/aliases and persists the reconciled list when
-        it changed, so a player added to the team mid-war (or a war started
-        before the rosters existed) is chased without staff adding them by hand.
-        Returns ``(entries, skipped, team)``.
+        The list is silent until the last :data:`MISSING_WINDOW` of the war:
+        before the window it is persisted empty (stale rows are cleared) and no
+        player is auto-added. Inside the window every rostered alias who still
+        owes attacks is listed. ``force`` bypasses the window so war end can
+        compute the final list for the warning forward.
+
+        Ended dated absences are pruned from ``absent_list`` on every pass (and
+        that change is persisted), so a player is chased again once their
+        absence is over. Returns ``(entries, skipped, team)``.
         """
         if war is None:
             war = await get_war(channel_id)
         if not war:
             return [], 0, None
+        now = datetime.now(timezone.utc)
+        absent_before = _normalise_entries(war.get("absent_list"))
+        absent_kept = prune_ended(absent_before, now)
+        absent_changed = absent_kept != absent_before
+        if absent_changed:
+            war = {**war, "absent_list": absent_kept}
+
+        async def _persist(update):
+            try:
+                await asyncio.to_thread(
+                    supabase.table("wars").update(update)
+                    .eq("channel_id", channel_id).execute)
+                war.update(update)
+                return True
+            except Exception as e:
+                print(f"Missing list sync failed in {channel_id}: {e}")
+                return False
+
         if required is None or exempt_absent is None:
             cfg = await get_settings(guild_id, channel_id)
             required = cfg["attacks_required"] if required is None else required
             exempt_absent = cfg["exempt_absent"] if exempt_absent is None else exempt_absent
+        start = to_utc(war.get("war_start"))
+        if not start:
+            # A row without a timeline is not safe to prune: keep it as it is.
+            if persist and absent_changed:
+                await _persist({"absent_list": absent_kept})
+            return list(war.get("missing_list") or []), 0, None
+        if not force and not missing_window_open(start, now):
+            changed = bool(_normalise_entries(war.get("missing_list")))
+            if persist and (changed or absent_changed):
+                update = {}
+                if changed:
+                    update["missing_list"] = []
+                if absent_changed:
+                    update["absent_list"] = absent_kept
+                await _persist(update)
+            return [], 0, None
+
         alias_rows, roster, team, skipped, aliases_ok = await self._missing_universe(
             guild_id, channel_id)
         if not aliases_ok:
             # Never rewrite a war on a failed/unscoped alias read: that would
             # strip ids from the stored list (and duplicate them on recovery).
+            if persist and absent_changed:
+                await _persist({"absent_list": absent_kept})
             return list(war.get("missing_list") or []), skipped, team
         counts, counts_changed = _fold_stale_attack_counts(war, alias_rows)
         if counts_changed:
             war = {**war, "attack_counts": counts}
         entries = reconcile_missing(
             war, alias_rows, roster_ids=roster, required=required,
-            exempt_absent=exempt_absent)
+            exempt_absent=exempt_absent, now=now)
         changed = not _entries_equal(entries, war.get("missing_list") or [])
-        if persist and (changed or counts_changed):
+        if persist and (changed or counts_changed or absent_changed):
             update = {}
             if changed:
                 update["missing_list"] = entries
             if counts_changed:
                 update["attack_counts"] = counts
-            try:
-                await asyncio.to_thread(
-                    supabase.table("wars").update(update)
-                    .eq("channel_id", channel_id).execute)
-                if changed:
-                    war["missing_list"] = entries
-                if counts_changed:
-                    war["attack_counts"] = counts
-            except Exception as e:
-                print(f"Missing list sync failed in {channel_id}: {e}")
+            if absent_changed:
+                update["absent_list"] = absent_kept
+            await _persist(update)
         return entries, skipped, team
 
-    async def _seed_missing(self, guild_id, channel_id):
-        """Start everyone on the team roster as missing: reporting is compulsory.
-
-        The bot cannot see in-game attacks, so each aliased player starts on the
-        missing list and clears themselves by sending ``attacks done``. Returns
-        ``(entries, skipped, team)`` where ``skipped`` counts rostered players
-        who have no alias yet (they cannot report, so staff add them by hand).
-        """
-        return await self._sync_missing(
-            guild_id, channel_id,
-            {"missing_list": [], "attack_counts": {}, "absent_list": [],
-             "missing_excluded": []},
-            persist=False)
-
     @staticmethod
-    def _seed_missing_note(seeded, skipped, team):
-        """What the war-start embed says about the auto-filled missing list."""
-        if seeded:
-            note = (f"{len(seeded)} player(s) start missing — each clears "
-                    "by sending `attacks done`.")
-            if skipped:
-                note += f" {skipped} rostered player(s) skipped (no alias yet)."
-            return note
-        if skipped:
-            return (f"{skipped} rostered player(s) have no alias yet, so nothing was "
-                    "auto-added. Add aliases with `!alias add @user <alias>`.")
-        if team:
-            return (f"**{team.get('name')}** has no players on its roster yet — add them "
-                    f"with `!team add @user {team.get('name')}`, then add names with "
-                    "`!war missing add`.")
-        return ("Not auto-filled: link this channel to a team in **Server setup** and "
-                "add players with `!team add @user <team>`, or add names by hand with "
-                "`!war missing add`.")
+    def _missing_window_note(start, now=None):
+        """What the war-start embed says about the (deliberately empty) list."""
+        return (f"The missing list {missing_window_eta(start, now)} — it only "
+                f"shows players in the last {int(MISSING_WINDOW.total_seconds() // 3600)}h "
+                "of the war.")
 
     async def start_timer(self, ctx, phase, time_str):
         td = parse_time(time_str)
@@ -1018,11 +1059,11 @@ class WarTracker(commands.Cog):
                 "is_active": True,
             }
             fresh_war = not existing_war or not existing_war.get("is_active")
-            seeded, skipped, team = [], 0, None
             if fresh_war:
-                seeded, skipped, team = await self._seed_missing(ctx.guild.id, ctx.channel.id)
-            if fresh_war:
-                war_data["missing_list"] = seeded
+                # The missing list stays silent until the last 12h of the war:
+                # a fresh war never seeds the roster. If tracking starts inside
+                # that window, the sync below fills it straight away.
+                war_data["missing_list"] = []
                 war_data["missing_excluded"] = []
                 war_data["absent_list"] = []
                 war_data["attack_counts"] = {}
@@ -1055,6 +1096,11 @@ class WarTracker(commands.Cog):
 
             await asyncio.to_thread(supabase.table("wars").upsert(war_data, on_conflict="channel_id").execute)
 
+            war = await get_war(ctx.channel.id)
+            if war and fresh_war and missing_window_open(war_start, now):
+                # Tracking started inside the last 12h: the list opens at once.
+                await self._sync_missing(ctx.guild.id, ctx.channel.id, war)
+
             if ctx.channel.id in self.status_tasks: self.status_tasks[ctx.channel.id].cancel()
             self.board_updated.pop(ctx.channel.id, None)
             self.status_tasks[ctx.channel.id] = asyncio.create_task(
@@ -1069,7 +1115,7 @@ class WarTracker(commands.Cog):
             embed.add_field(name="War ends", value=f"<t:{int(war_end.timestamp())}:R>", inline=True)
             if fresh_war:
                 embed.add_field(name="Missing list",
-                                value=self._seed_missing_note(seeded, skipped, team),
+                                value=self._missing_window_note(war_start, now),
                                 inline=False)
             else:
                 embed.add_field(
@@ -1403,19 +1449,22 @@ class WarTracker(commands.Cog):
     async def announce_attack(self, channel, start, war):
         content = ("⚔️ **Attack phase started!** Use `attacks done` or the "
                    "**✅ I attacked** button after attacking.")
-        # Everyone is covered by the team ping, so list the aliases that still
-        # owe attacks without pinging each player a second time. A stale list
-        # row for a player who already reported is filtered out.
-        guild_id = war.get("guild_id") or getattr(getattr(channel, "guild", None), "id", None)
-        cfg = await get_settings(guild_id, getattr(channel, "id", None))
-        missing = await self._owing_entries(war, cfg["attacks_required"])
-        war = {**war, "missing_list": missing}
-        roll, _tagged = await self._missing_roll(
-            war, getattr(channel, "guild", None), war.get("team_roster") or None,
-            mention=False, limit=900, entries=missing)
-        if roll:
-            content += (f"\n**Still to attack ({_players_text(missing)}):**\n"
-                        f"{roll}")
+        # The missing window opens 12h into the attack phase, so this 24h-left
+        # announcement never carries a "Still to attack" roll: an empty (or
+        # stale) list here would only confuse the team.
+        now = datetime.now(timezone.utc)
+        if missing_window_open(start, now):
+            guild_id = war.get("guild_id") or getattr(
+                getattr(channel, "guild", None), "id", None)
+            cfg = await get_settings(guild_id, getattr(channel, "id", None))
+            missing = await self._owing_entries(war, cfg["attacks_required"])
+            war = {**war, "missing_list": missing}
+            roll, _tagged = await self._missing_roll(
+                war, getattr(channel, "guild", None), war.get("team_roster") or None,
+                mention=False, limit=900, entries=missing)
+            if roll:
+                content += (f"\n**Still to attack ({_players_text(missing)}):**\n"
+                            f"{roll}")
         return await self._send_ping(
             channel,
             content,
@@ -1533,7 +1582,18 @@ class WarTracker(commands.Cog):
             # who already did their attacks are never notified again.
             title = ATTACK_REMINDER_TITLES[key]
             guild_id = war.get("guild_id") or getattr(getattr(channel, "guild", None), "id", None)
-            cfg = await get_settings(guild_id, getattr(channel, "id", None))
+            # The window opened at the hours_12 boundary; a sync from up to 60s
+            # earlier could still show an empty list, so refresh it right before
+            # the reminder picks the players to ping.
+            channel_id = getattr(channel, "id", None)
+            if guild_id and channel_id is not None:
+                try:
+                    entries, _skipped, _team = await self._sync_missing(
+                        guild_id, channel_id, war)
+                    war = {**war, "missing_list": entries}
+                except Exception as e:
+                    print(f"Reminder missing-list sync failed in {channel_id}: {e}")
+            cfg = await get_settings(guild_id, channel_id)
             missing = await self._owing_entries(war, cfg["attacks_required"])
             war = {**war, "missing_list": missing}
             roll, tagged = await self._missing_roll(
@@ -1587,8 +1647,8 @@ class WarTracker(commands.Cog):
         war["team_roster"] = roster
         return war
 
-    def _entry_display_label(self, entry, guild, roster=None):
-        """Alias label, marking members who left the server or their team."""
+    def _entry_display_label(self, entry, guild, roster=None, with_period=False):
+        """Alias label, marking members who left, plus an absence period."""
         label = _entry_label(entry)
         entry_id = entry.get("id") if isinstance(entry, dict) else None
         if entry_id is not None:
@@ -1601,20 +1661,27 @@ class WarTracker(commands.Cog):
                 label = f"{label} (left)"
             elif roster and entry_id not in roster:
                 label = f"{label} (left team)"
+        if with_period:
+            period = format_period(entry)
+            if period:
+                label = f"{label} · {period}"
         return label
 
-    def _display_entries(self, items, guild, roster=None):
+    def _display_entries(self, items, guild, roster=None, with_period=False):
         """Sorted, de-duplicated comma list, marking members who left."""
-        labels = [self._entry_display_label(entry, guild, roster)
+        labels = [self._entry_display_label(entry, guild, roster,
+                                            with_period=with_period)
                   for entry in _sort_entries(items)]
         text = ", ".join(labels)
         return text[:1000] if len(text) > 1000 else text
 
-    def _display_lines(self, items, guild, roster=None, limit=1000):
+    def _display_lines(self, items, guild, roster=None, limit=1000,
+                       with_period=False):
         """Sorted bullet lines (one alias per line) for an embed field."""
         ordered = _sort_entries(items)
-        display = {_entry_name(entry): self._entry_display_label(entry, guild, roster)
-                   for entry in ordered}
+        display = {_entry_name(entry): self._entry_display_label(
+            entry, guild, roster, with_period=with_period)
+            for entry in ordered}
         text, _shown = format_alias_lines(ordered, limit=limit, display=display)
         return text
 
@@ -1667,15 +1734,23 @@ class WarTracker(commands.Cog):
             ]
         lines.append(f"War ends: <t:{int(war_end.timestamp())}:R>")
         lines.append(f"Last updated: <t:{int(now.timestamp())}:t>")
+        window_open = missing_window_open(start, now)
+        if not window_open:
+            # The list is silent for defence and the first 12h of attack: say
+            # when it opens instead of showing a misleading "Missing (0)".
+            lines.append(f"⚠️ Missing list {missing_window_eta(start, now)} "
+                         f"(last {int(MISSING_WINDOW.total_seconds() // 3600)}h of the war).")
         if title_prefix:
             lines.insert(0, title_prefix)
 
         embed = discord.Embed(title=title, color=color, description="\n".join(lines))
-        embed.add_field(name=f"⚠️ Missing ({len(missing)})",
-                        value=self._display_lines(missing, guild, roster) or "None", inline=False)
+        if window_open:
+            embed.add_field(name=f"⚠️ Missing ({len(missing)})",
+                            value=self._display_lines(missing, guild, roster) or "None",
+                            inline=False)
         embed.add_field(
             name=f"🏖️ Excused (absence channel) — {len(absent)}",
-            value=self._display_lines(absent, guild, roster) or "None",
+            value=self._display_lines(absent, guild, roster, with_period=True) or "None",
             inline=False,
         )
         team_role = self._team_role(channel, war)
@@ -1771,8 +1846,10 @@ class WarTracker(commands.Cog):
         missing = prior_missing
         if guild_id:
             try:
+                # force: the war is over (outside the missing window), but the
+                # final list must still be computed for the war-end forward.
                 entries, _skipped, _team = await self._sync_missing(
-                    guild_id, channel_id, war)
+                    guild_id, channel_id, war, force=True)
                 cfg = await get_settings(guild_id, channel_id)
                 missing = await self._owing_entries(
                     {**war, "missing_list": entries}, cfg["attacks_required"])
@@ -1979,7 +2056,12 @@ class WarTracker(commands.Cog):
         missing, absent = war.get("missing_list") or [], war.get("absent_list") or []
         embed = discord.Embed(title="🏁 Final War Report", color=discord.Color.red())
         embed.add_field(name=f"❌ Missed Attacks ({len(missing)})", value=join_names(missing) or "Everyone completed attacks!", inline=False)
-        if absent: embed.add_field(name=f"🏖️ Excused ({len(absent)})", value=join_names(absent), inline=False)
+        if absent:
+            embed.add_field(
+                name=f"🏖️ Excused ({len(absent)})",
+                value=self._display_entries(
+                    absent, ctx.guild, war.get("team_roster"), with_period=True),
+                inline=False)
         await ctx.send(embed=embed)
 
     async def _lookup_alias(self, guild_id, name=None, discord_id=None):
@@ -2133,8 +2215,10 @@ class WarTracker(commands.Cog):
                         entry for entry in missing
                         if str(entry.get("id") if isinstance(entry, dict) else "") != str(user.id)
                     ]
-                elif count is not None and required:
-                    excused = {_entry_name(a) for a in war.get("absent_list") or []}
+                elif (count is not None and required
+                      and missing_window_open(to_utc(war.get("war_start")))):
+                    excused = {_entry_name(a) for a in war.get("absent_list") or []
+                               if is_active(a)}
                     already = any(
                         _entry_name(entry) == key
                         or (isinstance(entry, dict)
@@ -2241,6 +2325,11 @@ class WarTracker(commands.Cog):
             if not war:
                 return await ctx.send("ℹ️ No war data found.")
             war = await self._attach_roster(war, ctx.guild.id, ctx.channel.id)
+            start = to_utc(war.get("war_start"))
+            if war.get("is_active") and not missing_window_open(start):
+                return await ctx.send(
+                    f"⏳ The missing list {missing_window_eta(start)} "
+                    "(last 12h of the war) — nothing to change yet.")
             missing = _sort_entries(war.get("missing_list") or [])
             absent = war.get("absent_list") or []
             excluded = _normalise_entries(war.get("missing_excluded") or [])
@@ -2296,7 +2385,8 @@ class WarTracker(commands.Cog):
                     # reported is never put back on the missing list.
                     notes.append(f"ℹ️ `{name}` already reported {counts[name]}/{required} "
                                  "— not added to missing.")
-                elif any(_entry_name(item) == name for item in absent):
+                elif any(_entry_name(item) == name for item in absent
+                         if is_active(item)):
                     notes.append(f"🏖️ `{name}` is excused.")
                 elif any(_entry_name(item) == name for item in missing):
                     notes.append(f"ℹ️ `{name}` is already on the missing list.")
@@ -2332,7 +2422,10 @@ class WarTracker(commands.Cog):
             if sub == "list":
                 if not absent:
                     return await ctx.send("✅ The excused list is empty.")
-                return await ctx.send("🏖️ **Excused:** " + (self._display_entries(absent, ctx.guild) or "None"))
+                return await ctx.send("🏖️ **Excused:** " + (
+                    self._display_entries(absent, ctx.guild,
+                                          war.get("team_roster"), with_period=True)
+                    or "None"))
             if sub == "remove":
                 targets = split_targets(args)
                 if not targets:
@@ -2422,8 +2515,9 @@ class WarTracker(commands.Cog):
             counts[name] = new_count
             if new_count >= required:
                 missing = [m for m in missing if (m.get("name") or "").lower() != name]
-            else:
-                absent = {(a.get("name") or "").lower() for a in war.get("absent_list") or []}
+            elif missing_window_open(to_utc(war.get("war_start"))):
+                absent = {(a.get("name") or "").lower()
+                          for a in war.get("absent_list") or [] if is_active(a)}
                 if name not in absent and not any((m.get("name") or "").lower() == name for m in missing):
                     entry = {"name": name}
                     if discord_id is not None:
@@ -2452,7 +2546,8 @@ class WarTracker(commands.Cog):
         cfg = await get_settings(ctx.guild.id, ctx.channel.id)
         required = cfg["attacks_required"]
         counts = {k.lower(): int(v or 0) for k, v in (war.get("attack_counts") or {}).items()}
-        absent = {_entry_name(a) for a in war.get("absent_list") or []}
+        absent = {_entry_name(a) for a in war.get("absent_list") or []
+                  if is_active(a)}
         missing = {_entry_name(m) for m in war.get("missing_list") or []}
         names = set(counts) | missing
         if not cfg["exempt_absent"]:
@@ -2661,14 +2756,16 @@ class WarTracker(commands.Cog):
             ]
         # A downward text correction is not a new attack, but it drops the
         # player below the requirement: put them back on the missing list
-        # (same as the !war attacks correction path).
-        excused = {_entry_name(a) for a in war.get("absent_list") or []}
+        # (same as the !war attacks correction path) — only once the list is open.
+        excused = {_entry_name(a) for a in war.get("absent_list") or []
+                   if is_active(a)}
         already = any(
             _entry_name(entry) == key
             or (isinstance(entry, dict)
                 and str(entry.get("id")) == str(message.author.id))
             for entry in missing)
-        if required and total < required and key not in excused and not already:
+        if (required and total < required and key not in excused and not already
+                and missing_window_open(to_utc(war.get("war_start")))):
             missing = list(missing) + [{"name": my_alias, "id": message.author.id}]
 
         await asyncio.to_thread(
@@ -2778,14 +2875,19 @@ class WarTracker(commands.Cog):
             old_total = int(counts.get(name) or 0)
             if not any(_entry_name(m) == name for m in missing):
                 # Keep the stored Discord id so the reminder mentions survive
-                # an alias rename.
-                missing = list(missing) + [dict(entry)]
-                counts[name] = 0
-                await asyncio.to_thread(supabase.table("wars").update({
-                    "missing_list": missing,
+                # an alias rename. Outside the last 12h the list stays silent:
+                # the undo still clears the count and writes its log entry.
+                update = {
                     "attack_counts": counts,
                     "missing_excluded": _without_exclusion(war, name),
-                }).eq("channel_id", payload.channel_id).execute)
+                }
+                counts[name] = 0
+                if missing_window_open(to_utc(war.get("war_start"))):
+                    missing = list(missing) + [dict(entry)]
+                    update["missing_list"] = missing
+                await asyncio.to_thread(
+                    supabase.table("wars").update(update)
+                    .eq("channel_id", payload.channel_id).execute)
                 if old_total:
                     await _log_attack_safely(
                         payload.guild_id, payload.channel_id,
@@ -2811,7 +2913,7 @@ class WarTracker(commands.Cog):
             ),
             inline=False,
         )
-        embed.add_field(name="Public", value="`!war status` — live-style board with countdowns + ping schedule\n`!war missing list`\n`attacks done` or the **✅ I attacked** button (all attacks) or **✏️ Custom** (exact number) — uses your alias", inline=False)
+        embed.add_field(name="Public", value="`!war status` — live-style board with countdowns + ping schedule\n`!war missing list` — opens in the last 12h of the war\n`attacks done` or the **✅ I attacked** button (all attacks) or **✏️ Custom** (exact number) — uses your alias", inline=False)
         if is_staff: embed.add_field(name="Staff", value="`!war defence ends <time>`\n`!war attack ends <time>`\n`!war cancel`\n`!war missing add|remove <alias>`\n`!war absent add|remove <alias>`\n`!war attacks <alias> <count>`\n`!war check`\n`!war board` — live updating board\n`!war set attacks <number>` · `!war set exempt on|off` — this team's war rules\n`!war set role @Role` — role pinged by this channel's announcements\n`!war warning add @user <reason>`", inline=False)
         await ctx.send(embed=embed)
 

@@ -23,7 +23,7 @@ function fail(message) {
 }
 
 function compile() {
-  fs.rmSync(TMP_DIR, { recursive: true, force: true })
+fs.rmSync(TMP_DIR, { recursive: true, force: true })
   let tscPath
   try {
     tscPath = require.resolve('typescript/bin/tsc')
@@ -71,7 +71,7 @@ function compile() {
   return require(compiled)
 }
 
-const { computeAttendance, addToMissingBlockReason } = compile()
+const { computeAttendance, addToMissingBlockReason, isAbsenceActive, activeAbsences } = compile()
 
 /* ------------------------------------------------------------------ fixtures */
 
@@ -322,6 +322,55 @@ check('addToMissing refusal: excused, enough attacks and already-listed rows are
   if (/\d{17,}/.test(addToMissingBlockReason(row({ status: 'excused' })) || '')) problems.push('reason leaks an id')
   return problems
 })
+
+  check('absence periods: manual entries always count, dated ones only inside their window', () => {
+  const now = Date.parse('2026-11-19T12:00:00Z')
+  const problems = []
+  if (typeof isAbsenceActive !== 'function' || typeof activeAbsences !== 'function') {
+    return ['absence helpers are not exported']
+  }
+  if (!isAbsenceActive({ name: 'sam' }, now)) problems.push('manual entry is not active')
+  if (!isAbsenceActive({ name: 'sam', start: '2026-11-19T00:00:00Z', end: '2026-11-21T00:00:00Z' }, now)) {
+    problems.push('running period is not active')
+  }
+  if (isAbsenceActive({ name: 'sam', start: '2026-11-20T00:00:00Z', end: '2026-11-21T00:00:00Z' }, now)) {
+    problems.push('future period must not be active yet')
+  }
+  if (isAbsenceActive({ name: 'sam', start: '2026-11-17T00:00:00Z', end: '2026-11-18T00:00:00Z' }, now)) {
+    problems.push('expired period must not be active')
+  }
+  const kept = activeAbsences([
+    { name: 'sam' },
+    { name: 'bob', start: '2026-11-20T00:00:00Z', end: '2026-11-21T00:00:00Z' },
+    { name: 'kate', start: '2026-11-18T00:00:00Z', end: '2026-11-20T00:00:00Z' },
+  ], now)
+  if (JSON.stringify(kept.map((entry) => entry.name)) !== JSON.stringify(['sam', 'kate'])) {
+    problems.push(`activeAbsences kept ${JSON.stringify(kept)}`)
+  }
+  return problems
+})
+
+check('attendance: a future absence does not mark the player excused', () => {
+  const { rows } = resultFor({
+    war: makeWar({
+      absent_list: [{ name: 'sam', id: '900', start: '2099-11-20T00:00:00Z', end: '2099-11-21T00:00:00Z' }],
+    }),
+    rosterIds: ['900', '901', '902', '903'],
+  })
+  const row = byAlias(rows, 'sam')
+  if (!row) return ['sam row missing']
+  if (row.status === 'excused') return ['a future absence must not excuse sam yet']
+  const live = resultFor({
+    war: makeWar({
+      absent_list: [{ name: 'sam', id: '900', start: '2020-11-20T00:00:00Z', end: '2099-11-21T00:00:00Z' }],
+    }),
+    rosterIds: ['900', '901', '902', '903'],
+  })
+  const liveRow = byAlias(live.rows, 'sam')
+  if (!liveRow || liveRow.status !== 'excused') return ['a running absence must excuse sam']
+  return []
+})
+
 
 fs.rmSync(TMP_DIR, { recursive: true, force: true })
 
