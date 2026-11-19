@@ -80,3 +80,28 @@ test('checkout creates a Paddle transaction without overriding the checkout URL'
     }
   }
 })
+
+test('guild purchase intent refuses an unsigned or tampered custom_data', async () => {
+  const { signGuildPurchase, verifyGuildPurchase } = await import('../lib/paddle.ts')
+  const saved = process.env.PADDLE_WEBHOOK_SECRET
+  process.env.PADDLE_WEBHOOK_SECRET = 'test_secret'
+  const now = Date.UTC(2030, 0, 1)
+  try {
+    const intent = signGuildPurchase('123456789012345678', 'pro_monthly', now)
+    assert.deepEqual(verifyGuildPurchase({ ...intent }, now), {
+      guildId: '123456789012345678',
+      planId: 'pro_monthly',
+    })
+
+    // The browser can change customData, so every field is covered by the HMAC.
+    assert.equal(verifyGuildPurchase({ ...intent, guildId: '999999999999999999' }, now), null)
+    assert.equal(verifyGuildPurchase({ ...intent, planId: 'elite_yearly' }, now), null)
+    assert.equal(verifyGuildPurchase({ ...intent, ts: now - 1 }, now), null)
+    assert.equal(verifyGuildPurchase({ ...intent, sig: 'AAAA' }, now), null)
+    assert.equal(verifyGuildPurchase({ guildId: intent.guildId, planId: intent.planId }, now), null)
+    assert.equal(verifyGuildPurchase({ ...intent }, now + 25 * 60 * 60 * 1000), null)
+  } finally {
+    if (saved === undefined) delete process.env.PADDLE_WEBHOOK_SECRET
+    else process.env.PADDLE_WEBHOOK_SECRET = saved
+  }
+})

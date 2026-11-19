@@ -3,7 +3,7 @@ import { Paddle, Environment, EventName } from '@paddle/paddle-node-sdk'
 import { buildSubscriptionUpsert, planFromPaddleItems } from '@/lib/plans'
 import { upsertGuildSubscription } from '@/lib/subscription'
 import { createServiceClient } from '@/lib/supabase/server'
-import { passExpiry, paddlePlanFromCustomData } from '@/lib/paddle'
+import { passExpiry, paddlePlanFromCustomData, verifyGuildPurchase } from '@/lib/paddle'
 import { claimOrder, releaseOrder } from '@/lib/orders'
 
 export const runtime = 'nodejs'
@@ -72,7 +72,14 @@ async function activatePlayerPass(
   // The paid price wins; custom_data is browser-supplied and never grants a plan.
   const paidPrice = findPriceId(transaction.items)
   const expected = expectedPlayerPriceId(parsed.planKey)
-  if (expected && paidPrice !== expected) {
+  if (!expected) {
+    console.error(
+      'Paddle webhook: no player price configured for this plan, refusing the pass',
+      transaction.id,
+    )
+    return
+  }
+  if (paidPrice !== expected) {
     console.warn('Paddle webhook: player price does not match the plan', transaction.id)
     return
   }
@@ -123,19 +130,35 @@ async function activateGuildSubscription(
   },
   customData: CustomData,
 ) {
-  const guildId = customData?.guildId
+  // The paid price is authoritative. A transaction that carries a price id which is
+  // not a configured team price is refused outright: a player-price checkout with a
+  // forged `customData.planId` must never upgrade a guild. Only a transaction with no
+  // price id at all (e.g. a manual/one-off invoice, which the browser cannot create)
+  // may fall back to customData.
+  const paidPlan = planFromPaddleItems(transaction.items as never, null)
+  const paidPriceId = findPriceId(transaction.items)
+  const fallbackPlan = paidPriceId ? null : planFromPaddleItems([], customData?.planId)
+
+  // A checkout opened with the public client token can name any `customData.guildId`.
+  // Only a guild prepared by /api/paddle/guild-intent (staff-checked) carries our
+  // signature, so a price-bearing transaction must have one.
+  const intent = paidPriceId
+    ? verifyGuildPurchase((customData ?? {}) as Record<string, unknown>)
+    : null
+  if (paidPriceId && !intent) {
+    console.warn(
+      'Paddle webhook: guild transaction has no valid staff intent, ignoring',
+      transaction.id,
+    )
+    return
+  }
+
+  const guildId = intent?.guildId ?? customData?.guildId
   if (!guildId || !/^\d+$/.test(String(guildId))) {
     console.warn('Paddle webhook: transaction has no valid guildId, ignoring', transaction.id)
     return
   }
 
-  // The paid price is authoritative. A transaction that carries a price id which is
-  // not a configured team price is refused outright: a player-price checkout with a
-  // forged `customData.planId` must never upgrade a guild. Only a transaction with no
-  // price id at all (e.g. a manual/one-off invoice) may fall back to customData.
-  const paidPlan = planFromPaddleItems(transaction.items as never, null)
-  const paidPriceId = findPriceId(transaction.items)
-  const fallbackPlan = paidPriceId ? null : planFromPaddleItems([], customData?.planId)
   const planId = paidPlan ?? fallbackPlan
   if (!planId) {
     console.error(

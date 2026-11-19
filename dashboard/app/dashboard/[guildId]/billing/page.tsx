@@ -297,9 +297,19 @@ function BillingContent() {
         // --- PADDLE FLOW (GLOBAL) ---
         if (!paddle) throw new Error('Paddle is still loading. Wait a moment and try again.')
 
+        // The webhook only upgrades a guild named by a staff-signed intent, never by
+        // a customData value this page can forge.
+        const intentRes = await fetch('/api/paddle/guild-intent', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ guildId, planId: plan.id }),
+        })
+        const intent = await intentRes.json()
+        if (intent.error) throw new Error(intent.error)
+
         paddle.Checkout.open({
           items: [{ priceId: plan.paddlePriceId, quantity: 1 }],
-          customData: { guildId: guildId, planId: plan.id }, // Passes the server ID to the webhook
+          customData: intent,
         })
       }
     } catch (error) {

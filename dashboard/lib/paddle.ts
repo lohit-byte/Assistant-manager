@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
+import { PRICING_PLANS, type PlanId } from './pricing.ts'
 import type { PlayerPlanKey } from './player-pricing.ts'
 
 export type { PlayerPlanKey }
@@ -68,6 +69,67 @@ export function verifyPaddleSignature(
   }
   if (received.length !== expected.length) return false
   return timingSafeEqual(expected, received)
+}
+
+/**
+ * Guild-plan purchases are prepared by `/api/paddle/guild-intent`, which checks
+ * that the caller is staff of the guild, and the browser only carries the signed
+ * result as `custom_data`. A checkout created straight from the public Paddle
+ * client token cannot forge the signature, so it cannot name a guild it does not
+ * staff. The webhook only derives a guild from signed data (or from a
+ * no-price/manual invoice, which the browser cannot create).
+ */
+export interface GuildPurchaseIntent {
+  guildId: string
+  planId: PlanId
+  ts: number
+  sig: string
+}
+
+const GUILD_INTENT_TTL_MS = 24 * 60 * 60 * 1000
+
+function guildIntentSignature(
+  secret: string,
+  guildId: string,
+  planId: string,
+  ts: number,
+): Buffer {
+  return createHmac('sha256', secret).update(`${guildId}.${planId}.${ts}`).digest()
+}
+
+export function signGuildPurchase(
+  guildId: string,
+  planId: PlanId,
+  now: number = Date.now(),
+): GuildPurchaseIntent {
+  const config = paddleConfig()
+  if (!config) throw new Error('Paddle is not configured')
+  const sig = guildIntentSignature(config.webhookSecret, guildId, planId, now).toString('base64url')
+  return { guildId, planId, ts: now, sig }
+}
+
+export function verifyGuildPurchase(
+  customData: Record<string, unknown>,
+  now: number = Date.now(),
+): { guildId: string; planId: PlanId } | null {
+  const config = paddleConfig()
+  if (!config) return null
+
+  const guildId = customData.guildId
+  const planId = customData.planId
+  const ts = customData.ts
+  const sig = customData.sig
+
+  if (typeof guildId !== 'string' || !/^\d+$/.test(guildId)) return null
+  if (typeof planId !== 'string' || !PRICING_PLANS.some((plan) => plan.id === planId)) return null
+  if (typeof ts !== 'number' || !Number.isFinite(ts)) return null
+  if (!Number.isFinite(now) || Math.abs(now - ts) > GUILD_INTENT_TTL_MS) return null
+  if (typeof sig !== 'string') return null
+
+  const expected = guildIntentSignature(config.webhookSecret, guildId, planId, ts)
+  const received = Buffer.from(sig, 'base64url')
+  if (received.length !== expected.length) return null
+  return timingSafeEqual(received, expected) ? { guildId, planId: planId as PlanId } : null
 }
 
 /**

@@ -1,0 +1,93 @@
+import { NextResponse } from 'next/server'
+import { PRICING_PLANS } from '@/lib/pricing'
+import { getDiscordUserId } from '@/lib/discord'
+import { paddleConfig, signGuildPurchase } from '@/lib/paddle'
+import { createClient, createServiceClient } from '@/lib/supabase/server'
+import { callerKey, rateLimit } from '@/lib/rate-limit'
+
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+
+const INTENTS_PER_MINUTE = 10
+
+/**
+ * Sign one guild plan for Paddle checkout.
+ *
+ * The browser opens Paddle's overlay with the public client token, so it can put
+ * any `custom_data` on the transaction. This route checks that the caller is
+ * staff of the guild they are paying for and returns a signed custom_data blob;
+ * the webhook refuses to upgrade a guild without it.
+ */
+export async function POST(request: Request) {
+  try {
+    let body: { guildId?: unknown; planId?: unknown }
+    try {
+      body = (await request.json()) as typeof body
+    } catch {
+      return NextResponse.json({ error: 'Invalid request.' }, { status: 400 })
+    }
+
+    const guildId = String(body.guildId ?? '')
+    const plan = PRICING_PLANS.find((item) => item.id === body.planId)
+    if (!plan || !/^\d+$/.test(guildId)) {
+      return NextResponse.json({ error: 'Invalid request.' }, { status: 400 })
+    }
+
+    const supabase = createClient()
+    const {
+      data: { user },
+    } = await supabase.auth.getUser()
+    const discordId = getDiscordUserId(user)
+    if (!discordId) {
+      return NextResponse.json({ error: 'Sign in with Discord first.' }, { status: 401 })
+    }
+
+    const limit = rateLimit(
+      `paddle-intent:${callerKey(request, discordId)}`,
+      INTENTS_PER_MINUTE,
+      60_000,
+    )
+    if (!limit.ok) {
+      return NextResponse.json(
+        { error: 'Too many checkout attempts. Please wait a minute.' },
+        { status: 429, headers: { 'Retry-After': String(limit.retryAfterSeconds) } },
+      )
+    }
+
+    if (!paddleConfig()) {
+      return NextResponse.json({ error: 'Payments are not configured yet.' }, { status: 503 })
+    }
+
+    // Same staff authority check as the Cashfree order route: the browser is
+    // never trusted with "which guild am I paying for".
+    const service = createServiceClient()
+    const { data: member, error: memberError } = await service
+      .from('guild_members')
+      .select('is_staff')
+      .eq('guild_id', guildId)
+      .eq('discord_id', discordId)
+      .maybeSingle()
+
+    if (memberError) {
+      console.error('Could not check guild staff for Paddle intent:', memberError.message)
+      return NextResponse.json(
+        { error: 'Could not verify server access. Try again.' },
+        { status: 500 },
+      )
+    }
+    if (!member?.is_staff) {
+      return NextResponse.json(
+        { error: 'You need the Manage Server permission in that server to upgrade it.' },
+        { status: 403 },
+      )
+    }
+
+    return NextResponse.json(signGuildPurchase(guildId, plan.id))
+  } catch (error) {
+    console.error(
+      'Paddle guild intent failed:',
+      error instanceof Error ? error.message : error,
+    )
+    return NextResponse.json({ error: 'Could not start the payment. Please try again.' }, { status: 500 })
+  }
+}

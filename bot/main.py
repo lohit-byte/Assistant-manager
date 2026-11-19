@@ -156,6 +156,18 @@ async def on_guild_role_update(before, after):
 
 
 @bot.event
+async def on_guild_remove(guild):
+    # The bot no longer mirrors this guild, so drop its dashboard membership rows.
+    # A stale staff row would otherwise keep RLS write access for a server that
+    # removed the bot.
+    try:
+        await asyncio.to_thread(replace_guild_members, guild.id, [])
+        _member_sigs.pop(guild.id, None)
+    except Exception as e:
+        print(f"❌ Could not clear dashboard members for guild {guild.id}: {e}")
+
+
+@bot.event
 async def on_ready():
     if getattr(bot, "_ready_once", False):
         return

@@ -72,6 +72,23 @@ export async function POST(request: Request) {
 
   let guilds: DiscordGuildPayload[]
   try {
+    // The token must belong to the signed-in Discord user. Otherwise a token
+    // leaked from another (staff) account would let this route mint is_staff rows
+    // for the caller in every guild that account manages.
+    const meResponse = await fetch('https://discord.com/api/users/@me', {
+      headers: { Authorization: `Bearer ${providerToken}` },
+      cache: 'no-store',
+    })
+    const me = meResponse.ok
+      ? ((await meResponse.json()) as { id?: unknown })
+      : null
+    if (!me || String(me.id) !== discordId) {
+      return NextResponse.json(
+        { error: 'Discord session does not match the signed-in user. Sign in again.' },
+        { status: 401 },
+      )
+    }
+
     const response = await fetch('https://discord.com/api/users/@me/guilds', {
       headers: { Authorization: `Bearer ${providerToken}` },
       cache: 'no-store',
