@@ -1298,6 +1298,12 @@ class WarTracker(commands.Cog):
         if channel is None:
             print(f"War warning ping skipped: channel {channel_id} not found")
             return False
+        # The queued row is written by a tenant's dashboard, so its channel must be
+        # checked against the row's guild: staff of one server must not be able to
+        # aim a warning ping at another server's channel.
+        if getattr(getattr(channel, "guild", None), "id", None) != guild_id:
+            print(f"War warning ping skipped: channel {channel_id} is not in server {guild_id}")
+            return False
         if not await asyncio.to_thread(check_premium_status, guild_id):
             print(f"War warning ping skipped: server {guild_id} has no active plan")
             return False

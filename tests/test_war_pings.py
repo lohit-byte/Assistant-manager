@@ -8,7 +8,7 @@ channel and deletes the row. These tests use the offline fakes from
 
 from datetime import datetime, timedelta, timezone
 
-from fakes import FakeRole, make_ctx, run
+from fakes import FakeChannel, FakeGuild, FakeRole, make_ctx, run
 
 from cogs.war import WarTracker
 
@@ -153,3 +153,33 @@ def test_warning_uses_only_the_player_mention_even_with_a_team_role(clean_db):
     assert "<@&777>" not in content
     allowed = ctx.channel.sent_kwargs[0]["allowed_mentions"]
     assert allowed.roles is False
+
+
+def test_ping_cannot_target_another_servers_channel(clean_db):
+    """A row queued by guild A must not post into a channel owned by guild B."""
+    db = clean_db
+    db.seed("users", {"discord_id": DISCORD_ID})
+    seed_war(db)  # guild A, channel CHANNEL
+    other_guild_id, other_channel_id = 300, 30
+    seed_ping(db, channel_id=other_channel_id)  # the dashboard row names B's channel
+    # Guild B even has a war in that channel, so only the tenant check can stop it.
+    db.seed(
+        "wars",
+        {
+            "channel_id": other_channel_id,
+            "guild_id": other_guild_id,
+            "war_start": (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat(),
+            "is_active": True,
+        },
+    )
+
+    ctx = make_ctx(channel_id=CHANNEL)
+    other_guild = FakeGuild(other_guild_id)
+    other_channel = other_guild.add_channel(FakeChannel(other_channel_id, guild=other_guild))
+    ctx.bot.guilds.append(other_guild)
+
+    run(WarTracker(ctx.bot)._drain_warning_pings())
+
+    assert other_channel.messages == [], "a warning ping must never cross into another server"
+    assert ctx.channel.messages == []
+    assert db.rows("war_pings") == [], "the rejected row is still drained"

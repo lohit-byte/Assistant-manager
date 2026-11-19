@@ -431,6 +431,23 @@ def test_maze_ping_survives_uncached_bot_member(clean_db):
     assert all("@here" not in (content or "") for content, _embed in channel.messages)
 
 
+def test_maze_ping_ignores_another_servers_channel(clean_db):
+    """A row of guild A must not resolve a channel owned by guild B."""
+    db = clean_db
+    _seed_maze_event(db)
+    other_guild_id, other_channel_id = 300, 30
+    other_guild = FakeGuild(other_guild_id)
+    other_channel = other_guild.add_channel(FakeChannel(other_channel_id, guild=other_guild))
+    bot, _guild, _channel = _maze_bot()
+    bot.guilds.append(other_guild)
+    row = _seed_maze_subscription(db, channel_id=other_channel_id)
+
+    channel = run(MazeTracker(bot)._resolve_channel(row))
+
+    assert channel is None, "a maze ping must never resolve into another server"
+    assert channel is not other_channel
+
+
 def test_maze_restore_uses_guild_channel_fallback(clean_db):
     db = clean_db
     db.one("guilds", guild_id=GUILD)["maze_channel_id"] = CHANNEL

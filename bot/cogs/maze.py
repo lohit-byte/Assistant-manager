@@ -174,9 +174,13 @@ class MazeTracker(commands.Cog):
         return res.data
 
     async def _resolve_channel(self, row):
-        """Ping channel: the server's maze channel, else the guild system channel."""
+        """Ping channel: the server's maze channel, else the guild system channel.
+
+        The row's channel is only honoured inside the row's own guild: a staff
+        member of one server must not be able to aim the ping at another server.
+        """
         channel = self.bot.get_channel(row.get("channel_id")) if row.get("channel_id") else None
-        if channel:
+        if channel and getattr(getattr(channel, "guild", None), "id", None) == row.get("guild_id"):
             return channel
         guild = self.bot.get_guild(row.get("guild_id"))
         if not guild:
