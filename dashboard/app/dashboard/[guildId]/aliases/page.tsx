@@ -140,7 +140,7 @@ function AliasesContent() {
       setAliases((current) => current.filter((item) => item.id !== alias.id))
       setFeedback(null)
       try {
-        await deleteAlias(createClient(), alias.id)
+        await deleteAlias(createClient(), guildId, alias)
         toast.success(
           `Alias “${alias.alias_name}” deleted`,
           'Past war history stays under this name.',
@@ -242,7 +242,11 @@ function AliasesContent() {
     setAliases((current) => current.filter((alias) => !ids.has(alias.id)))
     table.clearSelection()
     try {
-      await Promise.all(removed.map((alias) => deleteAlias(createClient(), alias.id)))
+      // Sequential: each delete rewrites the same live war rows, so parallel
+      // read-modify-write calls could drop each other's edits.
+      for (const alias of removed) {
+        await deleteAlias(createClient(), guildId, alias)
+      }
       toast.success(
         `${removed.length} alias${removed.length === 1 ? '' : 'es'} deleted`,
         'Past war history stays under those names.',

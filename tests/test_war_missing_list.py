@@ -10,7 +10,15 @@ Offline only: `FakeDB` stands in for Supabase, `make_ctx` for Discord.
 
 from datetime import datetime, timedelta, timezone
 
-from fakes import FakeMember, make_ctx, run
+from fakes import (
+    FakeBot,
+    FakeChannel,
+    FakeGuild,
+    FakeInteraction,
+    FakeMember,
+    make_ctx,
+    run,
+)
 
 from cogs.war import WarTracker, format_alias_lines, reconcile_missing
 from test_bot import (
@@ -147,6 +155,107 @@ def test_manual_name_only_entry_is_kept_while_still_short():
     )
 
     assert missing == [{"name": "ghost"}]
+
+
+def test_entry_of_a_deleted_alias_is_dropped_from_the_missing_list():
+    """Deleting an alias (or removing a player from the team) stops the chase.
+
+    Direct edits in the Supabase table editor bypass the dashboard's rename
+    migration, so the war row still holds the old entry. The alias table is the
+    membership source: an entry whose Discord id owns no alias row any more must
+    not be pinged or forwarded to the warning list.
+    """
+    gone = 299
+    missing = reconcile_missing(
+        {"attack_counts": {}, "missing_list": [{"name": "gone", "id": gone}]},
+        [_alias(SAM, "sam")],
+        roster_ids={SAM},
+        required=6,
+    )
+
+    assert missing == [{"name": "sam", "id": SAM}]
+
+
+def test_renamed_alias_keeps_the_attack_count_and_shows_the_new_name():
+    """A rename made straight in Supabase must not lose the player's credit."""
+    war = {
+        "attack_counts": {"old sam": 6},
+        "missing_list": [{"name": "old sam", "id": SAM}],
+    }
+
+    assert reconcile_missing(
+        war, [_alias(SAM, "sam")], roster_ids={SAM}, required=6) == []
+
+
+def test_renamed_alias_entry_is_relabelled_to_the_current_alias():
+    war = {
+        "attack_counts": {"old sam": 2},
+        "missing_list": [{"name": "old sam", "id": SAM}],
+    }
+
+    assert reconcile_missing(
+        war, [_alias(SAM, "sam")], roster_ids={SAM}, required=6) == [
+            {"name": "sam", "id": SAM}]
+
+
+
+def test_missing_list_keeps_its_ids_when_the_alias_read_is_unavailable():
+    """Fail safe: an unreadable alias universe must not rewrite the war row.
+
+    Otherwise the ids are stripped once, and the recovered pass re-adds the
+    player beside a permanent name-only legacy row.
+    """
+    war = {"attack_counts": {}, "missing_list": [{"name": "sam", "id": SAM}]}
+
+    first = reconcile_missing(war, [], roster_ids=(), required=6)
+    recovered = reconcile_missing(
+        {**war, "missing_list": first}, [_alias(SAM, "sam")],
+        roster_ids=(), required=6)
+
+    assert first == [{"name": "sam", "id": SAM}], "ids survive an outage"
+    assert recovered == [{"name": "sam", "id": SAM}], "no duplicate legacy row"
+
+
+def test_stale_label_matching_another_players_alias_is_relabelled_to_ours():
+    other = 298
+    war = {"attack_counts": {}, "missing_list": [{"name": "sam", "id": SAM}]}
+
+    missing = reconcile_missing(
+        war, [_alias(other, "sam"), _alias(SAM, "bob")],
+        roster_ids={SAM, other}, required=6)
+
+    assert [entry for entry in missing if entry.get("id") == SAM] == [
+        {"name": "bob", "id": SAM}]
+
+
+def test_sync_folds_a_renamed_alias_count_onto_the_current_name(clean_db):
+    """A direct rename leaves the count under the old label; the bot folds it."""
+    db = clean_db
+    seed_alias(db, SAM, "sam")
+    war = seed_war(db, missing_list=[{"name": "old sam", "id": SAM}],
+                   attack_counts={"old sam": 3})
+    tracker = war_cog()
+
+    entries, _skipped, _team = run(tracker._sync_missing(GUILD, CHANNEL, war))
+
+    row = db.one("wars", channel_id=CHANNEL)
+    assert [entry["name"] for entry in entries] == ["sam"]
+    assert row["attack_counts"] == {"sam": 3}
+    assert [entry["name"] for entry in row["missing_list"]] == ["sam"]
+
+
+def test_sync_leaves_an_unlinked_team_channel_alone(clean_db):
+    """No alias universe for this channel: never prune the stored ids."""
+    db = clean_db
+    seed_team(db, team_id=7, name="Other", war_channel_id=999)
+    war = seed_war(db, missing_list=[{"name": "sam", "id": SAM}])
+    tracker = war_cog()
+
+    entries, _skipped, _team = run(tracker._sync_missing(GUILD, CHANNEL, war))
+
+    assert entries == [{"name": "sam", "id": SAM}]
+    assert db.one("wars", channel_id=CHANNEL)["missing_list"] == [
+        {"name": "sam", "id": SAM}]
 
 
 # --------------------------------------------------------------- sync writer
@@ -303,6 +412,77 @@ def test_war_end_skips_a_name_with_no_alias(clean_db):
     assert db.one("wars", channel_id=CHANNEL)["is_active"] is False
 
 
+def test_war_end_skips_players_whose_alias_was_deleted(clean_db):
+    """Old players removed from the aliases table must not reach the warning list."""
+    db = clean_db
+    gone = 299
+    start = datetime.now(timezone.utc) - timedelta(hours=49)
+    seed_war(db, war_start=start.isoformat(), phase="attack",
+             missing_list=[{"name": "gone", "id": gone},
+                           {"name": "sam", "id": SAM}],
+             attack_counts={})
+    seed_alias(db, SAM, "sam")
+    ctx = make_ctx(channel_id=CHANNEL)
+
+    assert run(war_cog().finish_war(CHANNEL, ctx.channel)) is True
+
+    rows = db.rows("warnings")
+    assert [row["discord_id"] for row in rows] == [SAM]
+    assert [entry["name"] for entry in
+            db.one("wars", channel_id=CHANNEL)["missing_list"]] == ["sam"]
+
+
+def test_war_end_does_not_warn_a_renamed_player_who_already_attacked(clean_db):
+    """A direct rename leaves the count under the old label; it still counts."""
+    db = clean_db
+    start = datetime.now(timezone.utc) - timedelta(hours=49)
+    seed_war(db, war_start=start.isoformat(), phase="attack",
+             missing_list=[{"name": "old sam", "id": SAM}],
+             attack_counts={"old sam": 6})
+    seed_alias(db, SAM, "sam")
+    ctx = make_ctx(channel_id=CHANNEL)
+
+    run(war_cog().finish_war(CHANNEL, ctx.channel))
+
+    assert db.rows("warnings") == []
+    assert db.one("wars", channel_id=CHANNEL)["missing_list"] == []
+
+
+def test_war_end_warning_shows_the_current_alias_after_a_rename(clean_db):
+    db = clean_db
+    start = datetime.now(timezone.utc) - timedelta(hours=49)
+    seed_war(db, war_start=start.isoformat(), phase="attack",
+             missing_list=[{"name": "old sam", "id": SAM}],
+             attack_counts={})
+    seed_alias(db, SAM, "sam")
+    ctx = make_ctx(channel_id=CHANNEL)
+
+    run(war_cog().finish_war(CHANNEL, ctx.channel))
+
+    row = db.rows("warnings")[0]
+    assert row["alias_name"] == "sam"
+    assert row["attacks"] == 0
+
+
+def test_war_end_warning_keeps_attacks_logged_under_the_old_alias(clean_db):
+    db = clean_db
+    start = datetime.now(timezone.utc) - timedelta(hours=49)
+    seed_war(db, war_start=start.isoformat(), phase="attack",
+             missing_list=[{"name": "old sam", "id": SAM}],
+             attack_counts={"old sam": 2})
+    seed_alias(db, SAM, "sam")
+    ctx = make_ctx(channel_id=CHANNEL)
+
+    run(war_cog().finish_war(CHANNEL, ctx.channel))
+
+    row = db.rows("warnings")[0]
+    assert row["alias_name"] == "sam"
+    assert row["attacks"] == 2
+    assert "Missed 2/6" in row["reason"]
+
+
+
+
 # ------------------------------------------------- post-war warning ping
 
 
@@ -435,6 +615,26 @@ def test_attack_announcement_skips_a_stale_entry_for_a_player_who_reported(clean
     assert "<@200>" not in content
 
 
+def test_attack_reminder_skips_a_player_whose_alias_was_deleted(clean_db):
+    """A player removed from the aliases table is off the team: never pinged."""
+    db = clean_db
+    gone = 299
+    seed_alias(db, SAM, "sam")
+    start = datetime.now(timezone.utc) - timedelta(hours=36)
+    war = seed_war(db, war_start=start.isoformat(),
+                   missing_list=[{"name": "gone", "id": gone}],
+                   attack_counts={})
+    _bot, guild, channel = _maze_bot()
+    guild.members.append(FakeMember(gone, "Gone", guild=guild))
+
+    run(war_cog().send_reminder(channel, war, start, "hours_6", "6h warning"))
+
+    content = channel.last_text()
+    assert f"<@{gone}>" not in content
+    _content, embed = channel.messages[-1]
+    assert "Still to attack:** 0 players" in (embed.description or "")
+
+
 def test_attack_announcement_lists_sorted_aliases(clean_db):
     db = clean_db
     now = datetime.now(timezone.utc)
@@ -448,3 +648,25 @@ def test_attack_announcement_lists_sorted_aliases(clean_db):
 
     content = channel.last_text()
     assert content.index("• bob") < content.index("• sam")
+
+def test_attack_button_does_not_double_count_after_a_direct_rename(clean_db):
+    """Old label + new label must still total the real attacks, once."""
+    db = clean_db
+    # Directly renamed in Supabase: only the new alias row exists, while the war
+    # row still holds the old label and count.
+    seed_alias(db, SAM, "sam")
+    seed_war(db, missing_list=[{"name": "old sam", "id": SAM}],
+             attack_counts={"old sam": 3})
+    guild = FakeGuild(GUILD, me=FakeMember(999, "Bot", administrator=False))
+    channel = guild.add_channel(FakeChannel(CHANNEL, guild=guild))
+    user = FakeMember(SAM, "Sam", administrator=False, guild=guild)
+    interaction = FakeInteraction(user=user, guild=guild, channel=channel)
+
+    run(war_cog()._handle_attack_press(interaction))
+
+    war = db.one("wars", channel_id=CHANNEL)
+    assert war["attack_counts"] == {"sam": 6}, f"not folded: {war['attack_counts']}"
+    assert war["missing_list"] == []
+    assert db.rows("war_logs")[-1]["attacks"] == 3, "only the 3 new attacks logged"
+    assert any("6/6" in text for text in interaction.texts)
+

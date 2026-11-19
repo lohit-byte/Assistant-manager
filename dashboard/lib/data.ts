@@ -420,9 +420,97 @@ export async function addAlias(
   throwIfError(error, 'Could not add alias')
 }
 
-export async function deleteAlias(supabase: SupabaseClient, id: number): Promise<void> {
-  const { error } = await supabase.from('aliases').delete().eq('id', id)
+/**
+ * Delete an alias and strip it from the guild's live war rows.
+ *
+ * The bot's active war caches identities in `wars.missing_list` / `absent_list` /
+ * `missing_excluded`; deleting only the alias row would leave a ghost the bot keeps
+ * pinging and later forwards to the persistent warning list at war end. The bot also
+ * reconciles against the alias table on its own, but doing the cleanup here keeps the
+ * dashboard and the bot consistent immediately.
+ */
+export async function deleteAlias(
+  supabase: SupabaseClient,
+  guildId: string,
+  alias: Alias,
+): Promise<void> {
+  const name = alias.alias_name.trim().toLowerCase()
+  const discordId =
+    alias.discord_id === null || alias.discord_id === undefined
+      ? null
+      : String(alias.discord_id).trim()
+
+  const { error } = await supabase.from('aliases').delete().eq('id', alias.id)
   throwIfError(error, 'Could not delete alias')
+
+  // A user can hold several aliases (a rename adds one beside the old name). Only
+  // drop the player's id-bearing war entries when this was their last alias; the
+  // bot relabels entries for a player who is still on the team.
+  let playerStillAliased = false
+  if (discordId) {
+    const { data: remaining, error: remainingError } = await supabase
+      .from('aliases')
+      .select('id')
+      .eq('guild_id', guildId)
+      .eq('discord_id', discordId)
+      .limit(1)
+    if (remainingError) {
+      throw new Error(
+        `Alias deleted, but the live war lists could not be checked: ${remainingError.message}`,
+      )
+    }
+    playerStillAliased = Boolean(remaining && remaining.length > 0)
+  }
+
+  const { data, error: warsError } = await supabase
+    .from('wars')
+    .select('channel_id,missing_list,absent_list,missing_excluded')
+    .eq('guild_id', guildId)
+  if (warsError) {
+    throw new Error(
+      `Alias deleted, but the live war lists could not be cleaned: ${warsError.message}`,
+    )
+  }
+
+  const withoutAlias = (raw: unknown): unknown[] | null => {
+    if (!Array.isArray(raw)) return null
+    return raw.filter((entry: unknown) => {
+      if (typeof entry === 'string') return entry.trim().toLowerCase() !== name
+      if (!entry || typeof entry !== 'object') return true
+      const item = entry as { name?: unknown; id?: unknown }
+      const entryName = typeof item.name === 'string' ? item.name.trim().toLowerCase() : ''
+      const entryId =
+        item.id === null || item.id === undefined ? '' : String(item.id).trim()
+      // The deleted label is gone from every list it appears on.
+      if (entryName === name) return false
+      // An id-bearing entry belongs to that player even when its label is stale
+      // (an older alias or a combined label); keep it while they still hold
+      // another alias so the bot can relabel it.
+      if (entryId && discordId) return entryId !== discordId || playerStillAliased
+      return true
+    })
+  }
+
+  for (const war of (data ?? []) as Array<{
+    channel_id: number
+    missing_list: unknown
+    absent_list: unknown
+    missing_excluded: unknown
+  }>) {
+    const missing = withoutAlias(war.missing_list)
+    const absent = withoutAlias(war.absent_list)
+    const excluded = withoutAlias(war.missing_excluded)
+    if (missing === null && absent === null && excluded === null) continue
+    const update: Record<string, unknown[]> = {}
+    if (missing !== null) update.missing_list = missing
+    if (absent !== null) update.absent_list = absent
+    if (excluded !== null) update.missing_excluded = excluded
+    const { error: updateError } = await supabase
+      .from('wars')
+      .update(update)
+      .eq('channel_id', war.channel_id)
+    throwIfError(updateError, 'Alias deleted, but a war could not be cleaned')
+  }
 }
 
 /**

@@ -32,7 +32,11 @@ command).
   phrase is not counted — the bot tags the player and reacts ❓ so they resend it cleanly. Players
   who already met the requirement are never put back on the missing list. Staff can still remove a
   player by hand; the removal is remembered so the sync does not re-add them (use Excused for a
-  player who is away).
+  player who is away). The alias table is the membership source: deleting an alias (from the
+  dashboard, `!alias prune`, or the Supabase table editor) drops that player from the live war
+  lists instead of chasing them, and an alias renamed outside the dashboard is relabelled with its
+  attack counts folded onto the new name, so pings and the war-end warning list always match the
+  current team.
 * **Missing Attack Lists:** Track who missed attacks using an alias mapping system (no accidental
   `@mentions`). Reminder pings list the aliases alphabetically, one per line, so a long list stays
   readable on a phone. Attack reminders mention **only the players who still owe attacks** — the

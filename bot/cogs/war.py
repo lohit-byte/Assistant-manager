@@ -263,6 +263,13 @@ def reconcile_missing(war, aliases, roster_ids=(), required=6, exempt_absent=Tru
     hand (``war["missing_excluded"]``) are never re-added. Name-only legacy
     entries that no alias row resolves are kept while they are short.
 
+    The alias rows are the membership source: an existing entry that carries a
+    Discord id but no longer owns any alias row (staff deleted the alias, or the
+    player was removed from the team) is dropped instead of being chased forever.
+    An entry whose label is no longer one of its player's aliases (a rename made
+    directly in the database) is relabelled to the current alias, and its attack
+    counts are still summed over the old label so a rename never loses credit.
+
     Entries are ``{"name": <lower-case alias>, "id": <discord id>}`` sorted by
     name, so every announcement and reminder lists them in the same clean order.
     """
@@ -271,6 +278,15 @@ def reconcile_missing(war, aliases, roster_ids=(), required=6, exempt_absent=Tru
     except (TypeError, ValueError):
         cap = 0
     if not cap:
+        return _sort_entries(war.get("missing_list") or [])
+
+    alias_rows = [row for row in aliases or [] if row.get("discord_id") is not None]
+
+    # With no readable alias universe (query failed, or this channel belongs to
+    # no team on a multi-team server) the stored list is left exactly as it is:
+    # pruning or relabelling on untrusted data would strip ids and create a
+    # permanent duplicate legacy row on the next good pass.
+    if not alias_rows:
         return _sort_entries(war.get("missing_list") or [])
 
     counts = {
@@ -297,12 +313,14 @@ def reconcile_missing(war, aliases, roster_ids=(), required=6, exempt_absent=Tru
             player["names"].append(_entry_name(name))
         return identity, player
 
-    for row in aliases or []:
+    alias_ids = set()
+    for row in alias_rows:
         discord_id = row.get("discord_id")
         if roster and str(discord_id) not in roster:
             continue
         if discord_id is None:
             continue
+        alias_ids.add(str(discord_id).strip())
         identity, player = add_player(discord_id, row.get("alias_name"))
         existing_entry = existing.get(identity)
         if existing_entry is not None:
@@ -310,7 +328,10 @@ def reconcile_missing(war, aliases, roster_ids=(), required=6, exempt_absent=Tru
 
     # Name-only legacy/manual entries (no alias row resolves them) stay tracked.
     # A legacy entry whose name is one of a player's aliases is the same player,
-    # not a second row.
+    # not a second row. An entry that carries a Discord id but no longer owns an
+    # alias row in this war's universe is dropped: the alias table is the
+    # membership source, so a deleted alias must stop being chased (otherwise it
+    # is pinged by every reminder and forwarded to the warning list at war end).
     alias_owner = {name: identity for identity, player in players.items()
                    for name in player["names"]}
     for entry in existing.values():
@@ -318,6 +339,8 @@ def reconcile_missing(war, aliases, roster_ids=(), required=6, exempt_absent=Tru
         if identity in players:
             continue
         if identity[0] == "name" and identity[1] in alias_owner:
+            continue
+        if identity[0] == "id" and alias_ids and identity[1] not in alias_ids:
             continue
         players[identity] = {"id": None, "names": [_entry_name(entry)],
                              "entry": dict(entry)}
@@ -330,24 +353,90 @@ def reconcile_missing(war, aliases, roster_ids=(), required=6, exempt_absent=Tru
         if exempt_absent and (identity in absent
                               or any(("name", n) in absent for n in player["names"])):
             continue
-        total = sum(counts.get(name, 0) for name in player["names"])
+        entry = player["entry"]
+        # Counts are keyed by alias name, and a rename made straight in Supabase
+        # leaves them under the old label: credit both the current aliases and
+        # the label this war row still holds.
+        counted = set(player["names"])
+        if entry is not None:
+            counted.add(_entry_name(entry))
+        total = sum(counts.get(name, 0) for name in counted if name)
         if total >= cap:
             continue
-        entry = player["entry"]
-        if entry is not None:
+        if entry is not None and _entry_name(entry) in player["names"]:
             missing.append(dict(entry))
             continue
         # Display the alias the attacks were reported under, else the first
-        # alphabetically: one stable identity for the dashboard and Discord.
+        # alphabetically: one stable identity for the dashboard and Discord. A
+        # stale label (renamed alias) is replaced by the current alias name.
         reported = next((name for name in player["names"] if counts.get(name)),
                         None)
-        label = reported or sorted(player["names"])[0]
+        label = reported or (sorted(player["names"])[0] if player["names"]
+                             else _entry_name(entry))
         row = {"name": label}
         if player["id"] is not None:
             row["id"] = player["id"]
         missing.append(row)
 
     return _sort_entries(missing)
+
+
+def _entry_attack_total(entry, counts, alias_names_by_id=None):
+    """Attacks credited to one missing-list entry.
+
+    Attack counts are keyed by alias name. Renaming an alias row directly in
+    Supabase leaves the old label in ``attack_counts``, so the entry's own name
+    and every alias that currently belongs to its Discord user are summed.
+    """
+    names = {_entry_name(entry)}
+    discord_id = entry.get("id") if isinstance(entry, dict) else None
+    if discord_id is not None and alias_names_by_id:
+        names.update(alias_names_by_id.get(str(discord_id), ()))
+    return sum(counts.get(name, 0) for name in names if name)
+
+
+def _fold_stale_attack_counts(war, aliases):
+    """Move attack counts off alias labels that no longer belong to the player.
+
+    A rename made directly in Supabase leaves ``attack_counts`` keyed by the old
+    label while the war's lists still record that label with the player's Discord
+    id. Fold each such count onto the player's current alias (alphabetically
+    first) so totals, the dashboard and every write path agree instead of
+    splitting or double-counting one player. Returns ``(counts, changed)``.
+    """
+    counts = {
+        str(name).strip().lower(): int(total or 0)
+        for name, total in (war.get("attack_counts") or {}).items()
+    }
+    current_names, names_by_id = set(), {}
+    for row in aliases or []:
+        name = (row.get("alias_name") or "").strip().lower()
+        if not name:
+            continue
+        current_names.add(name)
+        discord_id = row.get("discord_id")
+        if discord_id is not None:
+            names_by_id.setdefault(str(discord_id), set()).add(name)
+
+    changed = False
+    entries = (
+        _normalise_entries(war.get("missing_list") or [])
+        + _normalise_entries(war.get("absent_list") or [])
+        + _normalise_entries(war.get("missing_excluded") or []))
+    for entry in entries:
+        discord_id = entry.get("id")
+        label = _entry_name(entry)
+        if discord_id is None or not label or label in current_names:
+            continue
+        if label not in counts:
+            continue
+        owned = names_by_id.get(str(discord_id))
+        if not owned:
+            continue
+        target = sorted(owned)[0]
+        counts[target] = counts.get(target, 0) + counts.pop(label)
+        changed = True
+    return counts, changed
 
 
 def _short(text, limit):
@@ -481,13 +570,17 @@ async def check_team_limit(guild_id):
     return len(active.data) < max_teams, plan, max_teams
 
 
-def apply_attack(war, alias, delta, required):
+def apply_attack(war, alias, delta, required, player_names=None):
     """Apply one attack report to a war row.
 
     Pure: returns ``(attack_counts, missing_list)``. The total is capped at
     ``required`` and floored at 0, and the alias is dropped from the missing
     list once it reaches the requirement. Missing entries are never re-added
     here (that is the staff undo path); adding twice therefore removes once.
+
+    ``player_names`` lists the player's other count keys (other aliases, or a
+    label left over from a rename made in Supabase): they are folded into the
+    reported alias so one player keeps one canonical count.
     """
     name = (alias or "").strip().lower()
     counts = dict(war.get("attack_counts") or {})
@@ -498,7 +591,11 @@ def apply_attack(war, alias, delta, required):
         cap = max(0, int(required or 0))
     except (TypeError, ValueError):
         cap = 0
-    current = int(counts.get(name) or 0)
+    folded = 0
+    for other in {str(item).strip().lower() for item in player_names or ()} - {name}:
+        if other:
+            folded += int(counts.pop(other, 0) or 0)
+    current = int(counts.get(name) or 0) + folded
     new_total = max(0, current + int(delta))
     if cap:
         new_total = min(new_total, cap)
@@ -745,7 +842,7 @@ class WarTracker(commands.Cog):
         await ctx.send("❌ Unknown war action. Use `!war help`.")
 
     async def _missing_universe(self, guild_id, channel_id):
-        """``(alias_rows, roster_ids, team, skipped)`` for this channel.
+        """``(alias_rows, roster_ids, team, skipped, aliases_ok)`` for this channel.
 
         A linked team scopes the list to its roster; a server with no teams at
         all (legacy single-team setup) falls back to every alias in the guild.
@@ -768,16 +865,20 @@ class WarTracker(commands.Cog):
             roster = set(await asyncio.to_thread(
                 get_team_players, guild_id, team["id"]))
         elif has_teams:
-            return [], set(), None, 0
+            # Channel left manual on a multi-team server: not an error, but there
+            # is no alias universe to reconcile against.
+            return [], set(), None, 0, False
 
         try:
             res = await asyncio.to_thread(
                 lambda: supabase.table("aliases")
                 .select("alias_name, discord_id")
                 .eq("guild_id", guild_id).execute())
+            aliases_ok = True
         except Exception as e:
             print(f"Alias lookup failed for channel {channel_id}: {e}")
             res = None
+            aliases_ok = False
         alias_rows = [
             row for row in (res.data if res else []) or []
             if not roster or str(row.get("discord_id")) in {str(i) for i in roster}
@@ -785,7 +886,7 @@ class WarTracker(commands.Cog):
         owners = {str(row.get("discord_id")) for row in alias_rows
                   if row.get("discord_id") is not None}
         skipped = len({str(i) for i in roster} - owners)
-        return alias_rows, roster, team, skipped
+        return alias_rows, roster, team, skipped, aliases_ok
 
     async def _sync_missing(self, guild_id, channel_id, war=None, required=None,
                             exempt_absent=None, persist=True):
@@ -804,17 +905,33 @@ class WarTracker(commands.Cog):
             cfg = await get_settings(guild_id, channel_id)
             required = cfg["attacks_required"] if required is None else required
             exempt_absent = cfg["exempt_absent"] if exempt_absent is None else exempt_absent
-        alias_rows, roster, team, skipped = await self._missing_universe(
+        alias_rows, roster, team, skipped, aliases_ok = await self._missing_universe(
             guild_id, channel_id)
+        if not aliases_ok:
+            # Never rewrite a war on a failed/unscoped alias read: that would
+            # strip ids from the stored list (and duplicate them on recovery).
+            return list(war.get("missing_list") or []), skipped, team
+        counts, counts_changed = _fold_stale_attack_counts(war, alias_rows)
+        if counts_changed:
+            war = {**war, "attack_counts": counts}
         entries = reconcile_missing(
             war, alias_rows, roster_ids=roster, required=required,
             exempt_absent=exempt_absent)
-        if persist and not _entries_equal(entries, war.get("missing_list") or []):
+        changed = not _entries_equal(entries, war.get("missing_list") or [])
+        if persist and (changed or counts_changed):
+            update = {}
+            if changed:
+                update["missing_list"] = entries
+            if counts_changed:
+                update["attack_counts"] = counts
             try:
                 await asyncio.to_thread(
-                    supabase.table("wars").update({"missing_list": entries})
+                    supabase.table("wars").update(update)
                     .eq("channel_id", channel_id).execute)
-                war["missing_list"] = entries
+                if changed:
+                    war["missing_list"] = entries
+                if counts_changed:
+                    war["attack_counts"] = counts
             except Exception as e:
                 print(f"Missing list sync failed in {channel_id}: {e}")
         return entries, skipped, team
@@ -1328,12 +1445,14 @@ class WarTracker(commands.Cog):
             for name, total in (war.get("attack_counts") or {}).items()
         }
         names_by_id = {}
+        aliases_ok = False
         if war.get("guild_id"):
             try:
                 res = await asyncio.to_thread(
                     lambda: supabase.table("aliases")
                     .select("alias_name, discord_id")
                     .eq("guild_id", war["guild_id"]).execute())
+                aliases_ok = True
                 for row in res.data or []:
                     names_by_id.setdefault(str(row.get("discord_id")), []).append(
                         (row.get("alias_name") or "").strip().lower())
@@ -1341,11 +1460,14 @@ class WarTracker(commands.Cog):
                 print(f"Owing-alias lookup failed: {e}")
         owing = []
         for entry in entries:
-            names = {_entry_name(entry)}
             discord_id = entry.get("id") if isinstance(entry, dict) else None
-            if discord_id is not None:
-                names.update(names_by_id.get(str(discord_id), []))
-            if sum(counts.get(name, 0) for name in names if name) >= cap:
+            # A deleted alias (or a player removed from the team) has no row in
+            # the alias table any more, so they must not be pinged. Only trust
+            # that when the lookup actually succeeded.
+            if (aliases_ok and names_by_id and discord_id is not None
+                    and str(discord_id) not in names_by_id):
+                continue
+            if _entry_attack_total(entry, counts, names_by_id) >= cap:
                 continue
             owing.append(entry)
         return owing
@@ -1639,7 +1761,28 @@ class WarTracker(commands.Cog):
                 task.cancel()
             self.board_updated.pop(channel_id, None)
             return True
-        missing = war.get("missing_list") or []
+        # Reconcile against the current alias table one last time: aliases edited
+        # directly in the database during the war (renamed or deleted) must not
+        # leave stale players in the final missing list, the war-end pings or the
+        # persistent warning list.
+        guild_id = war.get("guild_id") or getattr(
+            getattr(channel, "guild", None), "id", None)
+        prior_missing = war.get("missing_list") or []
+        missing = prior_missing
+        if guild_id:
+            try:
+                entries, _skipped, _team = await self._sync_missing(
+                    guild_id, channel_id, war)
+                cfg = await get_settings(guild_id, channel_id)
+                missing = await self._owing_entries(
+                    {**war, "missing_list": entries}, cfg["attacks_required"])
+                war["missing_list"] = missing
+                if not _entries_equal(missing, entries):
+                    await asyncio.to_thread(
+                        supabase.table("wars").update({"missing_list": missing})
+                        .eq("channel_id", channel_id).execute)
+            except Exception as e:
+                print(f"Final missing-list sync failed in {channel_id}: {e}")
         sent = _sent_keys(war)
         sent.add(WAR_END_KEY)
         try:
@@ -1670,7 +1813,8 @@ class WarTracker(commands.Cog):
         # row per player, so staff can review it after the war and issue warnings.
         forwarded = 0
         try:
-            forwarded = await self._forward_missing_to_warnings(war, missing)
+            forwarded = await self._forward_missing_to_warnings(
+                war, missing, prior_entries=prior_missing)
         except Exception as e:
             print(f"Warning-list forward failed in {channel_id}: {e}")
         try:
@@ -1702,7 +1846,7 @@ class WarTracker(commands.Cog):
             print(f"War end notices failed in {channel_id}: {e}")
         return True
 
-    async def _forward_missing_to_warnings(self, war, missing):
+    async def _forward_missing_to_warnings(self, war, missing, prior_entries=()):
         """Move a finished war's missing aliases into the persistent warning list.
 
         One ``warnings`` row per player per war with ``status='pending'`` and
@@ -1718,13 +1862,19 @@ class WarTracker(commands.Cog):
         if not guild_id or not channel_id or not entries:
             return 0
 
-        linked = {}
+        linked, names_by_id = {}, {}
+        aliases_ok = False
         try:
             res = await asyncio.to_thread(
                 lambda: supabase.table("aliases").select("alias_name, discord_id")
                 .eq("guild_id", guild_id).execute())
+            aliases_ok = True
             for row in res.data or []:
-                linked[(row.get("alias_name") or "").lower()] = row.get("discord_id")
+                name = (row.get("alias_name") or "").strip().lower()
+                if name:
+                    linked[name] = row.get("discord_id")
+                if row.get("discord_id") is not None:
+                    names_by_id.setdefault(str(row["discord_id"]), []).append(name)
         except Exception as e:
             print(f"Warning-list alias lookup failed in {channel_id}: {e}")
 
@@ -1734,6 +1884,13 @@ class WarTracker(commands.Cog):
             str(name).strip().lower(): int(total or 0)
             for name, total in (war.get("attack_counts") or {}).items()
         }
+        # Labels this war row held before the final reconcile: a rename made
+        # directly in Supabase leaves the count under that old label.
+        prior_names = {}
+        for entry in _normalise_entries(prior_entries):
+            discord_id = entry.get("id")
+            if discord_id is not None and _entry_name(entry):
+                prior_names.setdefault(str(discord_id), set()).add(_entry_name(entry))
         forwarded = 0
         for entry in entries:
             name = _entry_name(entry)
@@ -1741,13 +1898,23 @@ class WarTracker(commands.Cog):
             discord_id = discord_id or linked.get(name)
             if not discord_id:
                 continue
-            attacks = counts.get(name, 0)
+            # The alias was deleted (player removed from the team): no warning.
+            if aliases_ok and names_by_id and str(discord_id) not in names_by_id:
+                continue
+            # Show the alias the player holds now, not a label left over from a
+            # rename made directly in Supabase.
+            current_names = names_by_id.get(str(discord_id)) or []
+            alias_name = (_entry_label(entry) or name)
+            if current_names and alias_name.strip().lower() not in current_names:
+                alias_name = current_names[0]
+            counted = {name} | set(current_names) | prior_names.get(str(discord_id), set())
+            attacks = sum(counts.get(item, 0) for item in counted if item)
             row = {
                 "guild_id": guild_id,
                 "discord_id": discord_id,
                 "channel_id": channel_id,
                 "war_start": war_start,
-                "alias_name": _entry_label(entry) or name,
+                "alias_name": alias_name,
                 "attacks": attacks,
                 "required": required,
                 "reason": f"Missed {attacks}/{required} attacks — war ended",
@@ -1864,6 +2031,41 @@ class WarTracker(commands.Cog):
                 return match
         return mine[0].get("alias_name")
 
+    async def _player_attack_names(self, guild_id, discord_id, war, alias_name=None):
+        """Every ``attack_counts`` key that belongs to one player.
+
+        A player can hold more than one alias, and a rename made directly in
+        Supabase leaves the old label in the counts while the war lists still
+        record it. Summing one key would split or double a player's total, so
+        every requirement check and every write uses this set instead.
+        """
+        names = {(alias_name or "").strip().lower()}
+        if guild_id and discord_id is not None:
+            try:
+                res = await asyncio.to_thread(
+                    lambda: supabase.table("aliases").select("alias_name")
+                    .eq("guild_id", guild_id).eq("discord_id", discord_id).execute())
+                names.update((row.get("alias_name") or "").strip().lower()
+                             for row in res.data or [])
+            except Exception as e:
+                print(f"Player alias lookup failed: {e}")
+        for entry in (
+                _normalise_entries(war.get("missing_list") or [])
+                + _normalise_entries(war.get("absent_list") or [])
+                + _normalise_entries(war.get("missing_excluded") or [])):
+            entry_id = entry.get("id")
+            if entry_id is not None and str(entry_id) == str(discord_id):
+                names.add(_entry_name(entry))
+        names.discard("")
+        return names
+
+    @staticmethod
+    def _player_attack_total(war, names):
+        """Sum this player's attack counts over every key in ``names``."""
+        counts = {str(key).strip().lower(): int(total or 0)
+                  for key, total in (war.get("attack_counts") or {}).items()}
+        return sum(counts.get(name, 0) for name in names if name)
+
     async def _reply_ephemeral(self, interaction, content):
         try:
             await interaction.response.send_message(content, ephemeral=True)
@@ -1914,17 +2116,31 @@ class WarTracker(commands.Cog):
                         "`!alias add @user <alias>` so your attacks can be tracked.",
                     )
                 key = my_alias.lower()
-                old_total = int((war.get("attack_counts") or {}).get(key) or 0)
+                names = await self._player_attack_names(
+                    guild.id, user.id, war, my_alias)
+                old_total = self._player_attack_total(war, names)
                 if count is None:
-                    delta = required
+                    delta = max(required - old_total, 0)
                 else:
                     delta = min(int(count), required) - old_total
-                counts, missing = apply_attack(war, my_alias, delta, required)
+                counts, missing = apply_attack(
+                    war, my_alias, delta, required, player_names=names)
                 new_total = int(counts.get(key) or 0)
-                if count is not None and required and new_total < required:
+                if required and new_total >= required:
+                    # The list entry may still carry an older label: drop the
+                    # whole player, not just the chosen alias name.
+                    missing = [
+                        entry for entry in missing
+                        if str(entry.get("id") if isinstance(entry, dict) else "") != str(user.id)
+                    ]
+                elif count is not None and required:
                     excused = {_entry_name(a) for a in war.get("absent_list") or []}
-                    if key not in excused and not any(
-                            _entry_name(entry) == key for entry in missing):
+                    already = any(
+                        _entry_name(entry) == key
+                        or (isinstance(entry, dict)
+                            and str(entry.get("id")) == str(user.id))
+                        for entry in missing)
+                    if key not in excused and not already:
                         missing = list(missing) + [{"name": my_alias, "id": user.id}]
                 await asyncio.to_thread(
                     supabase.table("wars").update({
@@ -1932,7 +2148,8 @@ class WarTracker(commands.Cog):
                         "missing_list": missing,
                         # A player who reports again is chased again, even if
                         # staff had removed them from the missing list earlier.
-                        "missing_excluded": _without_exclusion(war, my_alias),
+                        "missing_excluded": _without_exclusion(
+                            war, my_alias, *sorted(names)),
                     })
                     .eq("channel_id", channel_id).execute
                 )
@@ -2194,8 +2411,14 @@ class WarTracker(commands.Cog):
                 return await ctx.send("ℹ️ No active war here.")
             counts = dict(war.get("attack_counts") or {})
             missing = list(war.get("missing_list") or [])
-            old_count = int(counts.get(name) or 0)
+            names = await self._player_attack_names(
+                ctx.guild.id, discord_id, war, name)
+            old_count = self._player_attack_total(war, names)
             new_count = min(int(count), required)
+            # Exact staff correction: clear the player's other alias keys so the
+            # dashboard total cannot read old + corrected.
+            for alias_key in names:
+                counts.pop(alias_key, None)
             counts[name] = new_count
             if new_count >= required:
                 missing = [m for m in missing if (m.get("name") or "").lower() != name]
@@ -2371,7 +2594,9 @@ class WarTracker(commands.Cog):
             return False
         cfg = await get_settings(message.guild.id, message.channel.id)
         required = cfg["attacks_required"]
-        total = int((war.get("attack_counts") or {}).get(my_alias.lower()) or 0)
+        names = await self._player_attack_names(
+            message.guild.id, message.author.id, war, my_alias)
+        total = self._player_attack_total(war, names)
         return not required or total < required
 
     async def _ask_for_plain_report(self, message):
@@ -2416,27 +2641,42 @@ class WarTracker(commands.Cog):
 
         key = my_alias.lower()
         was_missing = any(
-            _entry_name(entry) == key for entry in war.get("missing_list") or [])
+            _entry_name(entry) == key
+            or (isinstance(entry, dict) and str(entry.get("id")) == str(message.author.id))
+            for entry in war.get("missing_list") or [])
         done = reported or required
-        old_total = int((war.get("attack_counts") or {}).get(key) or 0)
+        names = await self._player_attack_names(
+            message.guild.id, message.author.id, war, my_alias)
+        old_total = self._player_attack_total(war, names)
 
         # Absolute text count, capped at the requirement: pressing the button
         # as well can never push the total over the cap.
-        counts, missing = apply_attack(war, my_alias, done - old_total, required)
+        counts, missing = apply_attack(
+            war, my_alias, done - old_total, required, player_names=names)
         total = int(counts.get(key) or 0)
+        if required and total >= required:
+            missing = [
+                entry for entry in missing
+                if str(entry.get("id") if isinstance(entry, dict) else "") != str(message.author.id)
+            ]
         # A downward text correction is not a new attack, but it drops the
         # player below the requirement: put them back on the missing list
         # (same as the !war attacks correction path).
         excused = {_entry_name(a) for a in war.get("absent_list") or []}
-        if required and total < required and key not in excused and not any(
-                _entry_name(entry) == key for entry in missing):
+        already = any(
+            _entry_name(entry) == key
+            or (isinstance(entry, dict)
+                and str(entry.get("id")) == str(message.author.id))
+            for entry in missing)
+        if required and total < required and key not in excused and not already:
             missing = list(missing) + [{"name": my_alias, "id": message.author.id}]
 
         await asyncio.to_thread(
             supabase.table("wars").update({
                 "missing_list": missing,
                 "attack_counts": counts,
-                "missing_excluded": _without_exclusion(war, my_alias),
+                "missing_excluded": _without_exclusion(
+                    war, my_alias, *sorted(names)),
             }).eq("channel_id", message.channel.id).execute
         )
         # A lower text count is a correction, not a new attack: never log a
