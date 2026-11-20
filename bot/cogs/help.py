@@ -84,7 +84,7 @@ def build_overview(is_staff):
         topics += ", `ids`, `roles`, `warning`, `pings`"
     e = _embed("📖 Bot Help", discord.Color.blurple(),
                f"Use `!help <topic>` for details: {topics}")
-    e.add_field(name="🛡️ War", value="`!war status` · `!war missing list`\nType `attacks done` to log your attacks", inline=False)
+    e.add_field(name="🛡️ War", value="`!war status` · `!war missing list`\nType `attacks done 4` (or a bare `attacks done` and answer the private count question) to log your attacks", inline=False)
     e.add_field(name="🗺️ Maze", value="`!maze status` · `!maze alerts dm|here|off` · `!maze start 7d 6d12h`", inline=False)
     e.add_field(
         name="👑 Captains",
@@ -125,10 +125,13 @@ def build_topic(topic, is_staff):
         e = _embed("🛡️ War Commands", discord.Color.blue())
         e.add_field(name="Everyone", value=(
             "`!war status` · `!war missing list`\n"
-            "`attacks done` or `attacks done 4/6` — send that as the **whole** message. "
-            "It logs your attacks and clears you from the missing list (every rostered "
-            "player starts there when the war begins). A longer message that mentions it "
-            "is not counted: the bot tags you and asks for the plain form."), inline=False)
+            "`attacks done 4` — send that as the **whole** message and it logs 4 attacks. "
+            "A bare `attacks done` opens a private \"how many attacks?\" modal instead of "
+            "assuming all of them; only you see the answer and the channel stays clean. "
+            "Reporting counts from the start of the attack phase. The **✅ I attacked** "
+            "button and a ✅ reaction on the 12h/6h/3h/30m reminders open the same count question. "
+            "A longer message that mentions the phrase is not counted: the bot tags you and "
+            "asks for the plain form."), inline=False)
         e.add_field(name="Reminders", value=(
             "Channel reminders fire automatically: defence ends 30m, attack starts, 12h, 6h, 3h, 30m, war end. "
             "The 12h reminder mentions only players on the missing list."), inline=False)

@@ -104,3 +104,24 @@ war resets it. `!war missing add` removes the name from the exclusions.
   ended tail), formatting (sorted, one per line, capped).
 * Dashboard: `tsc --noEmit` + existing `check:*` scripts; new pure test for the warning-list
   helper if one is added.
+
+## Update 2026-11-20
+
+Reporting flow revised after user feedback (no DMs):
+
+* A bare `attacks done` (or a ✅ reaction / the ✅ button on a reminder) no longer assumes all
+  required attacks.
+  The bot posts one short-lived in-channel prompt under the report; its button opens a
+  player-private modal asking how many attacks were done, and the answer is recorded. The prompt
+  is deleted on submit/timeout so the channel stays clean. No confirmation line is posted; the
+  report gets a ✅ reaction (and ❌ for staff undo when it completes the requirement).
+* Explicit counts (`attacks done 4`, `4 attacks done`, `attacks done 4/6`) are still logged
+  immediately, with no prompt.
+* Reports count only from the start of the attack phase (24h left); before that the bot answers
+  briefly with an auto-deleting note and records nothing.
+* The ✅ I attacked button now appears only on the 12h / 6h / 3h / 30m reminder pings — not on the
+  live board or the attack-started announcement. Before the 12h missive window nobody is chased
+  individually.
+* The war-end lead ping (staff ping) is sent **before** the remaining missing players are forwarded
+  to the persistent warning list; the warning count is then appended to that same message by editing
+  it (no second ping).

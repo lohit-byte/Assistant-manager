@@ -396,6 +396,32 @@ def test_war_end_forward_is_idempotent(clean_db):
     assert len(db.rows("warnings")) == 1, "one warning-list row per player per war"
 
 
+def test_war_end_lead_ping_is_sent_before_the_warning_forward(clean_db, monkeypatch):
+    """The lead ping must land first; only then do misses become warnings."""
+    db = clean_db
+    seed_alias(db, SAM, "sam")
+    start = datetime.now(timezone.utc) - timedelta(hours=49)
+    seed_war(db, war_start=start.isoformat(), phase="attack",
+             missing_list=[{"name": "sam", "id": SAM}], attack_counts={"sam": 2})
+    ctx = make_ctx(channel_id=CHANNEL)
+    tracker = war_cog()
+    order = []
+
+    async def fake_ping(channel, embed, war=None):
+        order.append("lead_ping")
+        return None
+
+    async def fake_forward(war, missing, prior_entries=()):
+        order.append("warning_forward")
+        return 0
+
+    monkeypatch.setattr(tracker, "_send_staff_ping", fake_ping)
+    monkeypatch.setattr(tracker, "_forward_missing_to_warnings", fake_forward)
+
+    assert run(tracker.finish_war(CHANNEL, ctx.channel)) is True
+    assert order == ["lead_ping", "warning_forward"]
+
+
 def test_war_end_resolves_the_id_from_the_alias_table(clean_db):
     db = clean_db
     seed_alias(db, SAM, "sam")
@@ -756,7 +782,7 @@ def test_reporting_in_the_window_drops_the_player_immediately(clean_db):
     _war_started_hours_ago(
         db, 37, missing_list=[{"name": "sam", "id": 900}], attack_counts={})
     ctx = make_ctx(channel_id=CHANNEL, author_id=900, display_name="Sam")
-    message = FakeMessage(content="attacks done", author=ctx.author,
+    message = FakeMessage(content="attacks done 6", author=ctx.author,
                           guild=ctx.guild, channel=ctx.channel)
 
     run(war_cog().on_message(message))
@@ -771,7 +797,7 @@ def test_downward_report_outside_the_window_does_not_re_add(clean_db):
     db = clean_db
     seed_alias(db, 900, "sam")
     _war_started_hours_ago(
-        db, 10, phase="defence", missing_list=[], attack_counts={"sam": 6})
+        db, 30, phase="attack", missing_list=[], attack_counts={"sam": 6})
     ctx = make_ctx(channel_id=CHANNEL, author_id=900, display_name="Sam")
     message = FakeMessage(content="2 attacks done", author=ctx.author,
                           guild=ctx.guild, channel=ctx.channel)

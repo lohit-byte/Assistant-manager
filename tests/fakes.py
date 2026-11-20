@@ -283,8 +283,10 @@ class FakeMessage:
         self.channel = channel
         self.embed = embed
         self.replies = []
+        self.reply_kwargs = []
         self.edited = []
         self.reactions = []
+        self.deleted = False
 
     async def edit(self, content=None, embed=None, **kwargs):
         if content is not None:
@@ -296,9 +298,15 @@ class FakeMessage:
 
     async def reply(self, content=None, **kwargs):
         self.replies.append(content)
+        self.reply_kwargs.append(kwargs)
         if self.channel:
             self.channel.messages.append((content, kwargs.get("embed")))
-        return FakeMessage(content=content, guild=self.guild, channel=self.channel)
+        sent = FakeMessage(content=content, guild=self.guild, channel=self.channel)
+        sent.view = kwargs.get("view")
+        return sent
+
+    async def delete(self):
+        self.deleted = True
 
     async def add_reaction(self, emoji):
         self.reactions.append(str(emoji))
@@ -474,10 +482,14 @@ class FakeInteractionResponse:
     def __init__(self):
         self.messages = []
         self.ephemeral = []
+        self.modals = []
 
     async def send_message(self, content=None, embed=None, ephemeral=False, **kwargs):
         self.messages.append((content, embed))
         self.ephemeral.append(ephemeral)
+
+    async def send_modal(self, modal):
+        self.modals.append(modal)
 
 
 class FakeInteraction:

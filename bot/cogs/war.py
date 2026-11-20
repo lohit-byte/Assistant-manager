@@ -662,8 +662,13 @@ async def _log_attack_safely(*args, **kwargs):
         print(f"Failed to log war attack: {e}")
 
 
-class CustomAttackModal(discord.ui.Modal, title="Attacks done"):
-    """Pop-up asking for the exact number of attacks the player has done."""
+class CustomAttackModal(discord.ui.Modal, title="How many attacks?"):
+    """Private pop-up asking the exact number of attacks the player has done.
+
+    Only the player who opened it sees the answer, so the war channel stays
+    clean. ``prompt`` is the short-lived "how many?" message to delete once the
+    count is in (a button press from a reminder has no prompt).
+    """
 
     amount = discord.ui.TextInput(
         label="How many attacks have you done?",
@@ -673,9 +678,10 @@ class CustomAttackModal(discord.ui.Modal, title="Attacks done"):
         required=True,
     )
 
-    def __init__(self, cog=None):
+    def __init__(self, cog=None, prompt=None):
         super().__init__(timeout=300)
         self.cog = cog
+        self.prompt = prompt
 
     async def on_submit(self, interaction):
         raw = (self.amount.value or "").strip()
@@ -684,19 +690,63 @@ class CustomAttackModal(discord.ui.Modal, title="Attacks done"):
                 await self.cog._reply_ephemeral(
                     interaction, "❌ Enter a whole number, e.g. `4`.")
             return
+        if self.prompt is not None:
+            try:
+                await self.prompt.delete()
+            except Exception:
+                pass
+            self.prompt = None
         if self.cog is not None:
             await self.cog._handle_attack_press(interaction, count=int(raw))
 
 
-class AttackView(discord.ui.View):
-    """The persistent attack buttons.
+class CountPromptView(discord.ui.View):
+    """Short-lived "how many attacks?" prompt under a player's report.
 
-    ``✅ I attacked`` marks every required attack (e.g. +6) as done;
-    ``✏️ Custom`` opens a pop-up to enter an exact number instead.
+    Only the reporting player may open the private count modal. The prompt
+    deletes itself on timeout or once the answer is submitted, so the channel is
+    left clean; if it expires unanswered the player can just send
+    ``attacks done 4``.
+    """
+
+    def __init__(self, cog=None, author_id=None):
+        super().__init__(timeout=45)
+        self.cog = cog
+        self.author_id = author_id
+        self.prompt = None
+
+    async def on_timeout(self):
+        if self.prompt is not None:
+            try:
+                await self.prompt.delete()
+            except Exception:
+                pass
+            self.prompt = None
+
+    @discord.ui.button(label="Enter count", style=discord.ButtonStyle.primary)
+    async def enter_count(self, interaction, button):
+        if self.author_id is not None and interaction.user.id != self.author_id:
+            try:
+                await interaction.response.send_message(
+                    "Only the player who reported can answer this.", ephemeral=True)
+            except Exception:
+                pass
+            return
+        await interaction.response.send_modal(
+            CustomAttackModal(self.cog, prompt=self.prompt))
+
+
+class AttackView(discord.ui.View):
+    """The persistent attack button attached to the last-12h reminder pings.
+
+    ``✅ I attacked`` no longer assumes "all attacks": it opens the private
+    "how many attacks?" modal so partial counts are recorded correctly.
+    ``✏️ Custom`` is kept for reminder messages posted before that change and
+    opens the same modal.
 
     ``timeout=None`` plus the fixed ``custom_id`` values let Discord re-attach
-    presses to buttons on a board/reminder that was posted before a bot restart,
-    as long as the view is registered again on startup (see cog_load).
+    presses to buttons on a reminder that was posted before a bot restart, as
+    long as the view is registered again on startup (see cog_load).
     """
 
     def __init__(self, cog=None):
@@ -707,7 +757,7 @@ class AttackView(discord.ui.View):
                        custom_id="war:i_attacked")
     async def i_attacked(self, interaction, button):
         if self.cog is not None:
-            await self.cog._handle_attack_press(interaction)
+            await interaction.response.send_modal(CustomAttackModal(self.cog))
 
     @discord.ui.button(label="✏️ Custom", style=discord.ButtonStyle.secondary,
                        custom_id="war:custom_attacks")
@@ -740,13 +790,6 @@ class WarTracker(commands.Cog):
             self._attack_view = AttackView(self)
         return self._attack_view
         
-    def view_for_phase(self, war):
-        """The ✅ I attacked button exists only during the attack phase."""
-        start = to_utc(war.get("war_start")) if war else None
-        if start and phase_at(start, datetime.now(timezone.utc)) == "attack":
-            return self.attack_view
-        return None
-
     def register_persistent_views(self):
         """Register the fixed-custom_id views so messages survive a restart."""
         self.bot.add_view(self.attack_view)
@@ -1475,8 +1518,9 @@ class WarTracker(commands.Cog):
             channel,
             content,
             self.build_embed(war, channel=channel, title_prefix="⚔️ **Attack phase started!**"),
+            # No attack button here: reporting buttons ride only on the last-12h
+            # reminders, so nobody is chased before the missing window opens.
             war=war,
-            view=self.attack_view,
         )
 
     async def _owing_entries(self, war, required):
@@ -1635,8 +1679,7 @@ class WarTracker(commands.Cog):
             f"**Missing attacks ({len(missing)})**: {join_names(missing) or 'None'}\n"
             "Use `attacks done` or the **✅ I attacked** button after attacking."
         )
-        return await self._send_ping(channel, f"⏰ **{label}**", embed, war=war,
-                                     view=self.view_for_phase(war))
+        return await self._send_ping(channel, f"⏰ **{label}**", embed, war=war)
 
     async def _attach_roster(self, war, guild_id, channel_id):
         """Attach the channel's team and roster for membership-aware displays."""
@@ -1810,14 +1853,14 @@ class WarTracker(commands.Cog):
         if message_id:
             try:
                 message = await channel.fetch_message(int(message_id))
-                await message.edit(embed=embed, view=self.view_for_phase(war))
+                await message.edit(embed=embed)
                 return
             except (discord.NotFound, discord.Forbidden, discord.HTTPException,
                     AttributeError, TypeError):
                 pass  # message deleted or bot lacks access -> post a fresh one
 
         try:
-            message = await channel.send(embed=embed, view=self.view_for_phase(war))
+            message = await channel.send(embed=embed)
         except (discord.HTTPException, AttributeError, TypeError) as e:
             print(f"War board could not be posted in {channel_id}: {e}")
             return
@@ -1892,14 +1935,6 @@ class WarTracker(commands.Cog):
         self.board_updated.pop(channel_id, None)
         self.missing_synced.pop(channel_id, None)
         war.update({"is_active": False, "phase": "ended", "sent_pings": sorted(sent)})
-        # The final missing list becomes the persistent warning list: one pending
-        # row per player, so staff can review it after the war and issue warnings.
-        forwarded = 0
-        try:
-            forwarded = await self._forward_missing_to_warnings(
-                war, missing, prior_entries=prior_missing)
-        except Exception as e:
-            print(f"Warning-list forward failed in {channel_id}: {e}")
         try:
             message_id = war.get("status_message_id")
             if message_id:
@@ -1909,24 +1944,52 @@ class WarTracker(commands.Cog):
                 except (discord.NotFound, discord.Forbidden, discord.HTTPException,
                         AttributeError, TypeError):
                     pass
+        except Exception as e:
+            print(f"War end board update failed in {channel_id}: {e}")
 
-            warning_line = (
-                f"**Warning list:** {forwarded} player(s) moved to pending warnings "
-                "— issue them from the dashboard's War → Warnings tab.\n"
-                if forwarded else ""
-            )
+        # Tell the staff/team the war is over first. The pending-warning forward
+        # runs only after this lead ping, so a warning is never created before
+        # the team has been told the war ended.
+        ended_message = None
+        try:
             embed = discord.Embed(
                 title="🏁 The War Has Ended!",
                 description=(
                     f"**Missing attacks ({len(missing)})**: {join_names(missing) or 'None'}\n"
-                    f"{warning_line}"
                     "Staff: start the next war with `!war defence ends <time>`."
                 ),
                 color=discord.Color.red(),
             )
-            await self._send_staff_ping(channel, embed, war)
+            ended_message = await self._send_staff_ping(channel, embed, war)
         except Exception as e:
             print(f"War end notices failed in {channel_id}: {e}")
+
+        # After the lead ping: the final missing list becomes the persistent
+        # warning list — one pending row per player, so staff can review it after
+        # the war and issue warnings from the dashboard.
+        forwarded = 0
+        try:
+            forwarded = await self._forward_missing_to_warnings(
+                war, missing, prior_entries=prior_missing)
+        except Exception as e:
+            print(f"Warning-list forward failed in {channel_id}: {e}")
+
+        # Note the result on the same message (edit, so nobody is pinged twice).
+        if forwarded and ended_message is not None:
+            try:
+                embed = discord.Embed(
+                    title="🏁 The War Has Ended!",
+                    description=(
+                        f"**Missing attacks ({len(missing)})**: {join_names(missing) or 'None'}\n"
+                        f"**Warning list:** {forwarded} player(s) moved to pending warnings "
+                        "— issue them from the dashboard's War → Warnings tab.\n"
+                        "Staff: start the next war with `!war defence ends <time>`."
+                    ),
+                    color=discord.Color.red(),
+                )
+                await ended_message.edit(embed=embed)
+            except Exception as e:
+                print(f"War end warning note failed in {channel_id}: {e}")
         return True
 
     async def _forward_missing_to_warnings(self, war, missing, prior_entries=()):
@@ -2019,7 +2082,11 @@ class WarTracker(commands.Cog):
         return forwarded
 
     async def _send_staff_ping(self, channel, embed, war=None):
-        """Ping the configured staff roles to start the next war."""
+        """Ping the configured staff roles to start the next war.
+
+        Returns the posted message when there is one, so the caller can append
+        the warning-list result without pinging staff a second time.
+        """
         try:
             role_ids = await asyncio.to_thread(get_staff_role_ids, channel.guild.id)
         except Exception:
@@ -2028,9 +2095,9 @@ class WarTracker(commands.Cog):
         if content:
             content += " The war has ended — start the next one with `!war defence ends <time>`."
             try:
-                await channel.send(content=content, embed=embed,
-                                   allowed_mentions=discord.AllowedMentions(roles=True))
-                return
+                return await channel.send(
+                    content=content, embed=embed,
+                    allowed_mentions=discord.AllowedMentions(roles=True))
             except (discord.HTTPException, AttributeError, TypeError):
                 pass
         # No staff role configured: still an announcement, so fall back to the
@@ -2042,6 +2109,7 @@ class WarTracker(commands.Cog):
             war=war,
             channel_ping=True,
         )
+        return None
 
     async def show_status(self, ctx):
         war = await get_war(ctx.channel.id)
@@ -2688,15 +2756,19 @@ class WarTracker(commands.Cog):
         Only then is a plain "attacks done" worth asking for, so finished players
         and ordinary chat are never nagged.
         """
+        return await self._owes_attacks_for(
+            message.guild.id, message.channel.id, message.author.id, war)
+
+    async def _owes_attacks_for(self, guild_id, channel_id, user_id, war):
+        """``_owes_attacks`` for a member id (reaction reports have no message)."""
         my_alias = await self._pick_alias(
-            message.guild.id, message.author.id, war.get("missing_list") or [],
+            guild_id, user_id, war.get("missing_list") or [],
             war.get("attack_counts") or {})
         if not my_alias:
             return False
-        cfg = await get_settings(message.guild.id, message.channel.id)
+        cfg = await get_settings(guild_id, channel_id)
         required = cfg["attacks_required"]
-        names = await self._player_attack_names(
-            message.guild.id, message.author.id, war, my_alias)
+        names = await self._player_attack_names(guild_id, user_id, war, my_alias)
         total = self._player_attack_total(war, names)
         return not required or total < required
 
@@ -2709,12 +2781,66 @@ class WarTracker(commands.Cog):
         try:
             await message.reply(
                 f"{message.author.mention} — I only record a plain "
-                "`attacks done` or `attacks done 4/6` message. Send that as the whole "
+                "`attacks done` or `attacks done 4` message. Send that as the whole "
                 "message and I'll log it; nothing was recorded from this one.",
                 mention_author=False,
             )
         except discord.HTTPException as e:
             print(f"Could not ask for a plain attack report in {message.channel.id}: {e}")
+
+    async def _ask_for_count(self, message):
+        """Ask a reporting player how many attacks they did, in-channel.
+
+        The question is one short line with a button; the button opens a
+        player-private modal and the line deletes itself, so the war channel is
+        left clean. Nothing is recorded until the count is submitted.
+        """
+        view = CountPromptView(self, author_id=message.author.id)
+        try:
+            sent = await message.reply(
+                f"{message.author.mention} — how many attacks have you done? "
+                "Tap **Enter count** (only you see the answer).",
+                mention_author=False,
+                view=view,
+            )
+        except (discord.HTTPException, AttributeError, TypeError) as e:
+            print(f"Could not ask for an attack count in {message.channel.id}: {e}")
+            return
+        view.prompt = sent
+
+    async def _ask_for_count_in_channel(self, channel, member):
+        """``_ask_for_count`` for a ✅ reaction, where the player has no message."""
+        view = CountPromptView(self, author_id=member.id)
+        try:
+            sent = await channel.send(
+                f"{member.mention} — how many attacks have you done? "
+                "Tap **Enter count** (only you see the answer).",
+                view=view,
+            )
+        except (discord.HTTPException, AttributeError, TypeError) as e:
+            print(f"Could not ask for an attack count in {getattr(channel, 'id', '?')}: {e}")
+            return
+        view.prompt = sent
+
+    async def _reply_then_delete(self, message, content, delay=15):
+        """Answer a mistaken report briefly, then remove the reply again."""
+        try:
+            sent = await message.reply(content, mention_author=False)
+        except (discord.HTTPException, AttributeError, TypeError) as e:
+            print(f"Could not answer an attack report in {message.channel.id}: {e}")
+            return
+
+        async def _later():
+            try:
+                await asyncio.sleep(delay)
+                await sent.delete()
+            except Exception:
+                pass
+
+        try:
+            asyncio.get_running_loop().create_task(_later())
+        except RuntimeError:
+            pass
 
     async def _record_text_report(self, message, war, reported):
         """Apply one plain "attacks done" report; return what the reply needs.
@@ -2813,49 +2939,101 @@ class WarTracker(commands.Cog):
             return
 
         plain, reported = parse_done_report(text)
+        blocked = nudge = False
+        result = None
         async with self.locks[message.channel.id]:
             war = await get_war(message.channel.id)
             if not war or not war.get("is_active"): return
-            if not plain:
+            # Attacks only count from the start of the attack phase.
+            if phase_at(to_utc(war.get("war_start")),
+                        datetime.now(timezone.utc)) != "attack":
+                blocked = True
+            elif not plain:
                 # A chat line that mentions the phrase is not a report: prompt
                 # only a member who still owes attacks, and record nothing.
                 nudge = await self._owes_attacks(message, war)
-                result = None
+            elif reported is None:
+                # No number given: ask privately instead of assuming "all done".
+                pass
             else:
-                nudge = False
                 result = await self._record_text_report(message, war, reported)
 
+        if blocked:
+            return await self._reply_then_delete(
+                message,
+                "⏳ Attacks can only be reported once the attack phase starts "
+                f"(<t:{int((to_utc(war.get('war_start')) + PHASE).timestamp())}:R>).")
         if nudge:
             return await self._ask_for_plain_report(message)
+        if plain and reported is None:
+            return await self._ask_for_count(message)
         if result is None:
             return
         my_alias, total, required, completed, was_missing = result
-
+        # Quiet acknowledgement: one reaction on the player's own report, no
+        # confirmation line in the channel.
         try:
-            reply = await message.reply(
-                f"✅ **{my_alias}**: {total}/{required} attacks recorded."
-                + (" Staff: react ❌ to undo." if completed and was_missing else ""),
-                mention_author=False,
-            )
-        except discord.HTTPException as e:
-            print(f"Could not reply to attack log in {message.channel.id}: {e}")
-            return
+            await message.add_reaction("✅")
+        except (discord.HTTPException, AttributeError, TypeError) as e:
+            print(f"Could not acknowledge an attack log in {message.channel.id}: {e}")
         if completed and was_missing:
+            # Staff can still undo a wrong report by reacting ❌ to it (the
+            # reaction listener below), keeping the channel clean otherwise.
             if len(self.done_replies) > 500:
                 self.done_replies.pop(next(iter(self.done_replies)), None)
-            self.done_replies[reply.id] = {
+            self.done_replies[message.id] = {
                 "name": my_alias,
                 "id": message.author.id,
                 "war_start": war.get("war_start"),
             }
             try:
-                await reply.add_reaction("❌")
-            except discord.HTTPException as e:
+                await message.add_reaction("❌")
+            except (discord.HTTPException, AttributeError, TypeError) as e:
                 print(f"Could not add undo reaction in {message.channel.id}: {e}")
 
     @commands.Cog.listener()
     async def on_raw_reaction_add(self, payload):
-        if payload.user_id == self.bot.user.id or str(payload.emoji) != "❌": return
+        if payload.user_id == self.bot.user.id: return
+        emoji = str(payload.emoji)
+        if emoji == "❌":
+            return await self._undo_attack_report(payload)
+        if emoji == "✅":
+            return await self._reaction_attack_report(payload)
+
+    async def _reaction_attack_report(self, payload):
+        """A ✅ on a last-12h attack reminder asks that player for their count.
+
+        Reactions are the second way of saying "attacks done" (the first is the
+        message/button). Only the attack reminders carry it: before the 12h
+        window nobody is chased, and ordinary bot messages are ignored.
+        """
+        guild = self.bot.get_guild(payload.guild_id)
+        reactor = guild.get_member(payload.user_id) if guild else None
+        channel = self.bot.get_channel(payload.channel_id)
+        if not guild or not reactor or not channel: return
+        if not await asyncio.to_thread(check_premium_status, guild.id): return
+        try:
+            message = await channel.fetch_message(payload.message_id)
+        except Exception:
+            return
+        if getattr(getattr(message, "author", None), "id", None) != self.bot.user.id:
+            return
+        content = getattr(message, "content", "") or ""
+        if not any(title in content for title in ATTACK_REMINDER_TITLES.values()):
+            return
+        async with self.locks[payload.channel_id]:
+            war = await get_war(payload.channel_id)
+            if not war or not war.get("is_active"): return
+            start = to_utc(war.get("war_start"))
+            if phase_at(start, datetime.now(timezone.utc)) != "attack": return
+            if not missing_window_open(start): return
+            if not await self._owes_attacks_for(
+                    guild.id, payload.channel_id, reactor.id, war):
+                return
+        await self._ask_for_count_in_channel(channel, reactor)
+
+    async def _undo_attack_report(self, payload):
+        """A staff ❌ on a report undoes it (a wrong completion goes back missing)."""
         entry = self.done_replies.get(payload.message_id)
         if not entry: return
         if isinstance(entry, str):
@@ -2919,8 +3097,8 @@ class WarTracker(commands.Cog):
             ),
             inline=False,
         )
-        embed.add_field(name="Public", value="`!war status` — live-style board with countdowns + ping schedule\n`!war missing list` — opens in the last 12h of the war\n`attacks done` or the **✅ I attacked** button (all attacks) or **✏️ Custom** (exact number) — uses your alias", inline=False)
-        if is_staff: embed.add_field(name="Staff", value="`!war defence ends <time>`\n`!war attack ends <time>`\n`!war cancel`\n`!war missing add|remove <alias>`\n`!war absent add|remove <alias>`\n`!war attacks <alias> <count>`\n`!war check`\n`!war board` — live updating board\n`!war set attacks <number>` · `!war set exempt on|off` — this team's war rules\n`!war set role @Role` — role pinged by this channel's announcements\n`!war warning add @user <reason>`", inline=False)
+        embed.add_field(name="Public", value="`!war status` — live-style board with countdowns + ping schedule\n`!war missing list` — opens in the last 12h of the war\n`attacks done 4` — logs 4 attacks; a bare `attacks done` opens a private \"how many?\" modal (the channel stays clean). Reports count from the start of the attack phase.\n`✅ I attacked` — rides on the 12h/6h/3h/30m reminders and asks the same count question", inline=False)
+        if is_staff: embed.add_field(name="Staff", value="`!war defence ends <time>`\n`!war attack ends <time>`\n`!war cancel`\n`!war missing add|remove <alias>`\n`!war absent add|remove <alias>`\n`!war attacks <alias> <count>` — correct a count\n`!war check`\n`!war board` — live updating board\n`!war set attacks <number>` · `!war set exempt on|off` — this team's war rules\n`!war set role @Role` — role pinged by this channel's announcements\n`!war warning add @user <reason>`\nReact ❌ to a player's report to undo it", inline=False)
         await ctx.send(embed=embed)
 
 async def setup(bot):

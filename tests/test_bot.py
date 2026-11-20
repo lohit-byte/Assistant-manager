@@ -35,6 +35,8 @@ from cogs.maze import MazeTracker
 from cogs.team import Teams
 from cogs.war import (
     AttackView,
+    CountPromptView,
+    CustomAttackModal,
     WarTracker,
     _due_pings,
     _initial_sent,
@@ -216,7 +218,9 @@ def test_attacks_done_message_is_recorded(clean_db):
                               guild=ctx.guild, channel=ctx.channel)
         run(war.on_message(message))
         assert db.one("wars", channel_id=CHANNEL)["attack_counts"]["sam"] == expected
-        assert message.replies
+        # No confirmation line in the channel: a quiet ✅ on the report instead.
+        assert message.replies == []
+        assert message.reactions == ["✅"]
         db.one("wars", channel_id=CHANNEL)["missing_list"] = [{"name": "sam"}]
 
 
@@ -262,12 +266,122 @@ def test_attacks_done_with_a_trailing_reaction_is_still_plain(clean_db):
     seed_alias(db, 900, "sam")
     seed_war(db, missing_list=[{"name": "sam"}], attack_counts={})
     ctx = make_ctx(channel_id=CHANNEL, author_id=900, display_name="Sam")
-    message = FakeMessage(content="attacks done ✅", author=ctx.author,
+    message = FakeMessage(content="attacks done 6 ✅", author=ctx.author,
                           guild=ctx.guild, channel=ctx.channel)
 
     run(war_cog().on_message(message))
 
     assert db.one("wars", channel_id=CHANNEL)["attack_counts"]["sam"] == 6
+
+
+def test_bare_attacks_done_asks_for_the_count_privately(clean_db):
+    """A numberless report asks "how many?" — it never assumes all attacks."""
+    db = clean_db
+    seed_alias(db, 900, "sam")
+    seed_war(db, missing_list=[{"name": "sam"}], attack_counts={"sam": 2})
+    ctx = make_ctx(channel_id=CHANNEL, author_id=900, display_name="Sam")
+    message = FakeMessage(content="attacks done", author=ctx.author,
+                          guild=ctx.guild, channel=ctx.channel)
+
+    run(war_cog().on_message(message))
+
+    assert db.one("wars", channel_id=CHANNEL)["attack_counts"] == {"sam": 2}
+    assert message.replies and "how many" in message.replies[0].lower()
+    view = message.reply_kwargs[0]["view"]
+    assert isinstance(view, CountPromptView) and view.prompt is not None
+
+    # Another member cannot answer someone else's report.
+    intruder = FakeInteraction(
+        user=FakeMember(5, "Other", guild=ctx.guild), guild=ctx.guild,
+        channel=ctx.channel)
+    run(view.enter_count.callback(intruder))
+    assert intruder.response.modals == []
+    assert any("Only the player" in text for text in intruder.texts)
+
+    # The reporter's button opens the private count modal.
+    interaction = FakeInteraction(user=ctx.author, guild=ctx.guild,
+                                  channel=ctx.channel)
+    run(view.enter_count.callback(interaction))
+    modal = interaction.response.modals[0]
+    assert isinstance(modal, CustomAttackModal)
+    modal.amount._value = "4"
+    run(modal.on_submit(interaction))
+
+    war = db.one("wars", channel_id=CHANNEL)
+    assert war["attack_counts"]["sam"] == 4
+    assert any(entry.get("name") == "sam" for entry in war["missing_list"])
+    assert view.prompt.deleted is True
+
+
+def test_reports_before_the_attack_phase_are_not_counted(clean_db):
+    db = clean_db
+    now = datetime.now(timezone.utc)
+    seed_alias(db, 900, "sam")
+    seed_war(db, war_start=(now - timedelta(hours=10)).isoformat(), phase="defence",
+             missing_list=[{"name": "sam"}], attack_counts={})
+    ctx = make_ctx(channel_id=CHANNEL, author_id=900, display_name="Sam")
+    message = FakeMessage(content="attacks done 6", author=ctx.author,
+                          guild=ctx.guild, channel=ctx.channel)
+
+    run(war_cog().on_message(message))
+
+    assert db.one("wars", channel_id=CHANNEL)["attack_counts"] == {}
+    assert message.replies and "attack phase starts" in message.replies[0]
+    assert message.reactions == []
+
+
+def _reaction_reminder(db, war_start_hours_ago=37, content=None):
+    seed_alias(db, 900, "sam")
+    seed_war(db, war_start=(datetime.now(timezone.utc)
+                            - timedelta(hours=war_start_hours_ago)).isoformat(),
+             missing_list=[{"name": "sam", "id": 900}], attack_counts={})
+    bot = FakeBot()
+    guild = FakeGuild(GUILD, me=FakeMember(999, "Bot", administrator=False))
+    bot.guilds.append(guild)
+    channel = guild.add_channel(FakeChannel(CHANNEL, guild=guild))
+    player = FakeMember(900, "Sam", administrator=False, guild=guild)
+    guild.members.append(player)
+    reminder = run(channel.send(
+        content=content or "⏱️ **12 hours left!** sam still to attack:"))
+    reminder.author = bot.user
+    return WarTracker(bot), channel, reminder
+
+
+def test_reacting_done_to_a_reminder_asks_for_the_count(clean_db):
+    tracker, channel, reminder = _reaction_reminder(clean_db)
+
+    run(tracker.on_raw_reaction_add(FakeReactionPayload(
+        guild_id=GUILD, channel_id=CHANNEL, message_id=reminder.id,
+        user_id=900, emoji="✅")))
+
+    # The prompt is the last channel message; nothing has been recorded yet.
+    assert "how many" in channel.messages[-1][0].lower()
+    assert isinstance(channel.sent_kwargs[-1].get("view"), CountPromptView)
+    assert clean_db.one("wars", channel_id=CHANNEL)["attack_counts"] == {}
+
+
+def test_reacting_done_before_the_12h_window_does_nothing(clean_db):
+    tracker, channel, reminder = _reaction_reminder(clean_db, war_start_hours_ago=30)
+
+    run(tracker.on_raw_reaction_add(FakeReactionPayload(
+        guild_id=GUILD, channel_id=CHANNEL, message_id=reminder.id,
+        user_id=900, emoji="✅")))
+
+    assert not any("how many" in (text or "").lower()
+                   for text, _embed in channel.messages)
+    assert clean_db.one("wars", channel_id=CHANNEL)["attack_counts"] == {}
+
+
+def test_reacting_done_to_an_unrelated_bot_message_does_nothing(clean_db):
+    tracker, channel, reminder = _reaction_reminder(
+        clean_db, content="🛡️ War board")
+
+    run(tracker.on_raw_reaction_add(FakeReactionPayload(
+        guild_id=GUILD, channel_id=CHANNEL, message_id=reminder.id,
+        user_id=900, emoji="✅")))
+
+    assert not any("how many" in (text or "").lower()
+                   for text, _embed in channel.messages)
 
 
 def test_long_message_mentioning_attacks_done_is_not_recorded(clean_db):
@@ -1036,7 +1150,7 @@ def test_war_attacks_rejects_unknown_alias(clean_db):
 def test_attack_logging_requires_an_alias(clean_db):
     db = clean_db
     now = datetime.now(timezone.utc)
-    seed_war(db, war_start=(now - timedelta(hours=1)).isoformat(),
+    seed_war(db, war_start=(now - timedelta(hours=30)).isoformat(),
              missing_list=[{"name": "bob"}], attack_counts={})
     ctx = make_ctx(channel_id=CHANNEL, display_name="Bob")
     message = FakeMessage(content="2 attacks done", author=ctx.author,
@@ -1140,7 +1254,7 @@ def test_attack_logging_prefers_the_alias_tracked_by_the_war(clean_db):
     now = datetime.now(timezone.utc)
     seed_alias(db, 1, "s4m")
     seed_alias(db, 1, "sam")
-    seed_war(db, war_start=(now - timedelta(hours=1)).isoformat(),
+    seed_war(db, war_start=(now - timedelta(hours=37)).isoformat(),
              missing_list=[{"name": "sam"}], attack_counts={})
     ctx = make_ctx(channel_id=CHANNEL)
     message = FakeMessage(content="6 attacks done", author=ctx.author,
@@ -1586,7 +1700,7 @@ def test_attacks_done_message_writes_a_war_log(clean_db):
     seed_alias(db, 900, "sam")
     seed_war(db, missing_list=[{"name": "sam"}], attack_counts={})
     ctx = make_ctx(channel_id=CHANNEL, author_id=900, display_name="Sam")
-    message = FakeMessage(content="attacks done", author=ctx.author,
+    message = FakeMessage(content="attacks done 6", author=ctx.author,
                           guild=ctx.guild, channel=ctx.channel)
 
     run(war_cog().on_message(message))
@@ -1750,20 +1864,18 @@ def test_undo_reaction_writes_a_negative_log(clean_db):
     assert channel.messages
 
 
-def test_war_board_message_carries_the_attack_view(clean_db):
+def test_war_board_message_does_not_carry_the_attack_view(clean_db):
     db = clean_db
     now = datetime.now(timezone.utc)
-    # The ✅ I attacked button is only attached during the attack phase.
+    # The ✅ I attacked button rides only on the last-12h reminder pings; the
+    # live board and the attack-started announcement stay button-free.
     seed_war(db, war_start=(now - timedelta(hours=30)).isoformat(), phase="attack")
     ctx = make_ctx(channel_id=CHANNEL)
     tracker = war_cog()
 
     run(call(WarTracker.war_group, tracker, ctx, "board"))
 
-    view = ctx.channel.sent_kwargs[-1].get("view")
-    assert view is not None
-    assert view.children[0].custom_id == "war:i_attacked"
-    assert view.timeout is None
+    assert ctx.channel.sent_kwargs[-1].get("view") is None
 
 
 def test_war_reminder_carries_the_attack_view(clean_db):
@@ -1777,6 +1889,20 @@ def test_war_reminder_carries_the_attack_view(clean_db):
     run(tracker.send_reminder(channel, war, start, "hours_12", "12h warning"))
 
     assert channel.sent_kwargs[-1].get("view") is not None
+
+
+def test_attack_started_announcement_has_no_attack_view(clean_db):
+    db = clean_db
+    now = datetime.now(timezone.utc)
+    start = now - timedelta(hours=24)
+    war = seed_war(db, war_start=start.isoformat(), missing_list=[])
+    _bot, _guild, channel = _maze_bot()
+    tracker = war_cog()
+
+    run(tracker.announce_attack(channel, start, war))
+
+    # No individual chasing before the last-12h window: no ✅ button either.
+    assert channel.sent_kwargs[-1].get("view") is None
 
 
 # ------------------------------------------------ feature: team-scoped staff
@@ -2045,7 +2171,7 @@ def test_attacks_done_message_survives_a_war_log_failure(clean_db, monkeypatch):
     seed_alias(db, 900, "sam")
     seed_war(db, missing_list=[{"name": "sam"}], attack_counts={})
     ctx = make_ctx(channel_id=CHANNEL, author_id=900, display_name="Sam")
-    message = FakeMessage(content="attacks done", author=ctx.author,
+    message = FakeMessage(content="attacks done 6", author=ctx.author,
                           guild=ctx.guild, channel=ctx.channel)
 
     def broken_log(*args, **kwargs):
@@ -2058,8 +2184,8 @@ def test_attacks_done_message_survives_a_war_log_failure(clean_db, monkeypatch):
     war = db.one("wars", channel_id=CHANNEL)
     assert war["attack_counts"] == {"sam": 6}
     assert war["missing_list"] == []
-    assert message.replies
-    assert "6/6" in message.replies[-1]
+    # ✅ acknowledges the report; ❌ lets staff undo a wrong completion.
+    assert message.reactions == ["✅", "❌"]
 
 
 class _BrokenTableDB:
@@ -2080,7 +2206,7 @@ def test_attacks_done_survives_a_missing_war_logs_table(clean_db, monkeypatch):
     seed_alias(db, 900, "sam")
     seed_war(db, missing_list=[{"name": "sam"}], attack_counts={})
     ctx = make_ctx(channel_id=CHANNEL, author_id=900, display_name="Sam")
-    message = FakeMessage(content="attacks done", author=ctx.author,
+    message = FakeMessage(content="attacks done 6", author=ctx.author,
                           guild=ctx.guild, channel=ctx.channel)
     monkeypatch.setattr("cogs.war.supabase", _BrokenTableDB(db, "war_logs"))
 
@@ -2088,7 +2214,7 @@ def test_attacks_done_survives_a_missing_war_logs_table(clean_db, monkeypatch):
 
     war = db.one("wars", channel_id=CHANNEL)
     assert war["attack_counts"] == {"sam": 6}
-    assert message.replies and "6/6" in message.replies[-1]
+    assert message.reactions == ["✅", "❌"]
 
 
 def test_war_set_role_survives_a_team_sync_failure(clean_db, monkeypatch):

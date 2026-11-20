@@ -26,20 +26,23 @@ command).
 * **Dynamic Timers:** 48-hour phase timers (Defense & Attack) managed via Discord commands.
 * **Compulsory self-reporting (last 12h):** the bot cannot see in-game attacks. The missing list is
   deliberately **silent through defence and the first 12h of attack** — a fresh war no longer starts
-  with the whole roster on it. In the **last 12h of the war** it auto-fills with every aliased player
-  on the team roster (or every alias in the server when no team is linked) who is still short of the
-  required count, and a player drops off the moment they report with `attacks done`, the
-  **✅ I attacked** button, or **✏️ Custom**. A downward correction puts them back. A player added to
-  the roster mid-window starts being chased automatically, and a longer message that merely mentions
-  the phrase is not counted — the bot tags the player and reacts ❓ so they resend it cleanly. Players
-  who already met the requirement are never put back on the missing list. Before the window the board
-  says when the list opens and `!war missing` explains there is nothing to add yet. Staff can still
-  remove a player by hand; the removal is remembered so the sync does not re-add them (use the absence
-  channel for a player who is away). The alias table is the membership source: deleting an alias (from
-  the dashboard, `!alias prune`, or the Supabase table editor) drops that player from the live war
-  lists instead of chasing them, and an alias renamed outside the dashboard is relabelled with its
-  attack counts folded onto the new name, so pings and the war-end warning list always match the
-  current team.
+  with the whole roster on it. Reporting counts **from the start of the attack phase**, and a bare
+  `attacks done` never assumes "all done": the bot asks how many in a private in-channel modal, while
+  `attacks done 4` (or `4 attacks done`) logs 4 straight away. The count is acknowledged with a ✅ on
+  the player's own message; no confirmation line is posted, so the channel stays clean. In the
+  **last 12h of the war** the missing list auto-fills with every aliased player on the team roster
+  (or every alias in the server when no team is linked) who is still short of the required count, and
+  a player drops off the moment they report their required count. A downward correction puts them
+  back. A player added to the roster mid-window starts being chased automatically, and a longer
+  message that merely mentions the phrase is not counted — the bot tags the player and reacts ❓ so
+  they resend it cleanly. Players who already met the requirement are never put back on the missing
+  list. Before the window the board says when the list opens and `!war missing` explains there is
+  nothing to add yet. Staff can still remove a player by hand; the removal is remembered so the sync
+  does not re-add them (use the absence channel for a player who is away). The alias table is the
+  membership source: deleting an alias (from the dashboard, `!alias prune`, or the Supabase table
+  editor) drops that player from the live war lists instead of chasing them, and an alias renamed
+  outside the dashboard is relabelled with its attack counts folded onto the new name, so pings and
+  the war-end warning list always match the current team.
 * **Absence channel (excused):** link an **Absence channel ID** in Server setup. Members (or staff)
   post one absence per line as `alias 19 Nov - 21 Nov` — times are optional
   (`sam 19 Nov 18:00 to 21 Nov 22:00`), aliases may contain spaces, several aliases can share a
@@ -60,7 +63,14 @@ command).
   war; staff click **Issue warning** on a row and the bot posts the existing one-player warning ping
   in that team's war channel — even after the war clock has ended. The row then shows as **Warned**.
   Manual warnings recorded from the dashboard or `!warning add` keep working alongside it.
-* **One-tap "I attacked":** A persistent button on the live board, phase announcement and reminders; every tap is recorded in `war_logs` and removes the player from the missing list at the required count.
+* **Private count prompt:** a bare `attacks done`, a ✅ reaction on a 12h/6h/3h/30m attack reminder,
+  or the **✅ I attacked** button opens a private modal asking how many attacks the player did — the
+  answer is recorded in `war_logs` and the player drops off the missing list at the required count.
+  The prompt auto-deletes; only the reporting player can answer it. Staff undo a wrong report with ❌
+  or `!war attacks <alias> <count>`.
+* **Warning forward after the war-end ping:** the missing list is closed out and every still-missing
+  player is moved to the persistent **Pending** warning list only after the war-end lead ping has gone
+  out, so staff are told first and the warning rows appear right after.
 * **Approval Workflows:** Staff can approve/reject player self-logged attacks.
 * **Warning System:** Issue and track warnings with automatic DM notifications to players.
 
