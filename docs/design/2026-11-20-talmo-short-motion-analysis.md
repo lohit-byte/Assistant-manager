@@ -481,9 +481,13 @@ Committed in `docs/design/reference/talmo-short/`:
 | `stills/planner-detail.jpg` | Planner board close-up |
 | `stills/reports.jpg` | Reports overview |
 | `stills/dark-reveal.jpg` | circular wipe into dark theme |
+| `short-720p.mp4` | source video as supplied (720 × 1280, 30 fps, with audio) |
 
-Local-only (`.local/reference/talmo-short/`, gitignored): `short.mp4` (4.7 MB) and the full
-1080 px frame dump at 4 fps.
+The rebuild specification for applying this study to the dashboard is saved at
+[`2026-11-20-talmo-dashboard-rebuild-brief.md`](2026-11-20-talmo-dashboard-rebuild-brief.md).
+
+Local-only (`.local/reference/talmo-short/`, gitignored): `short.mp4` (1080 p, silent) and the
+full 1080 px frame dump at 4 fps.
 
 Reproduce the dump:
 

@@ -20,9 +20,17 @@ Reference film for the motion analysis in
 | `stills/planner-detail.jpg` | Planner schedule board close-up (7.0 s) |
 | `stills/reports.jpg` | Reports screen (10.0 s) |
 | `stills/dark-reveal.jpg` | Circular wipe into dark theme (14.6 s) |
+| `short-720p.mp4` | Source video as supplied (720 × 1280, 30 fps, with audio) |
 
-The full video and the 1080 px frame dump are local-only:
+The 1080 px 60 fps silent source and the full 1080 px frame dump are local-only:
 `.local/reference/talmo-short/` (gitignored, per the repo’s `.local/` convention).
+
+## Queued rebuild brief
+
+The dashboard rebuild specification that goes with this reference is saved at
+[`../../2026-11-20-talmo-dashboard-rebuild-brief.md`](../../2026-11-20-talmo-dashboard-rebuild-brief.md).
+It is a queued task, not implemented yet — read it before starting the Studio / Planner / Reports
+pass.
 
 ## What this reference is for
 

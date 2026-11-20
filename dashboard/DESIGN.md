@@ -3,6 +3,11 @@
 Planning artifact for the landing page and app shell redesign. Written before the build so later
 passes stay consistent. The critic never sees this file.
 
+> **Queued reference for the next pass:** the Talmo studio-dashboard study and its full rebuild
+> brief are saved in [`docs/design/2026-11-20-talmo-short-motion-analysis.md`](../docs/design/2026-11-20-talmo-short-motion-analysis.md)
+> and [`docs/design/2026-11-20-talmo-dashboard-rebuild-brief.md`](../docs/design/2026-11-20-talmo-dashboard-rebuild-brief.md).
+> Read both before starting the Studio / Planner / Reports work.
+
 ## Brief
 
 - **Subject.** Legends Assistant, a Discord bot and web dashboard for Monster Legends alliances.
