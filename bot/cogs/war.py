@@ -701,12 +701,12 @@ class CustomAttackModal(discord.ui.Modal, title="How many attacks?"):
 
 
 class CountPromptView(discord.ui.View):
-    """Short-lived "how many attacks?" prompt under a player's report.
+    """Short-lived "how many attacks?" prompt for a ✅ tap on a reminder.
 
-    Only the reporting player may open the private count modal. The prompt
+    Only the player who tapped may open the private count modal. The prompt
     deletes itself on timeout or once the answer is submitted, so the channel is
-    left clean; if it expires unanswered the player can just send
-    ``attacks done 4``.
+    left clean; the plain ``attacks done`` message needs no prompt (it credits
+    the full requirement straight away).
     """
 
     def __init__(self, cog=None, author_id=None):
@@ -1255,18 +1255,26 @@ class WarTracker(commands.Cog):
         return (" ".join(parts) if parts else None), allowed
 
     async def _send_ping(self, channel, content, embed=None, war=None, allow_users=False,
-                         channel_ping=True, view=None, role_ping=True):
+                         channel_ping=True, view=None, role_ping=True, reaction=None):
         prefix, allowed = self._announcement_mentions(
             channel, war, allow_users=allow_users, channel_ping=channel_ping,
             role_ping=role_ping)
         if prefix:
             content = f"{prefix} {content}" if content else prefix
         try:
-            await channel.send(content=content, embed=embed, allowed_mentions=allowed, view=view)
-            return True
+            message = await channel.send(content=content, embed=embed,
+                                         allowed_mentions=allowed, view=view)
         except (discord.HTTPException, AttributeError, TypeError) as e:
             print(f"War announcement failed in {getattr(channel, 'id', '?')}: {e}")
             return False
+        if reaction:
+            # The reaction is a one-tap "I attacked" on the reminder itself so a
+            # player never has to remember the command or find the button.
+            try:
+                await message.add_reaction(reaction)
+            except (discord.HTTPException, AttributeError, TypeError) as e:
+                print(f"War reminder reaction failed in {getattr(channel, 'id', '?')}: {e}")
+        return True
 
     async def _warning_ping_loop(self):
         """Drain dashboard "send warning ping" requests for every server's wars."""
@@ -1668,7 +1676,7 @@ class WarTracker(commands.Cog):
             return await self._send_ping(
                 channel, content, embed, war=war,
                 allow_users=tagged, channel_ping=False, role_ping=False,
-                view=self.attack_view,
+                view=self.attack_view, reaction="✅",
             )
 
         missing = _sort_entries(war.get("missing_list") or [])
@@ -2788,28 +2796,12 @@ class WarTracker(commands.Cog):
         except discord.HTTPException as e:
             print(f"Could not ask for a plain attack report in {message.channel.id}: {e}")
 
-    async def _ask_for_count(self, message):
-        """Ask a reporting player how many attacks they did, in-channel.
-
-        The question is one short line with a button; the button opens a
-        player-private modal and the line deletes itself, so the war channel is
-        left clean. Nothing is recorded until the count is submitted.
-        """
-        view = CountPromptView(self, author_id=message.author.id)
-        try:
-            sent = await message.reply(
-                f"{message.author.mention} — how many attacks have you done? "
-                "Tap **Enter count** (only you see the answer).",
-                mention_author=False,
-                view=view,
-            )
-        except (discord.HTTPException, AttributeError, TypeError) as e:
-            print(f"Could not ask for an attack count in {message.channel.id}: {e}")
-            return
-        view.prompt = sent
-
     async def _ask_for_count_in_channel(self, channel, member):
-        """``_ask_for_count`` for a ✅ reaction, where the player has no message."""
+        """Ask a player who tapped ✅ on a reminder how many attacks they did.
+
+        Their tap is the report (there is no message to reply to), so the
+        question is a short channel line with a player-private modal behind it.
+        """
         view = CountPromptView(self, author_id=member.id)
         try:
             sent = await channel.send(
@@ -2953,8 +2945,11 @@ class WarTracker(commands.Cog):
                 # only a member who still owes attacks, and record nothing.
                 nudge = await self._owes_attacks(message, war)
             elif reported is None:
-                # No number given: ask privately instead of assuming "all done".
-                pass
+                # A bare "attacks done" means the player finished: credit the
+                # whole requirement straight away. Waiting for a modal answer
+                # left players who assumed the message was enough off the count
+                # (and on the missing list) — the plain form always counts now.
+                result = await self._record_text_report(message, war, None)
             else:
                 result = await self._record_text_report(message, war, reported)
 
@@ -2965,8 +2960,6 @@ class WarTracker(commands.Cog):
                 f"(<t:{int((to_utc(war.get('war_start')) + PHASE).timestamp())}:R>).")
         if nudge:
             return await self._ask_for_plain_report(message)
-        if plain and reported is None:
-            return await self._ask_for_count(message)
         if result is None:
             return
         my_alias, total, required, completed, was_missing = result
@@ -3001,11 +2994,13 @@ class WarTracker(commands.Cog):
             return await self._reaction_attack_report(payload)
 
     async def _reaction_attack_report(self, payload):
-        """A ✅ on a last-12h attack reminder asks that player for their count.
+        """A ✅ tapped on a last-12h attack reminder asks that player for their count.
 
-        Reactions are the second way of saying "attacks done" (the first is the
-        message/button). Only the attack reminders carry it: before the 12h
-        window nobody is chased, and ordinary bot messages are ignored.
+        The bot attaches the ✅ to every attack reminder, so the reaction is the
+        one-tap way of saying "attacks done" (the others are the message and the
+        button). Only reminders carry it: before the 12h window nobody is chased,
+        and ordinary bot messages are ignored. A player who already met the
+        requirement is never asked again.
         """
         guild = self.bot.get_guild(payload.guild_id)
         reactor = guild.get_member(payload.user_id) if guild else None
@@ -3097,7 +3092,7 @@ class WarTracker(commands.Cog):
             ),
             inline=False,
         )
-        embed.add_field(name="Public", value="`!war status` — live-style board with countdowns + ping schedule\n`!war missing list` — opens in the last 12h of the war\n`attacks done 4` — logs 4 attacks; a bare `attacks done` opens a private \"how many?\" modal (the channel stays clean). Reports count from the start of the attack phase.\n`✅ I attacked` — rides on the 12h/6h/3h/30m reminders and asks the same count question", inline=False)
+        embed.add_field(name="Public", value="`!war status` — live-style board with countdowns + ping schedule\n`!war missing list` — opens in the last 12h of the war\n`attacks done` — logs your full required attacks straight away; `attacks done 4` logs exactly 4 (a lower count keeps you on the missing list). Reports count from the start of the attack phase.\n`✅ I attacked` — rides on the 12h/6h/3h/30m reminders (button or ✅ reaction) and asks your count in a private modal", inline=False)
         if is_staff: embed.add_field(name="Staff", value="`!war defence ends <time>`\n`!war attack ends <time>`\n`!war cancel`\n`!war missing add|remove <alias>`\n`!war absent add|remove <alias>`\n`!war attacks <alias> <count>` — correct a count\n`!war check`\n`!war board` — live updating board\n`!war set attacks <number>` · `!war set exempt on|off` — this team's war rules\n`!war set role @Role` — role pinged by this channel's announcements\n`!war warning add @user <reason>`\nReact ❌ to a player's report to undo it", inline=False)
         await ctx.send(embed=embed)
 

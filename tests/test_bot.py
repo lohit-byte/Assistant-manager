@@ -274,43 +274,31 @@ def test_attacks_done_with_a_trailing_reaction_is_still_plain(clean_db):
     assert db.one("wars", channel_id=CHANNEL)["attack_counts"]["sam"] == 6
 
 
-def test_bare_attacks_done_asks_for_the_count_privately(clean_db):
-    """A numberless report asks "how many?" — it never assumes all attacks."""
+def test_bare_attacks_done_credits_the_full_requirement(clean_db):
+    """A numberless report means "I finished": credit the requirement at once.
+
+    Regression: a bare ``attacks done`` used to only open a count prompt; a
+    player who assumed the message was enough stayed at 0 attacks and was
+    forwarded to the missing/warning list at war end (the FBW Lofty report).
+    """
     db = clean_db
     seed_alias(db, 900, "sam")
-    seed_war(db, missing_list=[{"name": "sam"}], attack_counts={"sam": 2})
+    seed_war(db, missing_list=[{"name": "sam"}, {"name": "bob"}], attack_counts={})
     ctx = make_ctx(channel_id=CHANNEL, author_id=900, display_name="Sam")
-    message = FakeMessage(content="attacks done", author=ctx.author,
+    message = FakeMessage(content="Attacks done", author=ctx.author,
                           guild=ctx.guild, channel=ctx.channel)
 
     run(war_cog().on_message(message))
 
-    assert db.one("wars", channel_id=CHANNEL)["attack_counts"] == {"sam": 2}
-    assert message.replies and "how many" in message.replies[0].lower()
-    view = message.reply_kwargs[0]["view"]
-    assert isinstance(view, CountPromptView) and view.prompt is not None
-
-    # Another member cannot answer someone else's report.
-    intruder = FakeInteraction(
-        user=FakeMember(5, "Other", guild=ctx.guild), guild=ctx.guild,
-        channel=ctx.channel)
-    run(view.enter_count.callback(intruder))
-    assert intruder.response.modals == []
-    assert any("Only the player" in text for text in intruder.texts)
-
-    # The reporter's button opens the private count modal.
-    interaction = FakeInteraction(user=ctx.author, guild=ctx.guild,
-                                  channel=ctx.channel)
-    run(view.enter_count.callback(interaction))
-    modal = interaction.response.modals[0]
-    assert isinstance(modal, CustomAttackModal)
-    modal.amount._value = "4"
-    run(modal.on_submit(interaction))
-
     war = db.one("wars", channel_id=CHANNEL)
-    assert war["attack_counts"]["sam"] == 4
-    assert any(entry.get("name") == "sam" for entry in war["missing_list"])
-    assert view.prompt.deleted is True
+    assert war["attack_counts"] == {"sam": 6}
+    assert war["missing_list"] == [{"name": "bob"}]
+    # Quiet acknowledgement on the report; no count question, no reply line.
+    # ❌ is the staff undo (the player was on the missing list).
+    assert message.replies == []
+    assert message.reactions == ["✅", "❌"]
+    log = db.rows("war_logs")[-1]
+    assert (log["player_name"], log["attacks"], log["source"]) == ("sam", 6, "self")
 
 
 def test_reports_before_the_attack_phase_are_not_counted(clean_db):
@@ -349,6 +337,7 @@ def _reaction_reminder(db, war_start_hours_ago=37, content=None):
 
 def test_reacting_done_to_a_reminder_asks_for_the_count(clean_db):
     tracker, channel, reminder = _reaction_reminder(clean_db)
+    player = tracker.bot.get_guild(GUILD).get_member(900)
 
     run(tracker.on_raw_reaction_add(FakeReactionPayload(
         guild_id=GUILD, channel_id=CHANNEL, message_id=reminder.id,
@@ -356,8 +345,31 @@ def test_reacting_done_to_a_reminder_asks_for_the_count(clean_db):
 
     # The prompt is the last channel message; nothing has been recorded yet.
     assert "how many" in channel.messages[-1][0].lower()
-    assert isinstance(channel.sent_kwargs[-1].get("view"), CountPromptView)
+    view = channel.sent_kwargs[-1].get("view")
+    assert isinstance(view, CountPromptView) and view.prompt is not None
     assert clean_db.one("wars", channel_id=CHANNEL)["attack_counts"] == {}
+
+    # Another member cannot answer someone else's count question.
+    intruder = FakeInteraction(
+        user=FakeMember(5, "Other", guild=player.guild), guild=player.guild,
+        channel=channel)
+    run(view.enter_count.callback(intruder))
+    assert intruder.response.modals == []
+    assert any("Only the player" in text for text in intruder.texts)
+
+    # The reporter's count is taken privately; answering the requirement drops
+    # them off the missing list.
+    interaction = FakeInteraction(user=player, guild=player.guild, channel=channel)
+    run(view.enter_count.callback(interaction))
+    modal = interaction.response.modals[0]
+    assert isinstance(modal, CustomAttackModal)
+    modal.amount._value = "6"
+    run(modal.on_submit(interaction))
+
+    war = clean_db.one("wars", channel_id=CHANNEL)
+    assert war["attack_counts"]["sam"] == 6
+    assert war["missing_list"] == []
+    assert view.prompt.deleted is True
 
 
 def test_reacting_done_before_the_12h_window_does_nothing(clean_db):
@@ -1889,6 +1901,8 @@ def test_war_reminder_carries_the_attack_view(clean_db):
     run(tracker.send_reminder(channel, war, start, "hours_12", "12h warning"))
 
     assert channel.sent_kwargs[-1].get("view") is not None
+    # One-tap "I attacked": the ✅ is attached to the reminder itself.
+    assert channel.sent_messages[-1].reactions == ["✅"]
 
 
 def test_attack_started_announcement_has_no_attack_view(clean_db):
@@ -1903,6 +1917,7 @@ def test_attack_started_announcement_has_no_attack_view(clean_db):
 
     # No individual chasing before the last-12h window: no ✅ button either.
     assert channel.sent_kwargs[-1].get("view") is None
+    assert channel.sent_messages[-1].reactions == []
 
 
 # ------------------------------------------------ feature: team-scoped staff
