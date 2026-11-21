@@ -274,8 +274,13 @@ def test_attacks_done_with_a_trailing_reaction_is_still_plain(clean_db):
     assert db.one("wars", channel_id=CHANNEL)["attack_counts"]["sam"] == 6
 
 
-def test_bare_attacks_done_asks_the_player_privately(clean_db):
-    """A numberless report is a claim, not a count: ask privately, never assume 6."""
+def test_bare_attacks_done_asks_for_the_count_and_never_assumes_6(clean_db):
+    """A numberless report is a claim, not a count: ask, never assume the maximum.
+
+    A plain channel message cannot get an ephemeral reply from Discord, so the
+    question is one channel line whose button opens the player-private modal.
+    DMs stay untouched (they are for pass/billing notices only).
+    """
     db = clean_db
     seed_alias(db, 900, "sam")
     seed_war(db, missing_list=[{"name": "sam"}], attack_counts={})
@@ -286,13 +291,12 @@ def test_bare_attacks_done_asks_the_player_privately(clean_db):
 
     run(war_cog().on_message(message))
 
-    # Nothing is recorded until the player answers.
+    # Nothing is recorded until the player answers, and no DM is sent.
     assert db.one("wars", channel_id=CHANNEL)["attack_counts"] == {}
-    # The question is a real DM, not a channel message that scrolls away.
-    assert player.dms and "how many attacks" in player.dms[-1][0].lower()
-    view = player.dm_kwargs[-1]["view"]
+    assert player.dms == []
+    assert "how many attacks" in ctx.channel.sent_messages[-1].content.lower()
+    view = ctx.channel.sent_kwargs[-1]["view"]
     assert isinstance(view, CountPromptView) and view.author_id == 900
-    assert message.replies == [] and message.reactions == []
 
     # Another member cannot answer someone else's count question.
     intruder = FakeInteraction(
@@ -302,7 +306,7 @@ def test_bare_attacks_done_asks_the_player_privately(clean_db):
     assert intruder.response.modals == []
     assert any("Only the player" in text for text in intruder.texts)
 
-    # The player's own answer is recorded; the requirement count clears the list.
+    # The player's own answer is recorded; a partial count stays missing.
     interaction = FakeInteraction(user=player, guild=ctx.guild, channel=ctx.channel)
     run(view.enter_count.callback(interaction))
     modal = interaction.response.modals[0]
@@ -316,30 +320,43 @@ def test_bare_attacks_done_asks_the_player_privately(clean_db):
     assert view.prompt.deleted is True
 
 
-def test_bare_attacks_done_falls_back_to_channel_when_dms_are_closed(
-        clean_db, monkeypatch):
-    import discord
-
+def test_attack_button_asks_privately_with_an_ephemeral_message(clean_db):
+    """The reminder button is an interaction, so the count question is private."""
     db = clean_db
     seed_alias(db, 900, "sam")
     seed_war(db, missing_list=[{"name": "sam"}], attack_counts={})
-    ctx = make_ctx(channel_id=CHANNEL, author_id=900, display_name="Sam")
-    player = ctx.author
+    guild = FakeGuild(GUILD, me=FakeMember(999, "Bot", administrator=False))
+    channel = guild.add_channel(FakeChannel(CHANNEL, guild=guild))
+    player = FakeMember(900, "Sam", administrator=False, guild=guild)
+    tracker = war_cog()
 
-    async def closed_dms(content=None, **kwargs):
-        raise discord.Forbidden(types.SimpleNamespace(status=403, reason="Forbidden"),
-                                "Cannot send messages to this user")
+    async def make_view():
+        return tracker.attack_view
 
-    monkeypatch.setattr(player, "send", closed_dms)
-    message = FakeMessage(content="attacks done", author=player,
-                          guild=ctx.guild, channel=ctx.channel)
+    view = run(make_view())
 
-    run(war_cog().on_message(message))
+    interaction = FakeInteraction(user=player, guild=guild, channel=channel)
+    run(view.i_attacked.callback(interaction))
 
+    # Only the presser sees the question; the bot records nothing yet.
+    assert interaction.response.ephemeral == [True]
+    assert "how many attacks" in interaction.texts[0].lower()
+    prompt_view = interaction.response.kwargs[0]["view"]
+    assert isinstance(prompt_view, CountPromptView)
     assert db.one("wars", channel_id=CHANNEL)["attack_counts"] == {}
-    assert "how many attacks" in ctx.channel.sent_messages[-1].content.lower()
-    view = ctx.channel.sent_kwargs[-1]["view"]
-    assert isinstance(view, CountPromptView)
+    assert player.dms == []
+
+    # The private Enter count button opens the modal and 6 clears the list.
+    answer = FakeInteraction(user=player, guild=guild, channel=channel)
+    run(prompt_view.enter_count.callback(answer))
+    modal = answer.response.modals[0]
+    assert isinstance(modal, CustomAttackModal)
+    modal.amount._value = "6"
+    run(modal.on_submit(answer))
+
+    war = db.one("wars", channel_id=CHANNEL)
+    assert war["attack_counts"]["sam"] == 6
+    assert war["missing_list"] == []
 
 
 def test_reports_before_the_attack_phase_are_not_counted(clean_db):
@@ -384,9 +401,11 @@ def test_reacting_done_to_a_reminder_asks_for_the_count(clean_db):
         guild_id=GUILD, channel_id=CHANNEL, message_id=reminder.id,
         user_id=900, emoji="✅")))
 
-    # The question arrives as a private DM; nothing has been recorded yet.
-    assert player.dms and "how many attacks" in player.dms[-1][0].lower()
-    view = player.dm_kwargs[-1].get("view")
+    # A raw reaction cannot get an ephemeral reply, so the question is a channel
+    # line whose button opens the player-private modal; nothing recorded yet.
+    assert not player.dms
+    assert "how many attacks" in channel.sent_messages[-1].content.lower()
+    view = channel.sent_kwargs[-1].get("view")
     assert isinstance(view, CountPromptView) and view.prompt is not None
     assert clean_db.one("wars", channel_id=CHANNEL)["attack_counts"] == {}
 

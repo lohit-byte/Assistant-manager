@@ -704,10 +704,12 @@ class CustomAttackModal(discord.ui.Modal, title="How many attacks?"):
 class CountPromptView(discord.ui.View):
     """How many attacks did you do? A prompt for a bare report or a ✅ tap.
 
-    Only the player being asked may open the private count modal. The question is
-    sent as a DM first, so it is a real private message that does not scroll away
-    with the war channel; if DMs are closed it falls back to a short channel line.
-    Nothing is recorded until the count is submitted — the bot never assumes 6.
+    Only the player being asked may open the private count modal. A button press
+    (an interaction) gets the question as an ephemeral message only that player
+    can see; a typed ``attacks done`` or a raw reaction cannot carry an ephemeral
+    reply in Discord, so the same one-line question is posted in the war channel
+    and the answer stays private behind the modal. Nothing is recorded until the
+    count is submitted — the bot never assumes 6.
     """
 
     def __init__(self, cog=None, author_id=None):
@@ -742,10 +744,10 @@ class CountPromptView(discord.ui.View):
 class AttackView(discord.ui.View):
     """The persistent attack button attached to the last-12h reminder pings.
 
-    ``✅ I attacked`` no longer assumes "all attacks": it opens the private
-    "how many attacks?" modal so partial counts are recorded correctly.
-    ``✏️ Custom`` is kept for reminder messages posted before that change and
-    opens the same modal.
+    ``✅ I attacked`` no longer assumes "all attacks": it sends the player an
+    ephemeral "how many attacks have you done?" question, private to them, and
+    the button there opens the count modal so partial counts are recorded
+    correctly. ``✏️ Custom`` does the same.
 
     ``timeout=None`` plus the fixed ``custom_id`` values let Discord re-attach
     presses to buttons on a reminder that was posted before a bot restart, as
@@ -760,13 +762,15 @@ class AttackView(discord.ui.View):
                        custom_id="war:i_attacked")
     async def i_attacked(self, interaction, button):
         if self.cog is not None:
-            await interaction.response.send_modal(CustomAttackModal(self.cog))
+            await self.cog._ask_for_count(
+                interaction.user, interaction.channel, interaction=interaction)
 
     @discord.ui.button(label="✏️ Custom", style=discord.ButtonStyle.secondary,
                        custom_id="war:custom_attacks")
     async def custom_attacks(self, interaction, button):
         if self.cog is not None:
-            await interaction.response.send_modal(CustomAttackModal(self.cog))
+            await self.cog._ask_for_count(
+                interaction.user, interaction.channel, interaction=interaction)
 
 
 class WarTracker(commands.Cog):
@@ -2242,10 +2246,10 @@ class WarTracker(commands.Cog):
     async def _handle_attack_press(self, interaction, count=None):
         """Record attacks for the presser.
 
-        ``count=None`` is the "✅ I attacked" button: all required attacks
-        (+6 by default) are marked done. An int is the "✏️ Custom" pop-up: the
-        player's exact total, capped at the requirement (a lower number is a
-        correction and puts them back on the missing list).
+        ``count=None`` marks all required attacks done (legacy helper path; the
+        reminder buttons ask for the number first). An int is the pop-up's exact
+        total, capped at the requirement (a lower number is a correction and puts
+        them back on the missing list).
         """
         try:
             guild = getattr(interaction, "guild", None)
@@ -2799,34 +2803,32 @@ class WarTracker(commands.Cog):
         except discord.HTTPException as e:
             print(f"Could not ask for a plain attack report in {message.channel.id}: {e}")
 
-    async def _ask_for_count(self, member, channel):
-        """Ask one player privately how many attacks they did.
+    async def _ask_for_count(self, member, channel, interaction=None):
+        """Ask one player how many attacks they did — never assume the maximum.
 
-        Used for a bare ``attacks done`` and for a ✅ tap on a reminder. The
-        number always comes from the player — the bot never assumes the
-        requirement was met. A DM goes out first (a true private message the
-        player cannot miss among channel traffic); if their DMs are closed, the
-        same question is posted in the war channel with a button that opens a
-        player-private modal. Nothing is recorded until the count is submitted.
+        A button press is an interaction, so the question is an ephemeral
+        message only that player can see. A typed ``attacks done`` or a raw ✅
+        reaction cannot carry an ephemeral reply in Discord: for those the same
+        one-line question is posted in the war channel and the answer stays
+        private behind the modal. Nothing is recorded until the count is
+        submitted. DMs are never used here — they are reserved for pass/billing
+        notices.
         """
         view = CountPromptView(self, author_id=member.id)
         question = ("How many attacks have you done? "
                     "Tap **Enter count** — only you see the answer.")
-        channel_id = getattr(channel, "id", None)
-        if channel_id is not None:
-            question += f"\nWar channel: <#{channel_id}>"
-        try:
-            sent = await member.send(question, view=view)
-        except (discord.HTTPException, AttributeError, TypeError) as e:
-            print(f"Could not DM an attack count to {getattr(member, 'id', '?')}: {e}")
-        else:
-            view.prompt = sent
+        if interaction is not None:
+            try:
+                await interaction.response.send_message(
+                    question, ephemeral=True, view=view)
+            except (discord.HTTPException, AttributeError, TypeError) as e:
+                print(f"Could not show the private attack prompt: {e}")
             return
         try:
-            sent = await channel.send(
-                f"{member.mention} — {question}", view=view)
+            sent = await channel.send(f"{member.mention} — {question}", view=view)
         except (discord.HTTPException, AttributeError, TypeError) as e:
-            print(f"Could not ask for an attack count in {channel_id or '?'}: {e}")
+            print(f"Could not ask for an attack count in "
+                  f"{getattr(channel, 'id', '?')}: {e}")
             return
         view.prompt = sent
 
@@ -3014,9 +3016,10 @@ class WarTracker(commands.Cog):
 
         The bot attaches the ✅ to every attack reminder, so the reaction is the
         one-tap way of saying "attacks done" (the others are the message and the
-        button). The count question goes to the player privately — never assumed.
-        Only reminders carry it: before the 12h window nobody is chased, and
-        ordinary bot messages are ignored.
+        button). A raw reaction cannot carry an ephemeral reply in Discord, so the
+        question is one channel line; only the count itself stays private in the
+        modal. Only reminders carry it: before the 12h window nobody is chased,
+        and ordinary bot messages are ignored.
         """
         guild = self.bot.get_guild(payload.guild_id)
         reactor = guild.get_member(payload.user_id) if guild else None
@@ -3108,7 +3111,7 @@ class WarTracker(commands.Cog):
             ),
             inline=False,
         )
-        embed.add_field(name="Public", value="`!war status` — live-style board with countdowns + ping schedule\n`!war missing list` — opens in the last 12h of the war\n`attacks done` — the bot DMs you privately asking how many attacks you did (nothing recorded until you answer; never assumes 6). `attacks done 4` logs exactly 4 and a lower count keeps you on the missing list. Reports count from the start of the attack phase.\n`✅ I attacked` — rides on the 12h/6h/3h/30m reminders (button or ✅ reaction) and asks your count privately", inline=False)
+        embed.add_field(name="Public", value="`!war status` — live-style board with countdowns + ping schedule\n`!war missing list` — opens in the last 12h of the war\n`attacks done` — the bot asks how many attacks you did (nothing recorded until you answer; never assumes 6; only you see the answer in the modal). `attacks done 4` logs exactly 4 and a lower count keeps you on the missing list. Reports count from the start of the attack phase.\n`✅ I attacked` — on the 12h/6h/3h/30m reminders it shows you a private count question (a ✅ reaction posts the same question in channel; only your answer stays private)", inline=False)
         if is_staff: embed.add_field(name="Staff", value="`!war defence ends <time>`\n`!war attack ends <time>`\n`!war cancel`\n`!war missing add|remove <alias>`\n`!war absent add|remove <alias>`\n`!war attacks <alias> <count>` — correct a count\n`!war check`\n`!war board` — live updating board\n`!war set attacks <number>` · `!war set exempt on|off` — this team's war rules\n`!war set role @Role` — role pinged by this channel's announcements\n`!war warning add @user <reason>`\nReact ❌ to a player's report to undo it", inline=False)
         await ctx.send(embed=embed)
 

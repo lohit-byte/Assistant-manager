@@ -27,9 +27,9 @@ command).
 * **Compulsory self-reporting (last 12h):** the bot cannot see in-game attacks. The missing list is
   deliberately **silent through defence and the first 12h of attack** — a fresh war no longer starts
   with the whole roster on it. Reporting counts **from the start of the attack phase**: a bare
-  `attacks done` never assumes "all done" — the bot DMs the player privately asking how many attacks
-  they did, while `attacks done 4` (or `4 attacks done`) logs 4 straight away. Nothing is recorded
-  until the player answers; the count is acknowledged with a ✅ on
+  `attacks done` never assumes "all done" — the bot asks that player how many attacks they did, and
+  nothing is recorded until they enter the number in the player-private modal; `attacks done 4`
+  (or `4 attacks done`) logs 4 straight away. The message is acknowledged with a ✅ on
   the player's own message; no confirmation line is posted, so the channel stays clean.
   In the
   **last 12h of the war** the missing list auto-fills with every aliased player on the team roster
@@ -66,12 +66,14 @@ command).
   in that team's war channel — even after the war clock has ended. The row then shows as **Warned**.
   Manual warnings recorded from the dashboard or `!warning add` keep working alongside it.
 * **One-tap "I attacked":** every 12h/6h/3h/30m attack reminder carries the **✅ I attacked** button
-  and a ✅ reaction on the message itself. Tapping either DMs that player the private "how many
-  attacks did you do?" question (a channel prompt with the same private modal is the fallback when
-  DMs are closed) — the answer is recorded in `war_logs` and the player drops off the missing list at
-  the required count. The question auto-deletes after 15 minutes; only the reporting player can
-  answer it. A bare `attacks done` asks the same question: the bot never assumes the maximum.
-  Staff undo a wrong report with ❌ or `!war attacks <alias> <count>`.
+  and a ✅ reaction on the message itself. Pressing the button (or **✏️ Custom**) shows that player an
+  **ephemeral** "how many attacks have you done?" question only they can see; the answer is recorded
+  in `war_logs` and the player drops off the missing list at the required count. A raw ✅ reaction or
+  a typed report cannot carry an ephemeral reply in Discord, so those post the same one-line question
+  in the war channel — only the number stays private in the modal. The question auto-deletes after
+  15 minutes; only the reporting player can answer it. A bare `attacks done` asks the same question:
+  the bot never assumes the maximum. Staff undo a wrong report with ❌ or
+  `!war attacks <alias> <count>`.
 * **Warning forward after the war-end ping:** the missing list is closed out and every still-missing
   player is moved to the persistent **Pending** warning list only after the war-end lead ping has gone
   out, so staff are told first and the warning rows appear right after.

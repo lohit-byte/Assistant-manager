@@ -258,15 +258,11 @@ class FakeMember:
         self.roles = []
         self.bot = False
         self.dms = []
-        self.dm_kwargs = []
         self.guild_permissions = FakePerms(administrator, administrator, mention_everyone)
 
     async def send(self, content=None, embed=None, **kwargs):
         self.dms.append((content, embed))
-        self.dm_kwargs.append(kwargs)
-        sent = FakeMessage(content=content, guild=self.guild)
-        sent.view = kwargs.get("view")
-        return sent
+        return None
 
     def set_guild(self, guild):
         self.guild = guild
@@ -487,10 +483,12 @@ class FakeInteractionResponse:
         self.messages = []
         self.ephemeral = []
         self.modals = []
+        self.kwargs = []
 
     async def send_message(self, content=None, embed=None, ephemeral=False, **kwargs):
         self.messages.append((content, embed))
         self.ephemeral.append(ephemeral)
+        self.kwargs.append(dict(ephemeral=ephemeral, **kwargs))
 
     async def send_modal(self, modal):
         self.modals.append(modal)
