@@ -17,7 +17,7 @@ import {
 import { createClient, signOutToHome } from '@/lib/supabase/client'
 import { syncGuildMembership } from '@/lib/guild-sync'
 import { canManageGuild, DiscordApiError, discordIdFromSession, fetchDiscordGuilds, type DiscordGuild } from '@/lib/discord'
-import { BOT_INVITE_URL, DISCORD_GUILD_ICON, PLAN_META, SUPPORT_EMAIL } from '@/lib/constants'
+import { BOT_INVITE_URL, DISCORD_GUILD_ICON, PLAN_META, SUPPORT_EMAIL, botInviteUrl } from '@/lib/constants'
 import { Wordmark } from '@/components/brand'
 import { getGuild, isAliasMember, listCaptainTeams } from '@/lib/data'
 import { toDate } from '@/lib/format'
@@ -366,12 +366,12 @@ export default function ServerPicker() {
                         : null
 
                     return (
-                      <li key={guild.id}>
+                      <li key={guild.id} className="flex items-center gap-2 pr-2">
                         <button
                           type="button"
                           onClick={() => router.push(`/dashboard/${guild.id}`)}
                           aria-label={`Open the dashboard for ${guild.name}`}
-                          className="group flex w-full items-center gap-3 px-3 py-3 text-left transition-colors hover:bg-white/[0.03] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-500/70"
+                          className="group flex min-w-0 flex-1 items-center gap-3 px-3 py-3 text-left transition-colors hover:bg-white/[0.03] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-500/70"
                         >
                           {guild.icon ? (
                             // eslint-disable-next-line @next/next/no-img-element
@@ -434,6 +434,18 @@ export default function ServerPicker() {
                             <ArrowRight className="h-4 w-4" aria-hidden />
                           </span>
                         </button>
+                        {!row ? (
+                          <a
+                            href={botInviteUrl(guild.id)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={buttonClass('secondary', 'sm')}
+                            title={`Add the bot to ${guild.name}`}
+                          >
+                            <Plus className="h-3.5 w-3.5" aria-hidden />
+                            Add bot
+                          </a>
+                        ) : null}
                       </li>
                     )
                   })}

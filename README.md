@@ -191,11 +191,14 @@ Gateway Intents) before inviting the bot:
 | **Message Content** | `!commands` and `attacks done` messages |
 | **Server Members** | member lists, staff/captain role checks, `!ids members`, `!roles` |
 
-The invite URL lives in `dashboard/lib/constants.ts` and requests the permissions the
-bot may use: View Channels, Send Messages, Manage Messages, Embed Links,
-Read Message History, Mention Everyone and Add Reactions (`permissions=224320`).
-No bot command assigns roles, so **Manage Roles is not required** — `!war set role`
-only stores which role the channel's announcements ping.
+The invite URL is built by `botInviteUrl()` in `dashboard/lib/constants.ts` and requests
+the permissions the bot may use: View Channels, Send Messages, Manage Messages, Embed
+Links, Read Message History, Mention Everyone and Add Reactions (`permissions=224320`).
+Dashboard invites started from a server pass that `guild_id` (plus
+`disable_guild_select=true`), so Discord skips the server picker and the bot can never
+land in the wrong server; the landing page uses the generic URL because no server is
+known there. No bot command assigns roles, so **Manage Roles is not required** —
+`!war set role` only stores which role the channel's announcements ping.
 
 If a server re-invites the bot with fewer permissions, live boards, embeds and
 war/maze pings fail silently; re-invite with that URL after granting the two intents.

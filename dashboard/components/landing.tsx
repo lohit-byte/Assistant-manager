@@ -793,7 +793,7 @@ export default function Landing() {
                   {[
                     [
                       'Put the bot in the server',
-                      'You need Manage Server or Administrator. The bot only needs the channel you use for war calls.',
+                      'You need Manage Server or Administrator. On the Discord invite page, pick the server from the list — the bot appears in its member list once you authorize.',
                     ],
                     [
                       'Start the war in Discord',

@@ -54,7 +54,13 @@ import {
   fetchDiscordGuilds,
   type DiscordGuild,
 } from '@/lib/discord'
-import { BOT_INVITE_URL, DISCORD_GUILD_ICON, PLAN_META, SUPPORT_EMAIL, TRIAL_DAYS } from '@/lib/constants'
+import {
+  DISCORD_GUILD_ICON,
+  PLAN_META,
+  SUPPORT_EMAIL,
+  TRIAL_DAYS,
+  botInviteUrl,
+} from '@/lib/constants'
 import { getGuild, isAliasMember, listTeamCaptains, listTeams } from '@/lib/data'
 import { cn, isGuildActive, toDate } from '@/lib/format'
 import type { Guild, Team } from '@/lib/types'
@@ -583,7 +589,7 @@ export default function GuildShell({
   }
 
   if (error || !context) {
-    return <AccessErrorScreen error={error} onRetry={load} />
+    return <AccessErrorScreen error={error} onRetry={load} guildId={guildId} />
   }
 
   const activeGuild = context.guild
@@ -962,7 +968,7 @@ export default function GuildShell({
                   <span className={cn(collapsed && 'lg:hidden')}>Support</span>
                 </a>
                 <a
-                  href={BOT_INVITE_URL}
+                  href={botInviteUrl(guildId)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className={cn(
@@ -1298,9 +1304,11 @@ function CommandPalette({
 function AccessErrorScreen({
   error,
   onRetry,
+  guildId,
 }: {
   error: AccessError | null
   onRetry: () => void
+  guildId: string
 }) {
   if (!error) return null
 
@@ -1327,7 +1335,7 @@ function AccessErrorScreen({
           <div className="flex flex-wrap items-center justify-center gap-2">
             {error.kind === 'not-added' ? (
               <a
-                href={BOT_INVITE_URL}
+                href={botInviteUrl(guildId)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className={buttonClass('primary')}

@@ -1,8 +1,21 @@
 export const BOT_CLIENT_ID = '1567228271915962499'
 
-export const BOT_INVITE_URL =
-  `https://discord.com/oauth2/authorize?client_id=${BOT_CLIENT_ID}` +
-  '&permissions=224320&integration_type=0&scope=bot'
+/**
+ * The bot invite URL. Pass a guild id whenever the dashboard already knows the
+ * server: Discord then preselects it and hides the server picker, so an invite
+ * started from a server's page can never land the bot in a different server.
+ * Without an id the visitor has to pick the server themselves (landing page,
+ * where no server is known yet).
+ */
+export function botInviteUrl(guildId?: string | null): string {
+  const base =
+    `https://discord.com/oauth2/authorize?client_id=${BOT_CLIENT_ID}` +
+    '&permissions=224320&integration_type=0&scope=bot'
+  if (!guildId) return base
+  return `${base}&guild_id=${encodeURIComponent(guildId)}&disable_guild_select=true`
+}
+
+export const BOT_INVITE_URL = botInviteUrl()
 
 export const SUPPORT_EMAIL = 'warbot.support@gmail.com'
 
