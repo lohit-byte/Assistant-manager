@@ -125,12 +125,13 @@ def build_topic(topic, is_staff):
         e = _embed("🛡️ War Commands", discord.Color.blue())
         e.add_field(name="Everyone", value=(
             "`!war status` · `!war missing list`\n"
-            "`attacks done` — send that as the **whole** message and it logs your full "
-            "required attacks (6 by default); no follow-up needed. `attacks done 4` logs "
-            "exactly 4 and a lower count keeps you on the missing list. "
+            "`attacks done` — send that as the **whole** message and the bot DMs you "
+            "privately asking how many attacks you did (nothing is recorded until you "
+            "answer; it never assumes all of them). `attacks done 4` logs exactly 4 "
+            "straight away, and a lower count keeps you on the missing list. "
             "Reporting counts from the start of the attack phase. The **✅ I attacked** "
-            "button and a ✅ reaction on the 12h/6h/3h/30m reminders ask how many you did "
-            "in a private modal. "
+            "button and a ✅ reaction on the 12h/6h/3h/30m reminders ask the same question "
+            "privately. "
             "A longer message that mentions the phrase is not counted: the bot tags you and "
             "asks for the plain form."), inline=False)
         e.add_field(name="Reminders", value=(

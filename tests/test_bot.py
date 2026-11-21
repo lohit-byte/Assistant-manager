@@ -274,31 +274,72 @@ def test_attacks_done_with_a_trailing_reaction_is_still_plain(clean_db):
     assert db.one("wars", channel_id=CHANNEL)["attack_counts"]["sam"] == 6
 
 
-def test_bare_attacks_done_credits_the_full_requirement(clean_db):
-    """A numberless report means "I finished": credit the requirement at once.
-
-    Regression: a bare ``attacks done`` used to only open a count prompt; a
-    player who assumed the message was enough stayed at 0 attacks and was
-    forwarded to the missing/warning list at war end (the FBW Lofty report).
-    """
+def test_bare_attacks_done_asks_the_player_privately(clean_db):
+    """A numberless report is a claim, not a count: ask privately, never assume 6."""
     db = clean_db
     seed_alias(db, 900, "sam")
-    seed_war(db, missing_list=[{"name": "sam"}, {"name": "bob"}], attack_counts={})
+    seed_war(db, missing_list=[{"name": "sam"}], attack_counts={})
     ctx = make_ctx(channel_id=CHANNEL, author_id=900, display_name="Sam")
-    message = FakeMessage(content="Attacks done", author=ctx.author,
+    player = ctx.author
+    message = FakeMessage(content="Attacks done", author=player,
                           guild=ctx.guild, channel=ctx.channel)
 
     run(war_cog().on_message(message))
 
+    # Nothing is recorded until the player answers.
+    assert db.one("wars", channel_id=CHANNEL)["attack_counts"] == {}
+    # The question is a real DM, not a channel message that scrolls away.
+    assert player.dms and "how many attacks" in player.dms[-1][0].lower()
+    view = player.dm_kwargs[-1]["view"]
+    assert isinstance(view, CountPromptView) and view.author_id == 900
+    assert message.replies == [] and message.reactions == []
+
+    # Another member cannot answer someone else's count question.
+    intruder = FakeInteraction(
+        user=FakeMember(5, "Other", guild=ctx.guild), guild=ctx.guild,
+        channel=ctx.channel)
+    run(view.enter_count.callback(intruder))
+    assert intruder.response.modals == []
+    assert any("Only the player" in text for text in intruder.texts)
+
+    # The player's own answer is recorded; the requirement count clears the list.
+    interaction = FakeInteraction(user=player, guild=ctx.guild, channel=ctx.channel)
+    run(view.enter_count.callback(interaction))
+    modal = interaction.response.modals[0]
+    assert isinstance(modal, CustomAttackModal)
+    modal.amount._value = "4"
+    run(modal.on_submit(interaction))
+
     war = db.one("wars", channel_id=CHANNEL)
-    assert war["attack_counts"] == {"sam": 6}
-    assert war["missing_list"] == [{"name": "bob"}]
-    # Quiet acknowledgement on the report; no count question, no reply line.
-    # ❌ is the staff undo (the player was on the missing list).
-    assert message.replies == []
-    assert message.reactions == ["✅", "❌"]
-    log = db.rows("war_logs")[-1]
-    assert (log["player_name"], log["attacks"], log["source"]) == ("sam", 6, "self")
+    assert war["attack_counts"]["sam"] == 4
+    assert any(entry.get("name") == "sam" for entry in war["missing_list"])
+    assert view.prompt.deleted is True
+
+
+def test_bare_attacks_done_falls_back_to_channel_when_dms_are_closed(
+        clean_db, monkeypatch):
+    import discord
+
+    db = clean_db
+    seed_alias(db, 900, "sam")
+    seed_war(db, missing_list=[{"name": "sam"}], attack_counts={})
+    ctx = make_ctx(channel_id=CHANNEL, author_id=900, display_name="Sam")
+    player = ctx.author
+
+    async def closed_dms(content=None, **kwargs):
+        raise discord.Forbidden(types.SimpleNamespace(status=403, reason="Forbidden"),
+                                "Cannot send messages to this user")
+
+    monkeypatch.setattr(player, "send", closed_dms)
+    message = FakeMessage(content="attacks done", author=player,
+                          guild=ctx.guild, channel=ctx.channel)
+
+    run(war_cog().on_message(message))
+
+    assert db.one("wars", channel_id=CHANNEL)["attack_counts"] == {}
+    assert "how many attacks" in ctx.channel.sent_messages[-1].content.lower()
+    view = ctx.channel.sent_kwargs[-1]["view"]
+    assert isinstance(view, CountPromptView)
 
 
 def test_reports_before_the_attack_phase_are_not_counted(clean_db):
@@ -343,9 +384,9 @@ def test_reacting_done_to_a_reminder_asks_for_the_count(clean_db):
         guild_id=GUILD, channel_id=CHANNEL, message_id=reminder.id,
         user_id=900, emoji="✅")))
 
-    # The prompt is the last channel message; nothing has been recorded yet.
-    assert "how many" in channel.messages[-1][0].lower()
-    view = channel.sent_kwargs[-1].get("view")
+    # The question arrives as a private DM; nothing has been recorded yet.
+    assert player.dms and "how many attacks" in player.dms[-1][0].lower()
+    view = player.dm_kwargs[-1].get("view")
     assert isinstance(view, CountPromptView) and view.prompt is not None
     assert clean_db.one("wars", channel_id=CHANNEL)["attack_counts"] == {}
 
@@ -374,11 +415,13 @@ def test_reacting_done_to_a_reminder_asks_for_the_count(clean_db):
 
 def test_reacting_done_before_the_12h_window_does_nothing(clean_db):
     tracker, channel, reminder = _reaction_reminder(clean_db, war_start_hours_ago=30)
+    player = tracker.bot.get_guild(GUILD).get_member(900)
 
     run(tracker.on_raw_reaction_add(FakeReactionPayload(
         guild_id=GUILD, channel_id=CHANNEL, message_id=reminder.id,
         user_id=900, emoji="✅")))
 
+    assert not player.dms
     assert not any("how many" in (text or "").lower()
                    for text, _embed in channel.messages)
     assert clean_db.one("wars", channel_id=CHANNEL)["attack_counts"] == {}
@@ -387,11 +430,13 @@ def test_reacting_done_before_the_12h_window_does_nothing(clean_db):
 def test_reacting_done_to_an_unrelated_bot_message_does_nothing(clean_db):
     tracker, channel, reminder = _reaction_reminder(
         clean_db, content="🛡️ War board")
+    player = tracker.bot.get_guild(GUILD).get_member(900)
 
     run(tracker.on_raw_reaction_add(FakeReactionPayload(
         guild_id=GUILD, channel_id=CHANNEL, message_id=reminder.id,
         user_id=900, emoji="✅")))
 
+    assert not player.dms
     assert not any("how many" in (text or "").lower()
                    for text, _embed in channel.messages)
 

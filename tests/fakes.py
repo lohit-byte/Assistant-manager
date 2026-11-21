@@ -258,11 +258,15 @@ class FakeMember:
         self.roles = []
         self.bot = False
         self.dms = []
+        self.dm_kwargs = []
         self.guild_permissions = FakePerms(administrator, administrator, mention_everyone)
 
     async def send(self, content=None, embed=None, **kwargs):
         self.dms.append((content, embed))
-        return None
+        self.dm_kwargs.append(kwargs)
+        sent = FakeMessage(content=content, guild=self.guild)
+        sent.view = kwargs.get("view")
+        return sent
 
     def set_guild(self, guild):
         self.guild = guild
