@@ -124,21 +124,25 @@ def build_topic(topic, is_staff):
     if topic == "war":
         e = _embed("🛡️ War Commands", discord.Color.blue())
         e.add_field(name="Everyone", value=(
-            "`!war status` · `!war missing list`\n"
+            "`!war status` — war state in numbers only (no lists, no pings)\n"
+            "`!war missing list` — opens in the last 12h of the war\n"
             "`attacks done` — send that as the **whole** message and the bot asks how "
             "many attacks you did (nothing is recorded until you answer; it never "
             "assumes all of them). The answer is entered in a modal only you can see. "
             "`attacks done 4` logs exactly 4 straight away, and a lower count keeps "
             "you on the missing list. "
-            "Reporting counts from the start of the attack phase. The **✅ I attacked** "
-            "button replies with a private question only you can see; a ✅ reaction on the "
-            "12h/6h/3h/30m reminders posts the same question in channel (only your answer "
-            "is private). "
+            "Reporting counts from the start of the attack phase, in your own sub-team's "
+            "war channel (the bot checks your team role). "
+            "The **✅ I attacked** button replies with a private question only you can see. "
+            "A ✅ reaction on the 12h/6h/3h/30m reminders posts the question in channel "
+            "(only your answer is private). Tapping a button on an **old** reminder tells "
+            "you to use the latest message instead. "
             "A longer message that mentions the phrase is not counted: the bot tags you and "
             "asks for the plain form."), inline=False)
         e.add_field(name="Reminders", value=(
             "Channel reminders fire automatically: defence ends 30m, attack starts, 12h, 6h, 3h, 30m, war end. "
-            "The 12h reminder mentions only players on the missing list."), inline=False)
+            "Attack reminders mention only players still short of the requirement; when "
+            "everyone is done they carry no button or reaction."), inline=False)
         e.add_field(
             name="Captains",
             value=("A team captain can run the team war commands in their team's war channel: "
@@ -149,12 +153,15 @@ def build_topic(topic, is_staff):
         )
         if is_staff:
             e.add_field(name="Staff", value=(
-                "`!war defence ends <time>`\n`!war attack ends <time>`\n`!war cancel`\n"
+                "`!war defence ends <time>`\n`!war attack ends <time>`\n"
+                "`!war cancel` — clears the whole war (counts, lists, queued pings, "
+                "board) and sends no warnings\n"
                 "`!war board` — start/refresh the live board · `!war board stop`\n"
                 "`!war missing add|remove <name>` — pass several @mentions or comma-separated names at once\n"
                 "`!war absent add|remove <name>`\n"
-                "`!war attacks <name> <count>` (or `name | count`)\n"
-                "`!war set attacks <number>` · `!war set exempt on|off` (team value in a team channel)\n"
+                "`!war attacks <name> <count>` (or `name | count`) — exact correction; "
+                "the dashboard War → Attendance page can also reset a false report\n"
+                "`!war set attacks <1-6>` · `!war set exempt on|off` (team value in a team channel)\n"
                 "`!war check` · `!war report`\n`!warning add @user <reason>` · `!warning list`"), inline=False)
         return e
     if topic == "maze":

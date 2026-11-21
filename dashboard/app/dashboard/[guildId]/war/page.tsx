@@ -40,6 +40,7 @@ import {
 import { ConfirmDialog, Modal, Tabs } from '@/components/overlays'
 import {
   addWarning,
+  clampAttacksRequired,
   deleteWarning,
   getWar,
   getWarSettings,
@@ -49,6 +50,7 @@ import {
   listWarnings,
   listWarLogs,
   nextMissingExcluded,
+  nextPlayerAttackReset,
   saveWarSettings,
   saveWarTeamRole,
   sendWarPing,
@@ -68,6 +70,7 @@ import { useToast } from '@/lib/toast'
 import {
   DEFAULT_ATTACKS_REQUIRED,
   MAX_ATTACKS_REQUIRED,
+  MIN_ATTACKS_REQUIRED,
 } from '@/lib/constants'
 import {
   formatDateTime,
@@ -232,6 +235,7 @@ export default function WarPage() {
   const [warningId, setWarningId] = useState('')
   const [warningReason, setWarningReason] = useState('')
   const [confirmBulkRemove, setConfirmBulkRemove] = useState(false)
+  const [confirmReset, setConfirmReset] = useState(false)
 
   // Load available channels
   useEffect(() => {
@@ -419,6 +423,13 @@ export default function WarPage() {
 
   const applyWar = (patch: Partial<War>) =>
     setWar((current) => (current ? { ...current, ...patch } : current))
+
+  const closeRowModal = () => {
+    setRowModal(null)
+    setRowWarnOpen(false)
+    setRowWarnReason('')
+    setConfirmReset(false)
+  }
 
   const playerNamesFor = (alias: Alias, fallbackName?: string): Set<string> => {
     const names = new Set<string>()
@@ -634,6 +645,65 @@ export default function WarPage() {
       detail: 'Attack reports stay in the log; the bot stops chasing them.',
       undoLabel: 'Undo',
     })
+  }
+
+  /**
+   * Staff reset for falsely or abusively reported attacks: every attack count of that player
+   * (under all of their aliases) goes back to 0, their missing-list exclusion is cleared, and an
+   * active war puts them back on the missing list so the bot chases them again. Optimistic, with
+   * a rollback on failure — like the missing-list writer above.
+   *
+   * Audit gap: `war_logs` has no INSERT policy for `authenticated`
+   * (shared/migrations/2026-11-17-tenant-rls.sql creates only `war_logs_select`), so the
+   * dashboard cannot record the signed negative correction row the bot writes for its own staff
+   * corrections. If that policy is added, insert `attacks: -previousAttacks` here.
+   */
+  const resetAttacks = async (row: AttendanceRow) => {
+    if (!channelId || !war) return
+    if (!war.is_active) {
+      toast.warn(
+        'Reset is only available while the war is active.',
+        'A finished war’s attack counts and warning row stay unchanged.',
+      )
+      return
+    }
+    const next = nextPlayerAttackReset({
+      war,
+      alias: row.alias,
+      discordId: row.discordId,
+      aliases,
+    })
+    const snapshot = war
+    applyWar({
+      attack_counts: next.attackCounts,
+      missing_list: next.missingList,
+      missing_excluded: next.missingExcluded,
+    })
+    setBusy('reset')
+    try {
+      await updateWar(createClient(), channelId, {
+        attack_counts: next.attackCounts,
+        missing_list: next.missingList,
+        missing_excluded: next.missingExcluded,
+      })
+      await load('refresh')
+      closeRowModal()
+      toast.success(
+        `Attacks reset for ${row.alias} — 0/${required}${
+          next.missingEntry ? ' and back on missing' : ' (already on the missing list)'
+        }`,
+        'The bot chases them again on its next war check. Reports already in the log stay.',
+      )
+    } catch (caught) {
+      setWar(snapshot)
+      setConfirmReset(false)
+      toast.error(
+        'Could not reset the attacks.',
+        caught instanceof Error ? caught.message : undefined,
+      )
+    } finally {
+      setBusy(null)
+    }
   }
 
   const recordWarning = async (discordId: Id, reason: string, label: string) => {
@@ -1889,18 +1959,18 @@ export default function WarPage() {
               <CardBody className="space-y-4">
                 <Field
                   label="Required attacks"
-                  hint={`1–${MAX_ATTACKS_REQUIRED} per player`}
+                  hint={`${MIN_ATTACKS_REQUIRED}–${MAX_ATTACKS_REQUIRED} per player`}
                 >
                   <div className="flex items-center gap-3">
                     <input
                       type="range"
-                      min="1"
+                      min={MIN_ATTACKS_REQUIRED}
                       max={MAX_ATTACKS_REQUIRED}
                       value={settings.attacks_required}
                       onChange={(e) =>
                         setSettings({
                           ...settings,
-                          attacks_required: parseInt(e.target.value),
+                          attacks_required: clampAttacksRequired(parseInt(e.target.value, 10)),
                         })
                       }
                       aria-label="Required attacks per player"
@@ -1967,11 +2037,7 @@ export default function WarPage() {
       {/* Row actions: the inline drawer is now a dialog so the data table can own the row. */}
       <Modal
         open={rowModal !== null}
-        onClose={() => {
-          setRowModal(null)
-          setRowWarnOpen(false)
-          setRowWarnReason('')
-        }}
+        onClose={closeRowModal}
         title={
           rowModal
             ? `Actions · ${playerLabel(rowModal.alias, aliases, rowModal.discordId)}`
@@ -1980,14 +2046,7 @@ export default function WarPage() {
         description="Everything here writes the same rows the bot reads."
         size="sm"
         footer={
-          <Button
-            variant="secondary"
-            onClick={() => {
-              setRowModal(null)
-              setRowWarnOpen(false)
-              setRowWarnReason('')
-            }}
-          >
+          <Button variant="secondary" onClick={closeRowModal}>
             Close
           </Button>
         }
@@ -2030,6 +2089,16 @@ export default function WarPage() {
                       loading={busy === 'missing'}
                     >
                       Remove from missing
+                    </Button>
+                  ) : null}
+                  {isStaff && war?.is_active ? (
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      onClick={() => setConfirmReset(true)}
+                      disabled={busy === 'reset'}
+                    >
+                      Reset attacks
                     </Button>
                   ) : null}
                 </div>
@@ -2123,6 +2192,23 @@ export default function WarPage() {
           ) : null}
         </div>
       </Modal>
+
+      <ConfirmDialog
+        open={confirmReset && rowModal !== null}
+        onClose={() => setConfirmReset(false)}
+        onConfirm={() => {
+          if (rowModal) void resetAttacks(rowModal)
+        }}
+        title={
+          rowModal
+            ? `Reset attacks for ${playerLabel(rowModal.alias, aliases, rowModal.discordId)}?`
+            : 'Reset attacks?'
+        }
+        description="Every attack count for this player, under all of their aliases, goes back to 0. Their missing-list exclusion is cleared and, because this war is active, they go back on the missing list so the bot chases them again. Reports already in the log stay; this cannot be undone here."
+        confirmLabel="Reset attacks"
+        tone="danger"
+        loading={busy === 'reset'}
+      />
 
       <ConfirmDialog
         open={confirmBulkRemove}

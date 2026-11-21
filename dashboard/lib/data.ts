@@ -1,5 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { DEFAULT_ATTACKS_REQUIRED, MAZE_WINDOWS, type MazeWindow } from './constants'
+import {
+  DEFAULT_ATTACKS_REQUIRED,
+  MAZE_WINDOWS,
+  MAX_ATTACKS_REQUIRED,
+  MIN_ATTACKS_REQUIRED,
+  type MazeWindow,
+} from './constants'
 import { captainLimitError } from './setup'
 import type {
   Alias,
@@ -72,11 +78,33 @@ export async function getWarSettings(
   }
 }
 
+/**
+ * True when `attacks_required` is a whole number in the allowed 1..6 range. ML wars allow at
+ * most 6 attacks per player, so a higher value would promise attacks nobody can make.
+ */
+export function isValidAttacksRequired(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= MIN_ATTACKS_REQUIRED &&
+    value <= MAX_ATTACKS_REQUIRED
+  )
+}
+
+/** Keep the settings slider/state inside 1..6; a broken value falls back to the default. */
+export function clampAttacksRequired(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_ATTACKS_REQUIRED
+  return Math.min(MAX_ATTACKS_REQUIRED, Math.max(MIN_ATTACKS_REQUIRED, Math.trunc(value)))
+}
+
 export async function saveWarSettings(
   supabase: SupabaseClient,
   guildId: string,
   values: Pick<WarSettings, 'attacks_required' | 'exempt_absent'>,
 ): Promise<void> {
+  if (!isValidAttacksRequired(values.attacks_required)) {
+    throw new Error('Required attacks must be between 1 and 6.')
+  }
   const { error } = await supabase.from('war_settings').upsert(
     {
       guild_id: guildId,
@@ -1069,11 +1097,93 @@ export function nextMissingExcluded(
   return next
 }
 
+export interface ResetPlayerAttacksInput {
+  war: War | null
+  /** Display alias of the attendance row. */
+  alias: string
+  /** Discord id of the row; null for a legacy name-only row. */
+  discordId: Id | null
+  /** Every alias of the player's Discord user, so all their count keys are cleared. */
+  aliases: Array<Pick<Alias, 'alias_name' | 'discord_id'>>
+}
+
+export interface ResetPlayerAttacksResult {
+  /** `attack_counts` with every key of that player removed. */
+  attackCounts: Record<string, number>
+  missingList: WarEntry[]
+  missingExcluded: WarEntry[]
+  /** Sum of the removed count keys: the signed value the audit row would carry. */
+  previousAttacks: number
+  /** Entry appended to the missing list, or null when the war ended / they were already on it. */
+  missingEntry: WarEntry | null
+}
+
+/**
+ * State after staff reset a player's (falsely or abusively) reported attacks. Pure: the page
+ * writes the returned lists and the bot's next war check sees the same rows.
+ *
+ * A player may own several aliases, so `attack_counts` is matched by every alias name of their
+ * Discord id (and the displayed row alias). Their `missing_excluded` entry is dropped so the
+ * bot can chase them again, and an active war gets them back on `missing_list` (deduped by
+ * Discord id or name). `absent_list` is a separate concern and is never touched here.
+ */
+export function nextPlayerAttackReset(input: ResetPlayerAttacksInput): ResetPlayerAttacksResult {
+  const war = input.war
+  const alias = input.alias.trim()
+  const discordId =
+    input.discordId === null || input.discordId === undefined || String(input.discordId).trim() === ''
+      ? null
+      : String(input.discordId).trim()
+
+  const names = new Set<string>()
+  if (alias) names.add(alias.toLowerCase())
+  for (const entry of input.aliases ?? []) {
+    if (!entry) continue
+    if (discordId !== null && String(entry.discord_id).trim() === discordId) {
+      names.add(entry.alias_name.trim().toLowerCase())
+    }
+  }
+
+  const attackCounts: Record<string, number> = {}
+  let previousAttacks = 0
+  for (const [name, rawCount] of Object.entries(war?.attack_counts ?? {})) {
+    if (names.has(name.trim().toLowerCase())) {
+      const count = Number(rawCount)
+      if (Number.isFinite(count)) previousAttacks += count
+      continue
+    }
+    attackCounts[name] = rawCount
+  }
+
+  const missingExcluded = normaliseWarEntries(war?.missing_excluded).filter((entry) => {
+    if (discordId !== null && entry.id !== undefined && String(entry.id).trim() === discordId) {
+      return false
+    }
+    return !names.has(entry.name.trim().toLowerCase())
+  })
+
+  const missingList = normaliseWarEntries(war?.missing_list)
+  let missingEntry: WarEntry | null = null
+  if (war?.is_active && alias) {
+    const alreadyListed = missingList.some((entry) => {
+      if (discordId !== null && entry.id !== undefined && String(entry.id).trim() === discordId) {
+        return true
+      }
+      return names.has(entry.name.trim().toLowerCase())
+    })
+    if (!alreadyListed) {
+      missingEntry = discordId === null ? { name: alias.toLowerCase() } : { name: alias.toLowerCase(), id: discordId }
+      missingList.push(missingEntry)
+    }
+  }
+
+  return { attackCounts, missingList, missingExcluded, previousAttacks, missingEntry }
+}
+
 /** Pending warnings first: they are the staff work queue. */
 export function warningStatusRank(status: string | null | undefined): number {
   return status === 'pending' ? 0 : 1
 }
-
 /** Pending first, then newest first within each status. */
 export function sortWarningsForList(warnings: Warning[]): Warning[] {
   return [...warnings].sort((left, right) => {

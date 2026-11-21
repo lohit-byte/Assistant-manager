@@ -29,7 +29,12 @@ command).
   with the whole roster on it. Reporting counts **from the start of the attack phase**: a bare
   `attacks done` never assumes "all done" — the bot asks that player how many attacks they did, and
   nothing is recorded until they enter the number in the player-private modal; `attacks done 4`
-  (or `4 attacks done`) logs 4 straight away. The message is acknowledged with a ✅ on
+  (or `4 attacks done`) logs 4 straight away. Reports are only accepted in the player's own
+  sub-team war channel (checked by the team role, roster fallback) and only while the attack phase
+  is running; after a war has ended the bot answers "wait for staff to start a new war". The
+  requirement is 1–6 attacks per player (a war only allows 6), and `!war status` is the at-a-glance
+  view in numbers only — no alias lists, pings, buttons or reactions. The message is acknowledged
+  with a ✅ on
   the player's own message; no confirmation line is posted, so the channel stays clean.
   In the
   **last 12h of the war** the missing list auto-fills with every aliased player on the team roster
@@ -66,24 +71,32 @@ command).
   in that team's war channel — even after the war clock has ended. The row then shows as **Warned**.
   Manual warnings recorded from the dashboard or `!warning add` keep working alongside it.
 * **One-tap "I attacked":** every 12h/6h/3h/30m attack reminder carries the **✅ I attacked** button
-  and a ✅ reaction on the message itself. Pressing the button (or **✏️ Custom**) shows that player an
-  **ephemeral** "how many attacks have you done?" question only they can see; the answer is recorded
-  in `war_logs` and the player drops off the missing list at the required count. A raw ✅ reaction or
-  a typed report cannot carry an ephemeral reply in Discord, so those post the same one-line question
+  and a ✅ reaction on the message itself — except when everyone has finished, where the reminder is
+  just the "everyone is done 🎉" line with no button or reaction. Pressing the button (or
+  **✏️ Custom**) shows that player an **ephemeral** "how many attacks have you done?" question only
+  they can see; the answer is recorded in `war_logs` and the player drops off the missing list at the
+  required count. Tapping a button on an **old** reminder (an earlier war, or a reminder superseded
+  by a newer one) replies "check the latest message" instead of asking a count that cannot be
+  recorded. A raw ✅ reaction or a typed report cannot carry an ephemeral reply in Discord, so those
+  post the same one-line question
   in the war channel — only the number stays private in the modal. The question auto-deletes after
   15 minutes; only the reporting player can answer it. A bare `attacks done` asks the same question:
-  the bot never assumes the maximum. Staff undo a wrong report with ❌ or
-  `!war attacks <alias> <count>`.
+  the bot never assumes the maximum. Staff undo a typed report with ❌ (it stays visible in the
+  channel), correct exactly with `!war attacks <alias> <count>`, or **Reset attacks** on that player
+  from the dashboard's War → Attendance row actions (for falsely reported/abused entries; a reset
+  puts the player back on missing so the bot chases them again).
 * **Warning forward after the war-end ping:** the missing list is closed out and every still-missing
   player is moved to the persistent **Pending** warning list only after the war-end lead ping has gone
-  out, so staff are told first and the warning rows appear right after.
+  out, so staff are told first and the warning rows appear right after. `!war cancel` is different:
+  it clears the whole war (counts, missing/excused lists, queued pings and the live board) and
+  forwards **no** warnings.
 * **Approval Workflows:** Staff can approve/reject player self-logged attacks.
 * **Warning System:** Issue and track warnings with automatic DM notifications to players.
 
 ### 👥 Teams & rosters
 * **Many teams per server:** a main team plus feeder/recruiting teams, each with its own war channel (set up from the dashboard).
 * **Roster:** `!team list`, `!team players <team>`, `!team add @user <team>` (moves a player from their old team and cleans its active war lists) and `!team remove @user`. A rostered player needs an alias first.
-* **Per-team war rules:** `!war set attacks <number>` and `!war set exempt on|off` in a team channel store that team's values; global staff values are only the fallback outside a team. Maze stays server-wide.
+* **Per-team war rules:** `!war set attacks <1-6>` and `!war set exempt on|off` in a team channel store that team's values; global staff values are only the fallback outside a team. Maze stays server-wide. A requirement above 6 is refused — a war only allows 6 attacks per player.
 * `!war missing add` and the 12h reminder validate against the team roster, so players who left a team/servers are flagged instead of pinged.
 
 ### 🗺️ Maze Island

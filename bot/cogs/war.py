@@ -86,6 +86,33 @@ ATTACK_REMINDER_TITLES = {
     "hours_3": "3 hours left",
     "minutes_30": "30 minutes left",
 }
+# An ML war gives a player at most 6 attacks, so a requirement above 6 can never
+# be met and would put the whole roster on the missing list forever.
+MAX_REQUIRED_ATTACKS = 6
+# The war-end timestamp a reminder's embed carries; used to spot old reminders.
+WAR_END_TS_RE = re.compile(r"War ends:[*\s]*<t:(\d+):R>")
+
+
+def reminder_war_end(message):
+    """War-end Unix timestamp carried by a reminder message's embed, or None."""
+    embeds = getattr(message, "embeds", None)
+    if embeds is None:
+        embed = getattr(message, "embed", None)
+        embeds = [embed] if embed is not None else []
+    for embed in embeds or []:
+        match = WAR_END_TS_RE.search(getattr(embed, "description", "") or "")
+        if match:
+            return int(match.group(1))
+    return None
+
+
+def clamp_required(value, default=6):
+    """Attack requirement clamped to what a war actually allows (1..6)."""
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return default
+    return max(1, min(MAX_REQUIRED_ATTACKS, number))
 
 
 def _sent_keys(war):
@@ -573,7 +600,7 @@ async def get_settings(guild_id, channel_id=None):
     if res.data:
         row = res.data[0]
         if row.get("attacks_required") is not None:
-            settings["attacks_required"] = int(row["attacks_required"])
+            settings["attacks_required"] = clamp_required(row["attacks_required"])
         if row.get("exempt_absent") is not None:
             settings["exempt_absent"] = bool(row["exempt_absent"])
     if channel_id is not None:
@@ -584,7 +611,7 @@ async def get_settings(guild_id, channel_id=None):
         if team:
             settings["team"] = team
             if team.get("attacks_required") is not None:
-                settings["attacks_required"] = max(1, int(team["attacks_required"]))
+                settings["attacks_required"] = clamp_required(team["attacks_required"])
             if team.get("exempt_absent") is not None:
                 settings["exempt_absent"] = bool(team["exempt_absent"])
     return settings
@@ -761,16 +788,24 @@ class AttackView(discord.ui.View):
     @discord.ui.button(label="✅ I attacked", style=discord.ButtonStyle.success,
                        custom_id="war:i_attacked")
     async def i_attacked(self, interaction, button):
-        if self.cog is not None:
-            await self.cog._ask_for_count(
-                interaction.user, interaction.channel, interaction=interaction)
+        if self.cog is None:
+            return
+        allowed, reason, _war = await self.cog._attack_prompt_guard(interaction)
+        if not allowed:
+            return await self.cog._reply_ephemeral(interaction, reason)
+        await self.cog._ask_for_count(
+            interaction.user, interaction.channel, interaction=interaction)
 
     @discord.ui.button(label="✏️ Custom", style=discord.ButtonStyle.secondary,
                        custom_id="war:custom_attacks")
     async def custom_attacks(self, interaction, button):
-        if self.cog is not None:
-            await self.cog._ask_for_count(
-                interaction.user, interaction.channel, interaction=interaction)
+        if self.cog is None:
+            return
+        allowed, reason, _war = await self.cog._attack_prompt_guard(interaction)
+        if not allowed:
+            return await self.cog._reply_ephemeral(interaction, reason)
+        await self.cog._ask_for_count(
+            interaction.user, interaction.channel, interaction=interaction)
 
 
 class WarTracker(commands.Cog):
@@ -873,6 +908,10 @@ class WarTracker(commands.Cog):
                 if not args or not args.strip().isdigit() or int(args.strip()) < 1:
                     return await ctx.send(usage)
                 value = int(args.strip())
+                if value > MAX_REQUIRED_ATTACKS:
+                    return await ctx.send(
+                        f"❌ Required attacks must be between 1 and {MAX_REQUIRED_ATTACKS} "
+                        "(a war only allows 6 attacks per player).")
                 if team:
                     if not await is_team_staff(ctx.author, ctx.channel.id):
                         return await ctx.send("❌ Team staff only.")
@@ -1664,10 +1703,18 @@ class WarTracker(commands.Cog):
             roll, tagged = await self._missing_roll(
                 war, getattr(channel, "guild", None), war.get("team_roster") or None,
                 entries=missing)
+            attack_view = reaction = None
             if roll:
                 content = (f"⏱️ **{title}!** {_players_text(missing)} still to attack:\n"
                            f"{roll}\n"
                            "Use `attacks done` or the **✅ I attacked** button after you attack.")
+                # The button/reaction only make sense while somebody still owes.
+                attack_view, reaction = self.attack_view, "✅"
+            elif missing:
+                # Everybody still owed has no linked Discord member to tag.
+                content = (f"⏱️ **{title}!** {_players_text(missing)} still to attack — "
+                           "no linked Discord account to ping.")
+                attack_view, reaction = self.attack_view, "✅"
             else:
                 content = (f"⏱️ **{title}!** Everyone has done their attacks. 🎉")
             # The clean sorted list is in the message content; repeating it as
@@ -1676,14 +1723,14 @@ class WarTracker(commands.Cog):
                 title=f"⏱️ {title} in the war",
                 description=(
                     f"**War ends:** <t:{war_ts}:R>\n"
-                    f"**Still to attack:** {_players_text(missing)}"
+                    f"**Still to attack:** {_players_text(missing) or 'None'}"
                 ),
                 color=discord.Color.orange(),
             )
             return await self._send_ping(
                 channel, content, embed, war=war,
                 allow_users=tagged, channel_ping=False, role_ping=False,
-                view=self.attack_view, reaction="✅",
+                view=attack_view, reaction=reaction,
             )
 
         missing = _sort_entries(war.get("missing_list") or [])
@@ -2127,16 +2174,132 @@ class WarTracker(commands.Cog):
         return None
 
     async def show_status(self, ctx):
+        """``!war status`` — the state in numbers only.
+
+        Deliberately no alias lists, role mention, buttons or reactions: staff
+        should be able to read the war at a glance without the channel lighting
+        up. The live board and the reminders keep the detailed lists.
+        """
         war = await get_war(ctx.channel.id)
+        if not war:
+            return await ctx.send(
+                "ℹ️ No war in this channel. Staff start one with "
+                "`!war defence ends <time>`.")
+        start = to_utc(war.get("war_start"))
+        now = datetime.now(timezone.utc)
+        phase = phase_at(start, now)
+        cfg = await get_settings(ctx.guild.id, ctx.channel.id)
+        required = cfg["attacks_required"]
         war = await self._attach_roster(war, ctx.guild.id, ctx.channel.id)
-        await ctx.send(embed=self.build_embed(war, channel=ctx.channel))
+        counts = {str(name).strip().lower(): int(total or 0)
+                  for name, total in (war.get("attack_counts") or {}).items()}
+        alias_rows, roster, _team, _skipped, aliases_ok = await self._missing_universe(
+            ctx.guild.id, ctx.channel.id)
+        names_by_id = {}
+        for row in alias_rows:
+            discord_id = row.get("discord_id")
+            if discord_id is None:
+                continue
+            name = (row.get("alias_name") or "").strip().lower()
+            if name:
+                names_by_id.setdefault(str(discord_id), []).append(name)
+        if names_by_id:
+            players = len(names_by_id)
+            done = sum(1 for names in names_by_id.values()
+                       if required and sum(counts.get(n, 0) for n in names) >= required)
+        else:
+            players = len(counts)
+            done = sum(1 for total in counts.values()
+                       if required and total >= required)
+        if aliases_ok:
+            short = reconcile_missing(
+                war, alias_rows, roster_ids=roster, required=required,
+                exempt_absent=cfg["exempt_absent"], now=now)
+        else:
+            # Manual/unlinked channel: the stored list is the only truth.
+            short = _normalise_entries(war.get("missing_list") or [])
+        excused = sum(1 for entry in war.get("absent_list") or [] if is_active(entry))
+        sent = _sent_keys(war)
+        total_pings = len(PING_SCHEDULE) + 1
+        sent_count = sum(1 for key, _offset, _label in PING_SCHEDULE if key in sent)
+        if WAR_END_KEY in sent:
+            sent_count += 1
+
+        if phase == "ended":
+            headline = "🏁 **War ended**"
+        elif phase == "defence":
+            headline = (f"🛡️ **Defence** · **{fmt_td(start + PHASE - now)}** left "
+                        f"in phase")
+        else:
+            headline = f"⚔️ **Attack** · **{fmt_td(start + WAR - now)}** left"
+        lines = [
+            headline,
+            f"War ends <t:{int((start + WAR).timestamp())}:R>",
+            f"Players **{players}** · Done **{done}** · Still short **{len(short)}** "
+            f"· Excused **{excused}**",
+            f"Required **{required}/{MAX_REQUIRED_ATTACKS}** · "
+            f"Pings **{sent_count}/{total_pings}**",
+        ]
+        embed = discord.Embed(
+            title="⚔️ War status",
+            description="\n".join(lines),
+            color=discord.Color.blue() if phase != "attack" else discord.Color.red(),
+        )
+        await ctx.send(embed=embed)
 
     async def cancel_war(self, ctx):
+        """Cancel the war and clear everything that belonged to it.
+
+        Unlike a natural war end this forwards nothing to the warning list and
+        pings nobody: the counts, missing/excused lists, pending reminder queue
+        and live board are wiped so the channel starts clean.
+        """
         if not await is_team_staff(ctx.author, ctx.channel.id):
             return await ctx.send("❌ Staff only.")
         war = await get_war(ctx.channel.id)
-        if not war or not war.get("is_active"): return await ctx.send("ℹ️ No active war here.")
-        await self.finish_war(ctx.channel.id, ctx.channel)
+        if not war:
+            return await ctx.send("ℹ️ No war data in this channel.")
+        channel_id = ctx.channel.id
+        war_start = war.get("war_start")
+
+        # Stop the watcher before the row disappears, or it re-creates the board.
+        task = self.status_tasks.pop(channel_id, None)
+        if task and task is not asyncio.current_task():
+            task.cancel()
+        self.board_updated.pop(channel_id, None)
+        self.missing_synced.pop(channel_id, None)
+        for message_id, entry in list(self.done_replies.items()):
+            stored = entry if isinstance(entry, dict) else {"name": entry}
+            if war_start is None or stored.get("war_start") == war_start:
+                self.done_replies.pop(message_id, None)
+
+        message_id = war.get("status_message_id")
+        if message_id and str(message_id) != "-1":
+            try:
+                message = await ctx.channel.fetch_message(int(message_id))
+                await message.edit(embed=discord.Embed(
+                    title="🛑 War cancelled",
+                    description="This board is no longer updated.",
+                    color=discord.Color.light_grey()))
+            except Exception:
+                pass
+        try:
+            await asyncio.to_thread(
+                supabase.table("wars").delete()
+                .eq("channel_id", channel_id).execute)
+        except Exception as e:
+            return await ctx.send(f"❌ Could not clear the war data: {e}")
+        # Reminder/warning pings queued for this channel should not fire later.
+        try:
+            await asyncio.to_thread(
+                supabase.table("war_pings").delete()
+                .eq("channel_id", channel_id).execute)
+        except Exception as e:
+            print(f"Queued war pings cleanup failed in {channel_id}: {e}")
+        await ctx.send(
+            "🛑 War cancelled — counts, lists, queued pings and the live board "
+            "were cleared. No warnings were sent. Start fresh with "
+            "`!war defence ends <time>`.")
 
     async def war_report(self, ctx):
         war = await get_war(ctx.channel.id)
@@ -2277,6 +2440,10 @@ class WarTracker(commands.Cog):
 
                 cfg = await get_settings(guild.id, channel_id)
                 required = cfg["attacks_required"]
+                blocked = await self._team_report_block(
+                    guild, channel_id, user, war)
+                if blocked:
+                    return await self._reply_ephemeral(interaction, blocked)
                 my_alias = await self._pick_alias(
                     guild.id, user.id, war.get("missing_list") or [],
                     war.get("attack_counts") or {})
@@ -2803,6 +2970,106 @@ class WarTracker(commands.Cog):
         except discord.HTTPException as e:
             print(f"Could not ask for a plain attack report in {message.channel.id}: {e}")
 
+    async def _team_report_block(self, guild, channel_id, member, war):
+        """Why this member may not report here, or None when they may.
+
+        A sub-team is identified by its Discord role (the setup value), with the
+        team roster as the fallback when no role is configured. Channels with no
+        linked team stay open (legacy single-team servers run a manual list).
+        """
+        if guild is None or member is None:
+            return "Try this from the server channel."
+        try:
+            team = await asyncio.to_thread(get_team_by_channel, guild.id, channel_id)
+        except Exception:
+            team = None
+        if not team:
+            return None
+        role_id = (war or {}).get("team_role_id") or team.get("team_role_id")
+        if not role_id:
+            try:
+                role_id = await asyncio.to_thread(get_team_role_id, guild.id, channel_id)
+            except Exception:
+                role_id = None
+        if role_id:
+            try:
+                wanted = int(role_id)
+            except (TypeError, ValueError):
+                wanted = None
+            role = guild.get_role(wanted) if wanted is not None else None
+            if role is not None:
+                has_role = any(getattr(item, "id", None) == wanted
+                               for item in getattr(member, "roles", []) or [])
+                if not has_role:
+                    return ("❌ You're not on this sub-team — report in your own "
+                            "team's war channel.")
+                return None
+        try:
+            roster = await asyncio.to_thread(get_team_players, guild.id, team["id"])
+        except Exception:
+            roster = set()
+        if roster and str(member.id) not in {str(player) for player in roster}:
+            return ("❌ You're not on this sub-team — report in your own team's "
+                    "war channel.")
+        return None
+
+    async def _attack_prompt_guard(self, interaction):
+        """``(allowed, reason, war)`` before a reminder button asks for a count.
+
+        The reason is shown ephemerally to the presser. This is what turns an old
+        reminder message in the channel into "check the latest message" instead
+        of a count question that can never be recorded.
+        """
+        guild = getattr(interaction, "guild", None)
+        user = getattr(interaction, "user", None)
+        channel = getattr(interaction, "channel", None)
+        channel_id = (getattr(interaction, "channel_id", None)
+                      or getattr(channel, "id", None))
+        if (guild is None or user is None or channel_id is None
+                or getattr(user, "bot", False)):
+            return False, "Try this from the server channel.", None
+        if not await asyncio.to_thread(check_premium_status, guild.id):
+            return False, (
+                "🔒 This server's free trial has ended, so attack logging is "
+                f"locked. Upgrade to unlock it: {upgrade_text(guild.id)}"), None
+        war = await get_war(channel_id)
+        if not war:
+            return False, ("ℹ️ No active war here — wait for staff to start the "
+                           "next war."), None
+        start = to_utc(war.get("war_start"))
+        now = datetime.now(timezone.utc)
+        phase = phase_at(start, now)
+        if not war.get("is_active") or phase == "ended":
+            return False, ("🏁 The war has ended — wait for staff to start a new "
+                           "war."), None
+        if phase != "attack":
+            return False, "⏳ Attacks can only be reported once the attack phase starts.", None
+        message = getattr(interaction, "message", None)
+        carried = reminder_war_end(message) if message is not None else None
+        if carried is not None and carried != int((start + WAR).timestamp()):
+            return False, (
+                "⚠️ That's an old reminder — check the latest message in this "
+                "channel. If the war ended, wait for staff to start a new one."), None
+        blocked = await self._team_report_block(guild, channel_id, user, war)
+        if blocked:
+            return False, blocked, None
+        cfg = await get_settings(guild.id, channel_id)
+        required = cfg["attacks_required"]
+        alias = await self._pick_alias(
+            guild.id, user.id, war.get("missing_list") or [],
+            war.get("attack_counts") or {})
+        if not alias:
+            return False, (
+                "❌ You don't have an alias yet — ask staff to add you with "
+                "`!alias add @user <name>` so your attacks can be tracked."), None
+        names = await self._player_attack_names(guild.id, user.id, war, alias)
+        total = self._player_attack_total(war, names)
+        if required and total >= required:
+            return False, (
+                f"✅ You've already reported {total}/{required} attacks for this "
+                "war. Send `attacks done <number>` if you need to correct it."), None
+        return True, None, war
+
     async def _ask_for_count(self, member, channel, interaction=None):
         """Ask one player how many attacks they did — never assume the maximum.
 
@@ -2852,6 +3119,26 @@ class WarTracker(commands.Cog):
         except RuntimeError:
             pass
 
+    async def _send_then_delete(self, channel, content, delay=15):
+        """Post a short correction line and remove it again (raw reactions only)."""
+        try:
+            sent = await channel.send(content)
+        except (discord.HTTPException, AttributeError, TypeError) as e:
+            print(f"Could not answer in {getattr(channel, 'id', '?')}: {e}")
+            return
+
+        async def _later():
+            try:
+                await asyncio.sleep(delay)
+                await sent.delete()
+            except Exception:
+                pass
+
+        try:
+            asyncio.get_running_loop().create_task(_later())
+        except RuntimeError:
+            pass
+
     async def _record_text_report(self, message, war, reported):
         """Apply one plain "attacks done" report; return what the reply needs.
 
@@ -2860,6 +3147,14 @@ class WarTracker(commands.Cog):
         """
         cfg = await get_settings(message.guild.id, message.channel.id)
         required = cfg["attacks_required"]
+
+        # Sub-team channels only accept reports from that team's members (role
+        # first, roster fallback) so a report can never land in the wrong war.
+        blocked = await self._team_report_block(
+            message.guild, message.channel.id, message.author, war)
+        if blocked:
+            await self._reply_then_delete(message, blocked)
+            return None
 
         # Aliases are the single player identity: without one, nothing is logged.
         my_alias = await self._pick_alias(
@@ -2949,14 +3244,19 @@ class WarTracker(commands.Cog):
             return
 
         plain, reported = parse_done_report(text)
-        blocked = nudge = False
+        blocked = nudge = ended = False
         result = None
         async with self.locks[message.channel.id]:
             war = await get_war(message.channel.id)
-            if not war or not war.get("is_active"): return
-            # Attacks only count from the start of the attack phase.
-            if phase_at(to_utc(war.get("war_start")),
-                        datetime.now(timezone.utc)) != "attack":
+            if not war:
+                return
+            start = to_utc(war.get("war_start"))
+            phase = phase_at(start, datetime.now(timezone.utc))
+            if not war.get("is_active") or phase == "ended":
+                # The row may linger until the updater closes it; reporting is
+                # over either way, so tell the player instead of asking a count.
+                ended = True
+            elif phase != "attack":
                 blocked = True
             elif not plain:
                 # A chat line that mentions the phrase is not a report: prompt
@@ -2969,6 +3269,13 @@ class WarTracker(commands.Cog):
             else:
                 result = await self._record_text_report(message, war, reported)
 
+        if ended:
+            if not plain:
+                return
+            return await self._reply_then_delete(
+                message,
+                "🏁 The war has ended — wait for staff to start a new war. "
+                "Nothing was recorded.")
         if blocked:
             return await self._reply_then_delete(
                 message,
@@ -2977,6 +3284,18 @@ class WarTracker(commands.Cog):
         if nudge:
             return await self._ask_for_plain_report(message)
         if plain and reported is None:
+            blocked = await self._team_report_block(
+                message.guild, message.channel.id, message.author, war)
+            if blocked:
+                return await self._reply_then_delete(message, blocked)
+            alias = await self._pick_alias(
+                message.guild.id, message.author.id,
+                war.get("missing_list") or [], war.get("attack_counts") or {})
+            if not alias:
+                return await self._reply_then_delete(
+                    message,
+                    "❌ You don't have an alias yet — ask staff to add you with "
+                    "`!alias add @user <name>` so your attacks can be tracked.")
             return await self._ask_for_count(message.author, message.channel)
         if result is None:
             return
@@ -3035,12 +3354,29 @@ class WarTracker(commands.Cog):
         content = getattr(message, "content", "") or ""
         if not any(title in content for title in ATTACK_REMINDER_TITLES.values()):
             return
+        carried = reminder_war_end(message)
         async with self.locks[payload.channel_id]:
             war = await get_war(payload.channel_id)
-            if not war or not war.get("is_active"): return
+            if not war or not war.get("is_active"):
+                return await self._send_then_delete(
+                    channel, "🏁 The war has ended — wait for staff to start a "
+                    "new war. Nothing was recorded.")
             start = to_utc(war.get("war_start"))
+            if phase_at(start, datetime.now(timezone.utc)) == "ended":
+                return await self._send_then_delete(
+                    channel, "🏁 The war has ended — wait for staff to start a "
+                    "new war. Nothing was recorded.")
+            if carried is not None and carried != int((start + WAR).timestamp()):
+                return await self._send_then_delete(
+                    channel, "⚠️ That's an old reminder — check the latest "
+                    "message in this channel. If the war ended, wait for staff "
+                    "to start a new one.")
             if phase_at(start, datetime.now(timezone.utc)) != "attack": return
             if not missing_window_open(start): return
+            blocked = await self._team_report_block(
+                guild, payload.channel_id, reactor, war)
+            if blocked:
+                return await self._send_then_delete(channel, blocked)
             if not await self._owes_attacks_for(
                     guild.id, payload.channel_id, reactor.id, war):
                 return
@@ -3111,8 +3447,8 @@ class WarTracker(commands.Cog):
             ),
             inline=False,
         )
-        embed.add_field(name="Public", value="`!war status` — live-style board with countdowns + ping schedule\n`!war missing list` — opens in the last 12h of the war\n`attacks done` — the bot asks how many attacks you did (nothing recorded until you answer; never assumes 6; only you see the answer in the modal). `attacks done 4` logs exactly 4 and a lower count keeps you on the missing list. Reports count from the start of the attack phase.\n`✅ I attacked` — on the 12h/6h/3h/30m reminders it shows you a private count question (a ✅ reaction posts the same question in channel; only your answer stays private)", inline=False)
-        if is_staff: embed.add_field(name="Staff", value="`!war defence ends <time>`\n`!war attack ends <time>`\n`!war cancel`\n`!war missing add|remove <alias>`\n`!war absent add|remove <alias>`\n`!war attacks <alias> <count>` — correct a count\n`!war check`\n`!war board` — live updating board\n`!war set attacks <number>` · `!war set exempt on|off` — this team's war rules\n`!war set role @Role` — role pinged by this channel's announcements\n`!war warning add @user <reason>`\nReact ❌ to a player's report to undo it", inline=False)
+        embed.add_field(name="Public", value="`!war status` — the war in numbers only: phase, time left, players, done, still short, excused, pings. No alias lists, pings or buttons.\n`!war missing list` — opens in the last 12h of the war\n`attacks done` — the bot asks how many attacks you did (nothing recorded until you answer; never assumes 6; only you see the modal). `attacks done 4` logs exactly 4 and a lower count keeps you on the missing list. Report in your own sub-team's war channel; reports count from the start of the attack phase.\n`✅ I attacked` — private count question on the 12h/6h/3h/30m reminders. An **old** reminder tells you to check the latest message. A ✅ reaction posts the question in channel (only your answer stays private).", inline=False)
+        if is_staff: embed.add_field(name="Staff", value="`!war defence ends <time>`\n`!war attack ends <time>`\n`!war cancel` — clears counts, lists, queued pings and the board; sends no warnings\n`!war missing add|remove <alias>`\n`!war absent add|remove <alias>`\n`!war attacks <alias> <count>` — exact correction (dashboard Attendance can reset a false report)\n`!war check`\n`!war board` — live updating board\n`!war set attacks <1-6>` · `!war set exempt on|off` — this team's war rules\n`!war set role @Role` — role pinged by this channel's announcements\n`!war warning add @user <reason>`\nReact ❌ to a typed report to undo it", inline=False)
         await ctx.send(embed=embed)
 
 async def setup(bot):
