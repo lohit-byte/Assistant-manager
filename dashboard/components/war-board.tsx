@@ -235,8 +235,8 @@ export function WarBoard() {
         </div>
       </div>
       <figcaption className="mt-3 flex flex-wrap items-center justify-between gap-2">
-        <span className="mono-label text-slate-500">Fig. 01 / live sample of one of five tools</span>
-        <span className="mono-label text-slate-600">Sample players and counts / not a customer screenshot</span>
+        <span className="mono-label text-slate-500">Live sample war board</span>
+        <span className="mono-label text-slate-600">Sample players and counts, not a customer screenshot</span>
       </figcaption>
     </figure>
   )

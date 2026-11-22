@@ -857,6 +857,228 @@
   }
 }
 
+/* ---------------------------------------------------------------------------
+   Landing page: one monochrome palette
+
+   The public page is deliberately black and white: true black (AMOLED) in the
+   dark theme, white in the light theme. The in-product dashboard keeps the warm
+   board palette, so these overrides are scoped to .landing-mono instead of
+   changing :root. Because they rewrite the token layer, reused components
+   (the live WarBoard, the live dot, buttons, focus rings) render monochrome
+   without component-level rewrites.
+   --------------------------------------------------------------------------- */
+.landing-mono {
+  color-scheme: dark;
+
+  --c-ink-950: 0 0 0;
+  --c-ink-900: 10 10 10;
+  --c-ink-800: 13 13 13;
+  --c-ink-700: 20 20 20;
+  --c-ink-600: 26 26 26;
+
+  --c-slate-50: 255 255 255;
+  --c-slate-100: 245 245 245;
+  --c-slate-200: 229 229 229;
+  --c-slate-300: 212 212 212;
+  --c-slate-400: 163 163 163;
+  --c-slate-500: 140 140 140;
+  --c-slate-600: 115 115 115;
+  --c-slate-700: 82 82 82;
+  --c-slate-800: 64 64 64;
+  --c-slate-900: 38 38 38;
+  --c-slate-950: 10 10 10;
+
+  --c-accent-100: 245 245 245;
+  --c-accent-200: 229 229 229;
+  --c-accent-300: 212 212 212;
+  --c-accent-400: 212 212 212;
+  --c-accent-500: 255 255 255;
+  --c-accent-600: 229 229 229;
+  --c-accent-700: 212 212 212;
+  --c-accent-800: 163 163 163;
+  --c-accent-ink: 0 0 0;
+
+  --c-paper: 255 255 255;
+
+  /* The cream player sheet is disabled on the landing page; these keep any shared
+     sheet component legible as a dark surface if it is ever mounted inside it. */
+  --c-sheet: 13 13 13;
+  --c-sheet-ink: 255 255 255;
+  --c-sheet-muted: 163 163 163;
+  --c-sheet-line: 255 255 255;
+  --c-sheet-mark: 255 255 255;
+  --c-sheet-mark-ink: 0 0 0;
+  --c-sheet-fill: 255 255 255;
+  --c-sheet-fill-ink: 0 0 0;
+  --c-sheet-fill-hover: 229 229 229;
+
+  --c-white: 255 255 255;
+  --c-steel-200: 229 229 229;
+  --c-steel-300: 212 212 212;
+  --c-steel-400: 186 186 186;
+  --c-steel-500: 163 163 163;
+  --c-steel-600: 140 140 140;
+  --c-sage-300: 212 212 212;
+  --c-sage-400: 186 186 186;
+  --c-sage-500: 140 140 140;
+  --c-warn-300: 212 212 212;
+  --c-warn-400: 186 186 186;
+  --c-warn-500: 163 163 163;
+  --c-danger-300: 212 212 212;
+  --c-danger-400: 186 186 186;
+  --c-danger-500: 163 163 163;
+  --c-danger-600: 140 140 140;
+
+  --btn-paper: 255 255 255;
+  --btn-paper-ink: 0 0 0;
+  --btn-paper-hover: 229 229 229;
+
+  --ground: #000000;
+  --panel: #0a0a0a;
+  --raised: #131313;
+  --line: rgba(255, 255, 255, 0.12);
+  --line-strong: rgba(255, 255, 255, 0.24);
+  --ink: #ffffff;
+  --muted: #a3a3a3;
+  --accent: #ffffff;
+  --accent-ink: #000000;
+  --steel: #d4d4d4;
+  --sage: #e5e5e5;
+  --amber: #e5e5e5;
+  --red: #e5e5e5;
+
+  --grid-line: rgba(255, 255, 255, 0.05);
+  --inset-highlight: rgba(255, 255, 255, 0.04);
+  --surface-inset: rgba(255, 255, 255, 0.03);
+  --wash: rgba(255, 255, 255, 0.03);
+  --wash-strong: rgba(255, 255, 255, 0.07);
+  --rule-soft: rgba(255, 255, 255, 0.1);
+  --tape-line: rgba(255, 255, 255, 0.18);
+  --tape-fill: rgba(255, 255, 255, 0.06);
+  --marker-halo: rgba(0, 0, 0, 0.7);
+  --rail-defence: rgba(255, 255, 255, 0.45);
+  --rail-attack: rgba(255, 255, 255, 0.85);
+  --scroll-thumb: #333333;
+
+  background-color: var(--ground);
+  color: var(--ink);
+}
+
+[data-theme='light'] .landing-mono {
+  color-scheme: light;
+
+  --c-ink-950: 255 255 255;
+  --c-ink-900: 250 250 250;
+  --c-ink-800: 245 245 245;
+  --c-ink-700: 239 239 239;
+  --c-ink-600: 229 229 229;
+
+  --c-slate-50: 10 10 10;
+  --c-slate-100: 23 23 23;
+  --c-slate-200: 38 38 38;
+  --c-slate-300: 64 64 64;
+  --c-slate-400: 82 82 82;
+  --c-slate-500: 107 107 107;
+  --c-slate-600: 133 133 133;
+  --c-slate-700: 163 163 163;
+  --c-slate-800: 212 212 212;
+  --c-slate-900: 229 229 229;
+  --c-slate-950: 245 245 245;
+
+  --c-accent-100: 245 245 245;
+  --c-accent-200: 38 38 38;
+  --c-accent-300: 64 64 64;
+  --c-accent-400: 64 64 64;
+  --c-accent-500: 10 10 10;
+  --c-accent-600: 38 38 38;
+  --c-accent-700: 64 64 64;
+  --c-accent-800: 107 107 107;
+  --c-accent-ink: 255 255 255;
+
+  --c-paper: 10 10 10;
+
+  --c-sheet: 245 245 245;
+  --c-sheet-ink: 10 10 10;
+  --c-sheet-muted: 107 107 107;
+  --c-sheet-line: 10 10 10;
+  --c-sheet-mark: 10 10 10;
+  --c-sheet-mark-ink: 255 255 255;
+  --c-sheet-fill: 10 10 10;
+  --c-sheet-fill-ink: 255 255 255;
+  --c-sheet-fill-hover: 38 38 38;
+
+  --c-white: 10 10 10;
+  --c-steel-200: 38 38 38;
+  --c-steel-300: 64 64 64;
+  --c-steel-400: 82 82 82;
+  --c-steel-500: 107 107 107;
+  --c-steel-600: 133 133 133;
+  --c-sage-300: 64 64 64;
+  --c-sage-400: 82 82 82;
+  --c-sage-500: 107 107 107;
+  --c-warn-300: 64 64 64;
+  --c-warn-400: 82 82 82;
+  --c-warn-500: 107 107 107;
+  --c-danger-300: 64 64 64;
+  --c-danger-400: 82 82 82;
+  --c-danger-500: 107 107 107;
+  --c-danger-600: 133 133 133;
+
+  --btn-paper: 10 10 10;
+  --btn-paper-ink: 255 255 255;
+  --btn-paper-hover: 38 38 38;
+
+  --ground: #ffffff;
+  --panel: #f6f6f6;
+  --raised: #efefef;
+  --line: rgba(10, 10, 10, 0.14);
+  --line-strong: rgba(10, 10, 10, 0.28);
+  --ink: #0a0a0a;
+  --muted: #6b6b6b;
+  --accent: #0a0a0a;
+  --accent-ink: #ffffff;
+  --steel: #525252;
+  --sage: #3f3f3f;
+  --amber: #525252;
+  --red: #3f3f3f;
+
+  --grid-line: rgba(10, 10, 10, 0.05);
+  --inset-highlight: rgba(10, 10, 10, 0.04);
+  --surface-inset: rgba(10, 10, 10, 0.03);
+  --wash: rgba(10, 10, 10, 0.03);
+  --wash-strong: rgba(10, 10, 10, 0.07);
+  --rule-soft: rgba(10, 10, 10, 0.1);
+  --tape-line: rgba(10, 10, 10, 0.18);
+  --tape-fill: rgba(10, 10, 10, 0.06);
+  --marker-halo: rgba(255, 255, 255, 0.85);
+  --rail-defence: rgba(10, 10, 10, 0.4);
+  --rail-attack: rgba(10, 10, 10, 0.8);
+  --scroll-thumb: #cccccc;
+}
+
+.landing-mono .war-board::before,
+.landing-mono .war-board::after {
+  display: none;
+}
+
+/* Match the overscroll gutter to the page so a phone does not flash the warm board colour. */
+body:has(.landing-mono) {
+  background-color: #000000;
+  background-image: none;
+}
+
+[data-theme='light'] body:has(.landing-mono) {
+  background-color: #ffffff;
+}
+
+.landing-mono .attack-pip {
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+[data-theme='light'] .landing-mono .attack-pip {
+  border-color: rgba(10, 10, 10, 0.22);
+}
+
 details > summary {
   list-style: none;
 }

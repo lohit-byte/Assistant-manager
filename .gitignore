@@ -26,3 +26,7 @@ dashboard/.shots/
 
 # OS cruft
 .DS_Store
+
+# Local AI tooling: project skills stay on this machine, never in the repo
+.claude/
+.dsh/
