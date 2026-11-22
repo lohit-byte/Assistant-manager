@@ -61,7 +61,7 @@ const FAQ = [
   },
   {
     q: 'Which parts of the game does it track?',
-    a: 'Alliance wars, maze island discounts, Progressive Islands skips and player aliases.',
+    a: 'Team Wars, maze island discounts, Progressive Islands skips and player aliases.',
   },
   {
     q: 'Does the bot play the game for me?',
@@ -134,7 +134,7 @@ const PRICING_CARDS: Record<'month' | 'year', PricingCard[]> = {
     {
       id: 'starter-monthly',
       name: 'Starter team',
-      detail: 'War board for one alliance.',
+      detail: 'War board for one team.',
       usd: STARTER_MONTHLY.price.USD,
       inr: STARTER_MONTHLY.price.INR,
       cadence: 'month',
@@ -144,7 +144,7 @@ const PRICING_CARDS: Record<'month' | 'year', PricingCard[]> = {
     {
       id: 'pro-monthly',
       name: 'Pro team',
-      detail: 'War board for up to 3 alliances.',
+      detail: 'War board for up to 3 teams.',
       usd: PRO_MONTHLY.price.USD,
       inr: PRO_MONTHLY.price.INR,
       cadence: 'month',
@@ -168,7 +168,7 @@ const PRICING_CARDS: Record<'month' | 'year', PricingCard[]> = {
     {
       id: 'elite-yearly',
       name: 'Elite team',
-      detail: 'War board for unlimited alliances.',
+      detail: 'War board for unlimited teams.',
       usd: ELITE_YEARLY.price.USD,
       inr: ELITE_YEARLY.price.INR,
       cadence: 'year',
@@ -388,32 +388,11 @@ export default function Landing() {
             <div>
               <p className="mono-label text-slate-400">Legends Assistant bot</p>
               <h1 className="display mt-4 max-w-[20ch] text-[clamp(2.3rem,5vw,4rem)] text-slate-50">
-                Track alliance wars and maze alerts in Discord
+                Track Team Wars and maze alerts in Discord
               </h1>
               <p className="mt-5 max-w-[52ch] text-[15px] leading-6 text-slate-400 sm:text-[16px]">
                 The bot runs the 48-hour war board, tracks missing attacks, and DMs maze discount
                 and island skip alerts.
-              </p>
-              <div className="mt-7 flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => scrollToId('pricing')}
-                  className={PRIMARY_BUTTON}
-                >
-                  Start free trial
-                  <ArrowRight className="h-4 w-4" aria-hidden />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => signIn('server')}
-                  disabled={busy}
-                  className={SECONDARY_BUTTON}
-                >
-                  Sign in
-                </button>
-              </div>
-              <p className="mt-3 text-[12.5px] leading-5 text-slate-500">
-                {TRIAL_DAYS}-day free trial, no card required.
               </p>
               {error ? (
                 <p
@@ -545,7 +524,7 @@ export default function Landing() {
             <div className="grid gap-8 lg:grid-cols-[0.9fr_1.1fr] lg:gap-12">
               <div>
                 <h2 className="display text-[clamp(1.8rem,3.6vw,2.7rem)] text-slate-50">
-                  Alliance war board
+                  Team war board
                 </h2>
                 <p className="mt-4 max-w-[52ch] text-[15px] leading-6 text-slate-400">
                   Defence runs the first 24 hours, attack the last 24. The board keeps missing
@@ -716,7 +695,7 @@ export default function Landing() {
           <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
             <div>
               <h2 className="display text-[clamp(2rem,4vw,3.2rem)] text-slate-50">
-                Start tracking your alliance
+                Start tracking your team
               </h2>
               <p className="mt-3 max-w-[48ch] text-[15px] leading-6 text-slate-400">
                 Individual pass for players, team pass for staff. One Discord sign-in either way.
@@ -725,17 +704,9 @@ export default function Landing() {
             <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
-                onClick={() => scrollToId('pricing')}
-                className={PRIMARY_BUTTON}
-              >
-                See pricing
-                <ArrowRight className="h-4 w-4" aria-hidden />
-              </button>
-              <button
-                type="button"
                 onClick={() => signIn('server')}
                 disabled={busy}
-                className={SECONDARY_BUTTON}
+                className={PRIMARY_BUTTON}
               >
                 Sign in
               </button>

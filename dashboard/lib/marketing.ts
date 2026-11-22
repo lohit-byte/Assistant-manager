@@ -11,7 +11,7 @@ export const site = {
   name: 'Legends Assistant',
   url: 'https://drlohithealth.com',
   description:
-    'Track alliance wars, maze island discounts and player aliases for your Monster Legends alliance, from one dashboard.',
+    'Track Team Wars, maze island discounts and player aliases for your Monster Legends team, from one dashboard.',
   supportEmail: 'warbot.support@gmail.com',
 } as const
 

@@ -6,7 +6,7 @@ import './globals.css'
 export const metadata: Metadata = {
   metadataBase: new URL(site.url),
   title: {
-    default: 'Legends Assistant | War and maze tracking for Monster Legends alliances',
+    default: 'Legends Assistant | War and maze tracking for Monster Legends teams',
     template: '%s | Legends Assistant',
   },
   description: site.description,
@@ -17,7 +17,7 @@ export const metadata: Metadata = {
     title: 'Legends Assistant | Wars and mazes without spreadsheets',
     description: site.description,
     url: '/',
-    images: [{ url: '/og.png', width: 1200, height: 630, alt: 'Legends Assistant alliance board' }],
+    images: [{ url: '/og.png', width: 1200, height: 630, alt: 'Legends Assistant war board' }],
   },
   twitter: {
     card: 'summary_large_image',
