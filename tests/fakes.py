@@ -484,6 +484,7 @@ class FakeInteractionResponse:
         self.ephemeral = []
         self.modals = []
         self.kwargs = []
+        self.deferred = False
 
     async def send_message(self, content=None, embed=None, ephemeral=False, **kwargs):
         self.messages.append((content, embed))
@@ -492,6 +493,25 @@ class FakeInteractionResponse:
 
     async def send_modal(self, modal):
         self.modals.append(modal)
+
+    async def defer(self, ephemeral=False, thinking=False):
+        self.deferred = True
+
+    def is_done(self):
+        return self.deferred
+
+
+class FakeFollowup:
+    """Mirror of ``Interaction.followup`` for a handler that answered late."""
+
+    def __init__(self, interaction):
+        self._interaction = interaction
+
+    async def send(self, content=None, embed=None, ephemeral=False, **kwargs):
+        response = self._interaction.response
+        response.messages.append((content, embed))
+        response.ephemeral.append(ephemeral)
+        response.kwargs.append(dict(ephemeral=ephemeral, **kwargs))
 
 
 class FakeInteraction:
@@ -503,6 +523,12 @@ class FakeInteraction:
         self.channel = channel
         self.channel_id = channel_id if channel_id is not None else getattr(channel, "id", None)
         self.response = FakeInteractionResponse()
+        self.followup = FakeFollowup(self)
+
+    async def edit_original_response(self, content=None, embed=None, **kwargs):
+        self.response.messages.append((content, embed))
+        self.response.ephemeral.append(True)
+        self.response.kwargs.append(dict(ephemeral=True, **kwargs))
 
     @property
     def texts(self):

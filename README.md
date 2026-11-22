@@ -70,9 +70,12 @@ command).
   war; staff click **Issue warning** on a row and the bot posts the existing one-player warning ping
   in that team's war channel — even after the war clock has ended. The row then shows as **Warned**.
   Manual warnings recorded from the dashboard or `!warning add` keep working alongside it.
-* **One-tap "I attacked":** every 12h/6h/3h/30m attack reminder carries the **✅ I attacked** button
+* **One-tap "I attacked":** the attack-phase start ping and every 12h/6h/3h/30m attack reminder
+  carry the **✅ I attacked** button
   and a ✅ reaction on the message itself — except when everyone has finished, where the reminder is
-  just the "everyone is done 🎉" line with no button or reaction. Pressing the button (or
+  just the "everyone is done 🎉" line with no button or reaction. (The phase-start ping has the
+  reaction but no button, so nobody is chased before the missing window opens.) Pressing the button
+  (or
   **✏️ Custom**) shows that player an **ephemeral** "how many attacks have you done?" question only
   they can see; the answer is recorded in `war_logs` and the player drops off the missing list at the
   required count. Tapping a button on an **old** reminder (an earlier war, or a reminder superseded

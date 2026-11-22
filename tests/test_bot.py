@@ -37,6 +37,7 @@ from cogs.war import (
     AttackView,
     CountPromptView,
     CustomAttackModal,
+    WAR,
     WarTracker,
     _due_pings,
     _initial_sent,
@@ -48,6 +49,7 @@ from cogs.war import (
     parse_time,
     phase_at,
     progress_bar,
+    reminder_war_end,
 )
 from maze_timing import DiscountWindow
 
@@ -1969,7 +1971,7 @@ def test_war_reminder_carries_the_attack_view(clean_db):
     assert channel.sent_messages[-1].reactions == ["✅"]
 
 
-def test_attack_started_announcement_has_no_attack_view(clean_db):
+def test_attack_started_announcement_carries_the_one_tap_reaction(clean_db):
     db = clean_db
     now = datetime.now(timezone.utc)
     start = now - timedelta(hours=24)
@@ -1979,9 +1981,93 @@ def test_attack_started_announcement_has_no_attack_view(clean_db):
 
     run(tracker.announce_attack(channel, start, war))
 
-    # No individual chasing before the last-12h window: no ✅ button either.
+    # No individual chasing before the last-12h window: no ✅ button...
     assert channel.sent_kwargs[-1].get("view") is None
-    assert channel.sent_messages[-1].reactions == []
+    # ...but the phase-start ping does carry the one-tap ✅ reaction.
+    assert channel.sent_messages[-1].reactions == ["✅"]
+
+
+def test_reacting_to_the_attack_started_ping_asks_for_the_count(clean_db):
+    """The ✅ on the phase-start ping asks the player privately, even before 12h."""
+    db = clean_db
+    now = datetime.now(timezone.utc)
+    start = now - timedelta(hours=24)
+    seed_alias(db, 200, "sam")
+    war = seed_war(db, war_start=start.isoformat(),
+                   missing_list=[{"name": "sam", "id": 200}], attack_counts={})
+    bot = FakeBot()
+    guild = FakeGuild(GUILD, me=FakeMember(999, "Bot", administrator=False))
+    bot.guilds.append(guild)
+    channel = guild.add_channel(FakeChannel(CHANNEL, guild=guild))
+    player = FakeMember(200, "Sam", administrator=False, guild=guild)
+    guild.members.append(player)
+    tracker = WarTracker(bot)
+
+    run(tracker.announce_attack(channel, start, war))
+    announcement = channel.sent_messages[-1]
+    announcement.author = bot.user
+    assert reminder_war_end(announcement) == int((start + WAR).timestamp())
+
+    run(tracker.on_raw_reaction_add(FakeReactionPayload(
+        guild_id=GUILD, channel_id=CHANNEL, message_id=announcement.id,
+        user_id=200, emoji="✅")))
+
+    assert "how many attacks" in channel.sent_messages[-1].content.lower()
+    view = channel.sent_kwargs[-1].get("view")
+    assert isinstance(view, CountPromptView) and view.author_id == 200
+    assert db.one("wars", channel_id=CHANNEL)["attack_counts"] == {}
+
+
+def test_attack_button_acknowledges_the_interaction_before_the_slow_work(clean_db):
+    """Discord gives an interaction 3s; the database work takes longer.
+
+    The tap is acknowledged with a defer first, then the count question replaces
+    the deferral, so the client never shows "Something went wrong".
+    """
+    db = clean_db
+    seed_alias(db, 900, "sam")
+    seed_war(db, missing_list=[{"name": "sam"}], attack_counts={})
+    guild = FakeGuild(GUILD, me=FakeMember(999, "Bot", administrator=False))
+    channel = guild.add_channel(FakeChannel(CHANNEL, guild=guild))
+    player = FakeMember(900, "Sam", administrator=False, guild=guild)
+    tracker = war_cog()
+
+    async def press():
+        view = tracker.attack_view
+        return view.i_attacked.callback
+
+    callback = run(press())
+    interaction = FakeInteraction(user=player, guild=guild, channel=channel)
+    run(callback(interaction))
+
+    assert interaction.response.deferred is True
+    assert "how many attacks" in interaction.texts[-1].lower()
+    assert isinstance(interaction.response.kwargs[-1].get("view"), CountPromptView)
+
+
+def test_modal_submit_acknowledges_the_interaction_before_the_slow_work(clean_db):
+    db = clean_db
+    seed_alias(db, 900, "sam")
+    seed_war(db, missing_list=[{"name": "sam"}], attack_counts={"sam": 5})
+    guild = FakeGuild(GUILD, me=FakeMember(999, "Bot", administrator=False))
+    channel = guild.add_channel(FakeChannel(CHANNEL, guild=guild))
+    player = FakeMember(900, "Sam", administrator=False, guild=guild)
+    prompt = run(channel.send(content="How many attacks have you done?"))
+    interaction = FakeInteraction(user=player, guild=guild, channel=channel)
+
+    async def open_modal():
+        return CustomAttackModal(war_cog(), prompt=prompt)
+
+    modal = run(open_modal())
+    modal.amount._value = "6"
+    run(modal.on_submit(interaction))
+
+    assert interaction.response.deferred is True
+    war = db.one("wars", channel_id=CHANNEL)
+    assert war["attack_counts"] == {"sam": 6}
+    assert war["missing_list"] == []
+    assert any("6/6" in text for text in interaction.texts)
+    assert all(ephemeral is True for ephemeral in interaction.response.ephemeral)
 
 
 # ------------------------------------------------ feature: team-scoped staff

@@ -86,6 +86,10 @@ ATTACK_REMINDER_TITLES = {
     "hours_3": "3 hours left",
     "minutes_30": "30 minutes left",
 }
+# The phase-start announcement carries the same one-tap ✅ reaction, so the
+# reaction handler accepts that message even though the missing window has not
+# opened yet.
+ATTACK_STARTED_MARK = "Attack phase started"
 # An ML war gives a player at most 6 attacks, so a requirement above 6 can never
 # be met and would put the whole roster on the missing list forever.
 MAX_REQUIRED_ATTACKS = 6
@@ -718,6 +722,10 @@ class CustomAttackModal(discord.ui.Modal, title="How many attacks?"):
                 await self.cog._reply_ephemeral(
                     interaction, "❌ Enter a whole number, e.g. `4`.")
             return
+        if self.cog is not None:
+            # Reading the war, team and settings takes longer than Discord's 3s
+            # interaction window, so acknowledge before the slow work starts.
+            await self.cog._ack_ephemeral(interaction)
         if self.prompt is not None:
             try:
                 await self.prompt.delete()
@@ -790,6 +798,7 @@ class AttackView(discord.ui.View):
     async def i_attacked(self, interaction, button):
         if self.cog is None:
             return
+        await self.cog._ack_ephemeral(interaction)
         allowed, reason, _war = await self.cog._attack_prompt_guard(interaction)
         if not allowed:
             return await self.cog._reply_ephemeral(interaction, reason)
@@ -801,6 +810,7 @@ class AttackView(discord.ui.View):
     async def custom_attacks(self, interaction, button):
         if self.cog is None:
             return
+        await self.cog._ack_ephemeral(interaction)
         allowed, reason, _war = await self.cog._attack_prompt_guard(interaction)
         if not allowed:
             return await self.cog._reply_ephemeral(interaction, reason)
@@ -1575,6 +1585,9 @@ class WarTracker(commands.Cog):
             # No attack button here: reporting buttons ride only on the last-12h
             # reminders, so nobody is chased before the missing window opens.
             war=war,
+            # The one-tap ✅ still rides on this first ping, for players who
+            # finish an attack right away; the reaction handler accepts it.
+            reaction="✅",
         )
 
     async def _owing_entries(self, war, required):
@@ -2400,9 +2413,27 @@ class WarTracker(commands.Cog):
                   for key, total in (war.get("attack_counts") or {}).items()}
         return sum(counts.get(name, 0) for name in names if name)
 
+    async def _ack_ephemeral(self, interaction):
+        """Acknowledge a button or modal tap before the slow database reads.
+
+        The attack path checks the war, the team, aliases and settings before it
+        can answer, which easily takes longer than Discord's 3 second window for
+        the first response. Without this early defer the client gives up with
+        "Something went wrong" even though the attacks were recorded; the real
+        answer is then sent as an ephemeral follow-up.
+        """
+        try:
+            await interaction.response.defer(ephemeral=True, thinking=True)
+        except Exception as e:
+            print(f"Could not acknowledge attack interaction: {e}")
+
     async def _reply_ephemeral(self, interaction, content):
         try:
-            await interaction.response.send_message(content, ephemeral=True)
+            if interaction.response.is_done():
+                # The interaction was acknowledged already: answer the deferral.
+                await interaction.edit_original_response(content=content)
+            else:
+                await interaction.response.send_message(content, ephemeral=True)
         except Exception as e:
             print(f"Could not answer attack button: {e}")
 
@@ -3086,8 +3117,13 @@ class WarTracker(commands.Cog):
                     "Tap **Enter count** — only you see the answer.")
         if interaction is not None:
             try:
-                await interaction.response.send_message(
-                    question, ephemeral=True, view=view)
+                if interaction.response.is_done():
+                    # The button was acknowledged early; put the question there.
+                    await interaction.edit_original_response(
+                        content=question, view=view)
+                else:
+                    await interaction.response.send_message(
+                        question, ephemeral=True, view=view)
             except (discord.HTTPException, AttributeError, TypeError) as e:
                 print(f"Could not show the private attack prompt: {e}")
             return
@@ -3331,14 +3367,14 @@ class WarTracker(commands.Cog):
             return await self._reaction_attack_report(payload)
 
     async def _reaction_attack_report(self, payload):
-        """A ✅ tapped on a last-12h attack reminder asks that player for their count.
+        """A ✅ tapped on an attack ping asks that player for their attack count.
 
-        The bot attaches the ✅ to every attack reminder, so the reaction is the
-        one-tap way of saying "attacks done" (the others are the message and the
-        button). A raw reaction cannot carry an ephemeral reply in Discord, so the
-        question is one channel line; only the count itself stays private in the
-        modal. Only reminders carry it: before the 12h window nobody is chased,
-        and ordinary bot messages are ignored.
+        The bot attaches the ✅ to the phase-start announcement and to every
+        last-12h reminder, so the reaction is the one-tap way of saying "attacks
+        done" (the others are the message and the button). A raw reaction cannot
+        carry an ephemeral reply in Discord, so the question is one channel line;
+        only the count itself stays private in the modal. Ordinary bot messages
+        are ignored.
         """
         guild = self.bot.get_guild(payload.guild_id)
         reactor = guild.get_member(payload.user_id) if guild else None
@@ -3352,7 +3388,11 @@ class WarTracker(commands.Cog):
         if getattr(getattr(message, "author", None), "id", None) != self.bot.user.id:
             return
         content = getattr(message, "content", "") or ""
-        if not any(title in content for title in ATTACK_REMINDER_TITLES.values()):
+        # The phase-start ping is a legitimate one-tap too, so it is accepted
+        # even though the missing window (which only chases people) is not open.
+        attack_started = ATTACK_STARTED_MARK in content
+        if not attack_started and not any(
+                title in content for title in ATTACK_REMINDER_TITLES.values()):
             return
         carried = reminder_war_end(message)
         async with self.locks[payload.channel_id]:
@@ -3372,7 +3412,7 @@ class WarTracker(commands.Cog):
                     "message in this channel. If the war ended, wait for staff "
                     "to start a new one.")
             if phase_at(start, datetime.now(timezone.utc)) != "attack": return
-            if not missing_window_open(start): return
+            if not attack_started and not missing_window_open(start): return
             blocked = await self._team_report_block(
                 guild, payload.channel_id, reactor, war)
             if blocked:
@@ -3447,7 +3487,7 @@ class WarTracker(commands.Cog):
             ),
             inline=False,
         )
-        embed.add_field(name="Public", value="`!war status` — the war in numbers only: phase, time left, players, done, still short, excused, pings. No alias lists, pings or buttons.\n`!war missing list` — opens in the last 12h of the war\n`attacks done` — the bot asks how many attacks you did (nothing recorded until you answer; never assumes 6; only you see the modal). `attacks done 4` logs exactly 4 and a lower count keeps you on the missing list. Report in your own sub-team's war channel; reports count from the start of the attack phase.\n`✅ I attacked` — private count question on the 12h/6h/3h/30m reminders. An **old** reminder tells you to check the latest message. A ✅ reaction posts the question in channel (only your answer stays private).", inline=False)
+        embed.add_field(name="Public", value="`!war status` — the war in numbers only: phase, time left, players, done, still short, excused, pings. No alias lists, pings or buttons.\n`!war missing list` — opens in the last 12h of the war\n`attacks done` — the bot asks how many attacks you did (nothing recorded until you answer; never assumes 6; only you see the modal). `attacks done 4` logs exactly 4 and a lower count keeps you on the missing list. Report in your own sub-team's war channel; reports count from the start of the attack phase.\n`✅ I attacked` — private count question on the attack-phase start ping and the 12h/6h/3h/30m reminders. An **old** reminder tells you to check the latest message. A ✅ reaction posts the question in channel (only your answer stays private).", inline=False)
         if is_staff: embed.add_field(name="Staff", value="`!war defence ends <time>`\n`!war attack ends <time>`\n`!war cancel` — clears counts, lists, queued pings and the board; sends no warnings\n`!war missing add|remove <alias>`\n`!war absent add|remove <alias>`\n`!war attacks <alias> <count>` — exact correction (dashboard Attendance can reset a false report)\n`!war check`\n`!war board` — live updating board\n`!war set attacks <1-6>` · `!war set exempt on|off` — this team's war rules\n`!war set role @Role` — role pinged by this channel's announcements\n`!war warning add @user <reason>`\nReact ❌ to a typed report to undo it", inline=False)
         await ctx.send(embed=embed)
 
