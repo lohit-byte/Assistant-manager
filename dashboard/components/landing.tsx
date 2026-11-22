@@ -10,6 +10,7 @@ import { PLAYER_PLANS, playerYearlySavingsPercent } from '@/lib/player-pricing'
 import { PRICING_PLANS, UNLIMITED_TEAMS, formatPrice } from '@/lib/pricing'
 import { WarBoard } from '@/components/war-board'
 import { Wordmark } from '@/components/brand'
+import { RollingClock } from '@/components/rolling-clock'
 
 /**
  * The public page. One hero, two product tabs, every price on the page, and a
@@ -28,10 +29,17 @@ type NavItem = {
 const NAV_ITEMS: NavItem[] = [
   { label: 'Individual pass', href: '#individual-pass', tab: 'players' },
   { label: 'Team pass', href: '#team-pass', tab: 'server' },
-  { label: 'How it works', href: '#how-it-works' },
+  { label: 'Features', href: '#features' },
   { label: 'Pricing', href: '#pricing' },
   { label: 'Questions', href: '#questions' },
 ]
+
+/** The three links visible in the bar from lg up; the menu holds the rest. */
+const TOP_LINKS = [
+  { label: 'Features', href: '#features' },
+  { label: 'Pricing', href: '#pricing' },
+  { label: 'Questions', href: '#questions' },
+] as const
 
 const PRIMARY_BUTTON =
   'inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap border border-accent-500 bg-accent-500 px-4 text-[14px] font-medium leading-5 text-accent-ink transition-colors hover:border-accent-600 hover:bg-accent-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 focus-visible:ring-offset-ink-950 disabled:opacity-60'
@@ -80,6 +88,7 @@ const PLAYER_YEARLY = PLAYER_PLANS.player_yearly
 const PLAYER_USD_SAVING = playerYearlySavingsPercent('USD')
 const PLAYER_INR_SAVING = playerYearlySavingsPercent('INR')
 
+const STARTER_MONTHLY = PRICING_PLANS.find((plan) => plan.id === 'starter_monthly') ?? PRICING_PLANS[0]
 const PRO_MONTHLY = PRICING_PLANS.find((plan) => plan.id === 'pro_monthly') ?? PRICING_PLANS[1]
 const ELITE_YEARLY = PRICING_PLANS.find((plan) => plan.id === 'elite_yearly') ?? PRICING_PLANS[2]
 const ELITE_USD_SAVING = Math.round((1 - ELITE_YEARLY.price.USD / (PRO_MONTHLY.price.USD * 12)) * 100)
@@ -96,11 +105,97 @@ const planCapacity = (plan: (typeof PRICING_PLANS)[number]) => {
   return `Up to ${plan.max_teams} teams`
 }
 
+type PricingCard = {
+  id: string
+  name: string
+  detail: string
+  usd: number
+  inr: number
+  cadence: 'month' | 'year'
+  capacity: string
+  tag?: string
+  save?: string
+  mode: SignInMode
+}
+
+/** One row of equal cards per billing period; every figure comes from the catalogues. */
+const PRICING_CARDS: Record<'month' | 'year', PricingCard[]> = {
+  month: [
+    {
+      id: 'individual-monthly',
+      name: 'Individual pass',
+      detail: 'One player. Maze discount and island skip DMs.',
+      usd: PLAYER_MONTHLY.prices.USD,
+      inr: PLAYER_MONTHLY.prices.INR,
+      cadence: 'month',
+      capacity: 'One player',
+      mode: 'player',
+    },
+    {
+      id: 'starter-monthly',
+      name: 'Starter team',
+      detail: 'War board for one alliance.',
+      usd: STARTER_MONTHLY.price.USD,
+      inr: STARTER_MONTHLY.price.INR,
+      cadence: 'month',
+      capacity: planCapacity(STARTER_MONTHLY),
+      mode: 'server',
+    },
+    {
+      id: 'pro-monthly',
+      name: 'Pro team',
+      detail: 'War board for up to 3 alliances.',
+      usd: PRO_MONTHLY.price.USD,
+      inr: PRO_MONTHLY.price.INR,
+      cadence: 'month',
+      capacity: planCapacity(PRO_MONTHLY),
+      tag: 'Best value',
+      mode: 'server',
+    },
+  ],
+  year: [
+    {
+      id: 'individual-yearly',
+      name: 'Individual pass',
+      detail: 'One player. A full year of maze and island DMs.',
+      usd: PLAYER_YEARLY.prices.USD,
+      inr: PLAYER_YEARLY.prices.INR,
+      cadence: 'year',
+      capacity: 'One player',
+      save: `Saves ${PLAYER_USD_SAVING}% vs monthly (${PLAYER_INR_SAVING}% in INR).`,
+      mode: 'player',
+    },
+    {
+      id: 'elite-yearly',
+      name: 'Elite team',
+      detail: 'War board for unlimited alliances.',
+      usd: ELITE_YEARLY.price.USD,
+      inr: ELITE_YEARLY.price.INR,
+      cadence: 'year',
+      capacity: planCapacity(ELITE_YEARLY),
+      tag: 'Best value',
+      save: `Saves ${ELITE_USD_SAVING}% vs paying monthly (${ELITE_INR_SAVING}% in INR).`,
+      mode: 'server',
+    },
+  ],
+}
+
+/** Countdown to the next local 23:00; the hero card is labelled as a sample. */
+function secondsUntilSampleWindow(): number {
+  const now = new Date()
+  const target = new Date(now)
+  target.setHours(23, 0, 0, 0)
+  if (target.getTime() <= now.getTime()) target.setDate(target.getDate() + 1)
+  return Math.max(0, Math.round((target.getTime() - now.getTime()) / 1000))
+}
+
 export default function Landing() {
   const [pending, setPending] = useState<SignInMode | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [tab, setTab] = useState<Tab>('players')
+  const [cadence, setCadence] = useState<'month' | 'year'>('month')
+  const [heroSeconds, setHeroSeconds] = useState(0)
   const { resolved, setTheme } = useTheme()
   const menuRef = useRef<HTMLDivElement>(null)
   const menuButtonRef = useRef<HTMLButtonElement>(null)
@@ -110,6 +205,13 @@ export default function Landing() {
     if (params.get('error')) {
       setError('Discord sign-in did not complete. Please try again.')
     }
+  }, [])
+
+  // Hero sample countdown: 0 on the server, then the next 23:00 local, ticking each second.
+  useEffect(() => {
+    setHeroSeconds(secondsUntilSampleWindow())
+    const id = window.setInterval(() => setHeroSeconds(secondsUntilSampleWindow()), 1000)
+    return () => window.clearInterval(id)
   }, [])
 
   // The nav links land on a tab panel; the hash decides which tab is open.
@@ -186,6 +288,17 @@ export default function Landing() {
       <header className="sticky top-0 z-40 border-b border-white/[0.12] bg-ink-950">
         <div className="frame flex h-16 items-center justify-between gap-3">
           <Wordmark subtitle="War and maze alerts" />
+          <nav aria-label="Sections" className="hidden items-center gap-7 lg:flex">
+            {TOP_LINKS.map((item) => (
+              <a
+                key={item.href}
+                href={item.href}
+                className="py-2 text-[13.5px] text-slate-400 transition-colors hover:text-accent-400"
+              >
+                {item.label}
+              </a>
+            ))}
+          </nav>
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -212,7 +325,7 @@ export default function Landing() {
               ref={menuButtonRef}
               type="button"
               onClick={() => setMenuOpen((open) => !open)}
-              className={ICON_BUTTON}
+              className={`${ICON_BUTTON} lg:hidden`}
               aria-expanded={menuOpen}
               aria-controls="site-menu"
               aria-label={menuOpen ? 'Close menu' : 'Open menu'}
@@ -226,7 +339,7 @@ export default function Landing() {
           <div
             id="site-menu"
             ref={menuRef}
-            className="absolute inset-x-0 top-full border-b border-white/[0.12] bg-ink-950 shadow-panel"
+            className="absolute inset-x-0 top-full border-b border-white/[0.12] bg-ink-950 shadow-panel lg:hidden"
           >
             <nav aria-label="Main" className="frame py-2">
               <ul className="grid sm:flex sm:flex-wrap sm:items-center sm:gap-x-8">
@@ -269,45 +382,75 @@ export default function Landing() {
       ) : null}
 
       <main id="main">
-        {/* Hero */}
+        {/* Hero: copy on the left, a live sample alert on the right */}
         <section className="frame pb-12 pt-12 sm:pt-16 lg:pb-16">
-          <p className="mono-label text-slate-400">Legends Assistant bot</p>
-          <h1 className="display mt-4 max-w-[22ch] text-[clamp(2.3rem,5vw,4rem)] text-slate-50">
-            Track alliance wars and maze alerts in Discord
-          </h1>
-          <p className="mt-5 max-w-[56ch] text-[15px] leading-6 text-slate-400 sm:text-[16px]">
-            The bot runs the 48-hour war board, tracks missing attacks, and DMs maze discount
-            and island skip alerts.
-          </p>
-          <div className="mt-7 flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={() => scrollToId('pricing')}
-              className={PRIMARY_BUTTON}
-            >
-              Start free trial
-              <ArrowRight className="h-4 w-4" aria-hidden />
-            </button>
-            <button type="button" onClick={() => signIn('server')} disabled={busy} className={SECONDARY_BUTTON}>
-              Sign in
-            </button>
+          <div className="grid items-center gap-10 lg:grid-cols-2 lg:gap-12">
+            <div>
+              <p className="mono-label text-slate-400">Legends Assistant bot</p>
+              <h1 className="display mt-4 max-w-[20ch] text-[clamp(2.3rem,5vw,4rem)] text-slate-50">
+                Track alliance wars and maze alerts in Discord
+              </h1>
+              <p className="mt-5 max-w-[52ch] text-[15px] leading-6 text-slate-400 sm:text-[16px]">
+                The bot runs the 48-hour war board, tracks missing attacks, and DMs maze discount
+                and island skip alerts.
+              </p>
+              <div className="mt-7 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => scrollToId('pricing')}
+                  className={PRIMARY_BUTTON}
+                >
+                  Start free trial
+                  <ArrowRight className="h-4 w-4" aria-hidden />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => signIn('server')}
+                  disabled={busy}
+                  className={SECONDARY_BUTTON}
+                >
+                  Sign in
+                </button>
+              </div>
+              <p className="mt-3 text-[12.5px] leading-5 text-slate-500">
+                {TRIAL_DAYS}-day free trial, no card required.
+              </p>
+              {error ? (
+                <p
+                  role="alert"
+                  className="mt-6 max-w-xl border border-white/[0.24] px-4 py-3 text-[13px] leading-5 text-slate-200"
+                >
+                  {error}
+                </p>
+              ) : null}
+            </div>
+
+            <aside className="surface p-5 sm:p-6">
+              <div className="flex items-center justify-between gap-3">
+                <p className="mono-label text-slate-500">Next alert</p>
+                <p className="mono-label text-accent-400">Sample</p>
+              </div>
+              <div className="mt-5">
+                <RollingClock id="hero-countdown" label="the next alert" secondsLeft={heroSeconds} />
+              </div>
+              <p className="mt-5 text-[15px] font-medium text-slate-100">40% discount window</p>
+              <p className="mt-1 text-[12.5px] leading-5 text-slate-500">
+                Opens 23:00–01:00 in your local time. The bot DMs every player who turned maze
+                alerts on.
+              </p>
+              <div className="mt-4 flex items-start gap-2 border-t border-white/[0.1] pt-3">
+                <span className="live-dot mt-1 shrink-0" aria-hidden />
+                <p className="mono-label text-slate-500">
+                  Sample alert · the live schedule follows the current maze event
+                </p>
+              </div>
+            </aside>
           </div>
-          <p className="mt-3 text-[12.5px] leading-5 text-slate-500">
-            {TRIAL_DAYS}-day free trial, no card required.
-          </p>
-          {error ? (
-            <p
-              role="alert"
-              className="mt-6 max-w-xl border border-white/[0.24] px-4 py-3 text-[13px] leading-5 text-slate-200"
-            >
-              {error}
-            </p>
-          ) : null}
         </section>
 
         {/* Two products, one panel at a time */}
         <section
-          id="how-it-works"
+          id="features"
           className="frame scroll-mt-20 border-t border-white/[0.12] pb-16 pt-10 lg:pb-20"
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -367,25 +510,6 @@ export default function Landing() {
                     </li>
                   ))}
                 </ol>
-                <div className="mt-6 flex flex-wrap items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => signIn('player')}
-                    disabled={busy}
-                    className={PRIMARY_BUTTON}
-                  >
-                    {pending === 'player' ? 'Opening Discord…' : 'Start free trial'}
-                    {pending === 'player' ? null : <ArrowRight className="h-4 w-4" aria-hidden />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => signIn('player')}
-                    disabled={busy}
-                    className={SECONDARY_BUTTON}
-                  >
-                    Sign in
-                  </button>
-                </div>
               </div>
 
               <div className="surface p-5">
@@ -473,99 +597,91 @@ export default function Landing() {
           </div>
         </section>
 
-        {/* Pricing */}
+        {/* Pricing: one billing toggle, one row of equal cards */}
         <section
           id="pricing"
           className="frame scroll-mt-20 border-t border-white/[0.12] py-14 lg:py-16"
         >
-          <h2 className="display text-[clamp(2rem,4vw,3.2rem)] text-slate-50">Pricing</h2>
-          <p className="mt-3 max-w-[56ch] text-[15px] leading-6 text-slate-400">
-            Every plan starts with a {TRIAL_DAYS}-day free trial. No card required.
-          </p>
-
-          <div className="mt-9 grid gap-6 lg:grid-cols-[0.9fr_1.1fr]">
-            <div className="surface flex flex-col p-5">
-              <p className="text-[13px] font-medium text-slate-100">Individual pass</p>
-              <p className="mt-1.5 max-w-[40ch] text-[13px] leading-5 text-slate-500">
-                One player. Maze discount and island skip DMs.
-              </p>
-              <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                {[PLAYER_MONTHLY, PLAYER_YEARLY].map((plan) => (
-                  <div key={plan.key} className="border border-white/[0.12] p-3.5">
-                    <p className="mono-label text-slate-500">{plan.label}</p>
-                    <p className="mt-2 flex items-baseline gap-1">
-                      <span className="data-mono text-[24px] leading-none text-slate-50">
-                        {usDollar(plan.prices.USD)}
-                      </span>
-                      <span className="mono-label text-slate-500">/{plan.cadence}</span>
-                    </p>
-                    <p className="data-mono mt-1.5 text-[12.5px] text-slate-400">
-                      {indianRupee(plan.prices.INR)}/{plan.cadence}
-                    </p>
-                    {plan.cadence === 'year' ? (
-                      <p className="mt-2 text-[11.5px] leading-4 text-slate-500">
-                        Saves {PLAYER_USD_SAVING}% vs monthly ({PLAYER_INR_SAVING}% in INR).
-                      </p>
-                    ) : null}
-                  </div>
-                ))}
-              </div>
-              <button
-                type="button"
-                onClick={() => signIn('player')}
-                disabled={busy}
-                className={`${PRIMARY_BUTTON} mt-4 w-full`}
-              >
-                {pending === 'player' ? 'Opening Discord…' : 'Start free trial'}
-              </button>
-            </div>
-
+          <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <p className="text-[13px] font-medium text-slate-100">Team pass</p>
-              <p className="mt-1.5 text-[13px] leading-5 text-slate-500">
-                The war board for the staff who run an alliance.
+              <h2 className="display text-[clamp(2rem,4vw,3.2rem)] text-slate-50">Pricing</h2>
+              <p className="mt-3 max-w-[52ch] text-[15px] leading-6 text-slate-400">
+                Every plan starts with a {TRIAL_DAYS}-day free trial. No card required.
               </p>
-              <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                {PRICING_PLANS.map((plan) => (
-                  <div key={plan.id} className="surface flex flex-col p-4">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <p className="text-[13px] font-medium text-slate-100">{plan.name}</p>
-                      {plan.highlight ? (
-                        <span className="mono-label text-slate-500">Best value</span>
-                      ) : null}
-                    </div>
-                    <p className="mt-2 flex items-baseline gap-1">
-                      <span className="data-mono text-[24px] leading-none text-slate-50">
-                        {usDollar(plan.price.USD)}
-                      </span>
-                      <span className="mono-label text-slate-500">/{plan.cadence}</span>
-                    </p>
-                    <p className="data-mono mt-1.5 text-[12.5px] text-slate-400">
-                      {indianRupee(plan.price.INR)}/{plan.cadence}
-                    </p>
-                    <p className="mt-2 text-[12.5px] leading-5 text-slate-400">{planCapacity(plan)}</p>
-                    <button
-                      type="button"
-                      onClick={() => signIn('server')}
-                      disabled={busy}
-                      className={`${PRIMARY_BUTTON} mt-3 w-full px-3 text-[13px]`}
-                    >
-                      {pending === 'server' ? 'Opening…' : 'Start free trial'}
-                    </button>
-                    {plan.id === 'elite_yearly' ? (
-                      <p className="mt-2 text-[11px] leading-4 text-slate-500">
-                        Saves {ELITE_USD_SAVING}% vs paying monthly ({ELITE_INR_SAVING}% in INR).
-                      </p>
-                    ) : null}
-                  </div>
-                ))}
-              </div>
             </div>
+            <p className="mono-label text-slate-500">USD and INR</p>
+          </div>
+
+          <div className="mt-8 flex flex-wrap items-center justify-between gap-4">
+            <div
+              role="group"
+              aria-label="Billing period"
+              className="inline-flex border border-white/[0.18]"
+            >
+              {(['month', 'year'] as const).map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  aria-pressed={cadence === option}
+                  onClick={() => setCadence(option)}
+                  className={`min-h-10 px-4 text-[13px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-500 ${
+                    cadence === option
+                      ? 'bg-accent-500 text-accent-ink'
+                      : 'text-slate-400 hover:text-slate-50'
+                  }`}
+                >
+                  {option === 'month' ? 'Monthly' : 'Yearly'}
+                </button>
+              ))}
+            </div>
+            <p className="mono-label text-slate-500">
+              Yearly saves up to {Math.max(PLAYER_USD_SAVING, ELITE_USD_SAVING)}%
+            </p>
+          </div>
+
+          <div
+            className={`mt-5 grid gap-4 sm:grid-cols-2 ${
+              cadence === 'month' ? 'lg:grid-cols-3' : 'lg:grid-cols-2'
+            }`}
+          >
+            {PRICING_CARDS[cadence].map((card) => (
+              <div key={card.id} className="surface flex h-full flex-col p-5">
+                <div className="flex items-baseline justify-between gap-2">
+                  <p className="text-[13px] font-medium text-slate-100">{card.name}</p>
+                  {card.tag ? <span className="mono-label text-accent-400">{card.tag}</span> : null}
+                </div>
+                <p className="mt-1.5 min-h-[40px] text-[12.5px] leading-5 text-slate-500">
+                  {card.detail}
+                </p>
+                <p className="mt-4 flex items-baseline gap-1">
+                  <span className="data-mono text-[28px] leading-none text-slate-50">
+                    {usDollar(card.usd)}
+                  </span>
+                  <span className="mono-label text-slate-500">/{card.cadence}</span>
+                </p>
+                <p className="data-mono mt-1 text-[12.5px] text-slate-400">
+                  {indianRupee(card.inr)}/{card.cadence}
+                </p>
+                <p className="mt-2 text-[12.5px] leading-5 text-slate-400">{card.capacity}</p>
+                {card.save ? (
+                  <p className="mt-1 text-[11.5px] leading-4 text-slate-500">{card.save}</p>
+                ) : null}
+                <div className="mt-auto pt-5">
+                  <button
+                    type="button"
+                    onClick={() => signIn(card.mode)}
+                    disabled={busy}
+                    className={`${PRIMARY_BUTTON} w-full`}
+                  >
+                    {pending === card.mode ? 'Opening Discord…' : 'Start free trial'}
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
 
           <p className="mt-6 max-w-[70ch] text-[12px] leading-5 text-slate-500">
-            Billed in US dollars or Indian rupees. Billing shows the exact amount before you
-            pay, and the trial never asks for a card.
+            Billing shows the exact amount before you pay, and the trial never asks for a card.
           </p>
         </section>
 

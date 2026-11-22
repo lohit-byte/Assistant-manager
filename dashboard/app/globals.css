@@ -888,15 +888,15 @@
   --c-slate-900: 38 38 38;
   --c-slate-950: 10 10 10;
 
-  --c-accent-100: 245 245 245;
-  --c-accent-200: 229 229 229;
-  --c-accent-300: 212 212 212;
-  --c-accent-400: 212 212 212;
-  --c-accent-500: 255 255 255;
-  --c-accent-600: 229 229 229;
-  --c-accent-700: 212 212 212;
-  --c-accent-800: 163 163 163;
-  --c-accent-ink: 0 0 0;
+  --c-accent-100: 255 237 213;
+  --c-accent-200: 254 215 170;
+  --c-accent-300: 253 186 116;
+  --c-accent-400: 251 146 60;
+  --c-accent-500: 234 88 12;
+  --c-accent-600: 249 115 22;
+  --c-accent-700: 194 65 12;
+  --c-accent-800: 154 52 18;
+  --c-accent-ink: 11 13 16;
 
   --c-paper: 255 255 255;
 
@@ -940,8 +940,8 @@
   --line-strong: rgba(255, 255, 255, 0.24);
   --ink: #ffffff;
   --muted: #a3a3a3;
-  --accent: #ffffff;
-  --accent-ink: #000000;
+  --accent: #ea580c;
+  --accent-ink: #0b0d10;
   --steel: #d4d4d4;
   --sage: #e5e5e5;
   --amber: #e5e5e5;
@@ -957,7 +957,7 @@
   --tape-fill: rgba(255, 255, 255, 0.06);
   --marker-halo: rgba(0, 0, 0, 0.7);
   --rail-defence: rgba(255, 255, 255, 0.45);
-  --rail-attack: rgba(255, 255, 255, 0.85);
+  --rail-attack: rgba(234, 88, 12, 0.9);
   --scroll-thumb: #333333;
 
   background-color: var(--ground);
@@ -985,15 +985,15 @@
   --c-slate-900: 229 229 229;
   --c-slate-950: 245 245 245;
 
-  --c-accent-100: 245 245 245;
-  --c-accent-200: 38 38 38;
-  --c-accent-300: 64 64 64;
-  --c-accent-400: 64 64 64;
-  --c-accent-500: 10 10 10;
-  --c-accent-600: 38 38 38;
-  --c-accent-700: 64 64 64;
-  --c-accent-800: 107 107 107;
-  --c-accent-ink: 255 255 255;
+  --c-accent-100: 255 237 213;
+  --c-accent-200: 254 215 170;
+  --c-accent-300: 194 65 12;
+  --c-accent-400: 194 65 12;
+  --c-accent-500: 234 88 12;
+  --c-accent-600: 249 115 22;
+  --c-accent-700: 154 52 18;
+  --c-accent-800: 120 53 15;
+  --c-accent-ink: 11 13 16;
 
   --c-paper: 10 10 10;
 
@@ -1035,8 +1035,8 @@
   --line-strong: rgba(10, 10, 10, 0.28);
   --ink: #0a0a0a;
   --muted: #6b6b6b;
-  --accent: #0a0a0a;
-  --accent-ink: #ffffff;
+  --accent: #ea580c;
+  --accent-ink: #0b0d10;
   --steel: #525252;
   --sage: #3f3f3f;
   --amber: #525252;
@@ -1052,7 +1052,7 @@
   --tape-fill: rgba(10, 10, 10, 0.06);
   --marker-halo: rgba(255, 255, 255, 0.85);
   --rail-defence: rgba(10, 10, 10, 0.4);
-  --rail-attack: rgba(10, 10, 10, 0.8);
+  --rail-attack: rgba(234, 88, 12, 0.85);
   --scroll-thumb: #cccccc;
 }
 
@@ -1077,6 +1077,102 @@ body:has(.landing-mono) {
 
 [data-theme='light'] .landing-mono .attack-pip {
   border-color: rgba(10, 10, 10, 0.22);
+}
+
+
+/* ---------------------------------------------------------------------------
+   Split-flap countdown clock
+
+   Component: components/rolling-clock.tsx. Six fixed 1ch slots; the tile colour
+   comes from the theme tokens so it inverts automatically (white 6% on dark,
+   ink 6% on light) and the landing page's monochrome remap still applies.
+   --------------------------------------------------------------------------- */
+.odo-clock {
+  --odo-tile: rgb(var(--c-white) / 0.06);
+  --odo-radius: 6px;
+  --odo-pad: 2px;
+
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: clamp(2.1rem, 4.2vw, 3rem);
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.odo-clock--compact {
+  --odo-radius: 3px;
+  --odo-pad: 1px;
+  font-size: 13px;
+}
+
+.odo-pair {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.odo-sep {
+  margin: 0 8px;
+  opacity: 0.38;
+  transform: translateY(-0.07em);
+}
+
+.odo-clock--compact .odo-sep {
+  margin: 0 5px;
+}
+
+.odo-slot {
+  position: relative;
+  display: inline-block;
+  /* content-box keeps the full 1ch glyph advance; the tile only adds padding. */
+  box-sizing: content-box;
+  width: 1ch;
+  height: 1.15em;
+  padding: 0 var(--odo-pad);
+  background: var(--odo-tile);
+  border-radius: var(--odo-radius);
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 16%,
+    #000 84%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 16%,
+    #000 84%,
+    transparent 100%
+  );
+}
+
+.odo-reel {
+  display: flex;
+  flex-direction: column;
+  will-change: transform;
+  transform: translateY(calc(var(--p, 0) * -1.15em));
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.odo-reel--snap {
+  transition: none;
+}
+
+.odo-reel > span {
+  height: 1.15em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .odo-reel {
+    transition: none;
+  }
 }
 
 details > summary {
