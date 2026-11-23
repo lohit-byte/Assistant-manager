@@ -311,31 +311,33 @@ export default function ServerPicker() {
               }
             />
           ) : (
-            <div className="surface">
-              <DataToolbar
-                query={query}
-                onQueryChange={setQuery}
-                placeholder="Search servers by name or ID"
-                resultCount={filtered.length}
-                totalCount={cards.length}
-                actions={
-                  <label className="flex items-center gap-1.5">
-                    <span className="mono-label whitespace-nowrap">Sort</span>
-                    <Select
-                      value={sort}
-                      onChange={(event) => setSort(event.target.value as SortMode)}
-                      aria-label="Sort servers"
-                      className="h-8 w-auto py-0 text-[12.5px]"
-                    >
-                      {SORT_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </Select>
-                  </label>
-                }
-              />
+            <div className="space-y-3">
+              <div className="surface overflow-hidden">
+                <DataToolbar
+                  query={query}
+                  onQueryChange={setQuery}
+                  placeholder="Search servers by name or ID"
+                  resultCount={filtered.length}
+                  totalCount={cards.length}
+                  actions={
+                    <label className="flex items-center gap-1.5">
+                      <span className="mono-label whitespace-nowrap">Sort</span>
+                      <Select
+                        value={sort}
+                        onChange={(event) => setSort(event.target.value as SortMode)}
+                        aria-label="Sort servers"
+                        className="h-8 w-auto py-0 text-[12.5px]"
+                      >
+                        {SORT_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </Select>
+                    </label>
+                  }
+                />
+              </div>
 
               {filtered.length === 0 ? (
                 <div className="px-4 py-6">
@@ -351,7 +353,7 @@ export default function ServerPicker() {
                   />
                 </div>
               ) : (
-                <ul className="divide-y divide-white/[0.07]" aria-label="Your servers">
+                <ul className="space-y-2" aria-label="Your servers">
                   {filtered.map(({ guild, row, readOnly, captain }) => {
                     const meta = PLAN_META[row?.premium_status ?? ''] ?? null
                     const daysLeft =
@@ -366,22 +368,22 @@ export default function ServerPicker() {
                         : null
 
                     return (
-                      <li key={guild.id} className="flex items-center gap-2 pr-2">
+                      <li key={guild.id} className="surface surface-lift flex items-center gap-2 p-1 pr-2">
                         <button
                           type="button"
                           onClick={() => router.push(`/dashboard/${guild.id}`)}
                           aria-label={`Open the dashboard for ${guild.name}`}
-                          className="group flex min-w-0 flex-1 items-center gap-3 px-3 py-3 text-left transition-colors hover:bg-white/[0.03] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-500/70"
+                          className="group flex min-w-0 flex-1 items-center gap-3 rounded-sm px-2 py-2.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-500/70"
                         >
                           {guild.icon ? (
                             // eslint-disable-next-line @next/next/no-img-element
                             <img
                               src={DISCORD_GUILD_ICON(guild.id, guild.icon)}
                               alt=""
-                              className="h-9 w-9 shrink-0 rounded-sm border border-white/[0.08] object-cover"
+                              className="well h-9 w-9 shrink-0 rounded-sm object-cover"
                             />
                           ) : (
-                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-white/[0.08] bg-white/[0.03]">
+                            <div className="well flex h-9 w-9 shrink-0 items-center justify-center rounded-sm">
                               <Server className="h-4 w-4 text-slate-400" aria-hidden />
                             </div>
                           )}

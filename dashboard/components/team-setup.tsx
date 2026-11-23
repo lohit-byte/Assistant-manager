@@ -318,7 +318,7 @@ export function TeamSetup({
     const atCaptainLimit = captains.length >= MAX_TEAM_CAPTAINS
 
     return (
-      <div className="space-y-4 border border-white/[0.09] p-4">
+      <div className="well space-y-4 p-4">
         <div className="flex items-center justify-between gap-3">
           <p className="mono-label">{isNew ? 'New team' : 'Edit team'}</p>
           <button

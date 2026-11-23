@@ -113,6 +113,44 @@
     --rail-attack: rgba(255, 107, 44, 0.5);
     --scroll-thumb: #2b2c23;
 
+    /* ---------------------------------------------------------------
+       Depth system. Light comes from above:
+
+       four stepped surfaces (recessed -> canvas -> card -> elevated),
+       a translucent hairline instead of a hard border, a top-edge
+       highlight on anything lifted, and three elevation tiers plus one
+       sunken well. Components consume the roles below, never raw shadow
+       values, so both themes stay in step. The light-theme block below
+       re-defines every role it needs.
+       --------------------------------------------------------------- */
+    --bg-canvas: var(--ground);
+    --bg-surface: var(--panel);
+    --bg-elevated: var(--raised);
+    --bg-recessed: #0a0b08;
+
+    --border-subtle: var(--line);
+    --highlight-top: rgba(241, 236, 224, 0.07);
+    --highlight-strong: rgba(241, 236, 224, 0.13);
+
+    --shadow-s:
+      inset 0 1px 0 var(--highlight-top),
+      0 1px 2px rgba(0, 0, 0, 0.45),
+      0 2px 4px rgba(0, 0, 0, 0.22);
+    --shadow-m:
+      inset 0 1px 0 var(--highlight-top),
+      0 2px 4px rgba(0, 0, 0, 0.5),
+      0 10px 20px -6px rgba(0, 0, 0, 0.5);
+    --shadow-l:
+      inset 0 1px 0 var(--highlight-strong),
+      0 6px 12px rgba(0, 0, 0, 0.5),
+      0 24px 48px -12px rgba(0, 0, 0, 0.6);
+    --shadow-inset:
+      inset 0 2px 4px rgba(0, 0, 0, 0.4),
+      0 1px 0 rgba(241, 236, 224, 0.045);
+    --shadow-press:
+      inset 0 2px 5px rgba(0, 0, 0, 0.5),
+      inset 0 0 0 1px rgba(0, 0, 0, 0.2);
+
     --ease: cubic-bezier(0.16, 1, 0.3, 1);
     --gutter: clamp(14px, 1.6vw, 24px);
     --margin: clamp(20px, 4vw, 64px);
@@ -215,6 +253,37 @@
     --rail-defence: rgba(70, 100, 122, 0.45);
     --rail-attack: rgba(226, 80, 15, 0.55);
     --scroll-thumb: #d5cbb6;
+
+    /* Depth system on warm paper: cards sit almost white on a warmer canvas,
+       the recessed well goes a step darker than the canvas. Shadows are warm
+       ink, not pure black, and stay under 20% so they never read as grime. */
+    --bg-canvas: var(--ground);
+    --bg-surface: var(--panel);
+    --bg-elevated: #ffffff;
+    --bg-recessed: #ece4d3;
+
+    --border-subtle: var(--line);
+    --highlight-top: rgba(255, 255, 255, 0.85);
+    --highlight-strong: #ffffff;
+
+    --shadow-s:
+      inset 0 1px 0 var(--highlight-top),
+      0 1px 2px rgba(27, 26, 21, 0.06),
+      0 1px 3px rgba(27, 26, 21, 0.05);
+    --shadow-m:
+      inset 0 1px 0 var(--highlight-top),
+      0 2px 4px rgba(27, 26, 21, 0.06),
+      0 10px 22px -8px rgba(27, 26, 21, 0.16);
+    --shadow-l:
+      inset 0 1px 0 var(--highlight-strong),
+      0 4px 8px rgba(27, 26, 21, 0.08),
+      0 24px 48px -12px rgba(27, 26, 21, 0.22);
+    --shadow-inset:
+      inset 0 2px 4px rgba(27, 26, 21, 0.1),
+      0 1px 0 rgba(255, 255, 255, 0.7);
+    --shadow-press:
+      inset 0 2px 5px rgba(27, 26, 21, 0.14),
+      inset 0 0 0 1px rgba(27, 26, 21, 0.08);
   }
 
   * {
@@ -280,11 +349,48 @@
 }
 
 @layer components {
-  /* Flat surfaces. No glass, no backdrop blur, one hairline. */
+  /* Standard card: one step above the canvas, a top-edge highlight and a soft
+     shadow below. The hairline is translucent; depth does the separating. */
   .surface {
-    border: 1px solid var(--line);
-    background: var(--panel);
-    box-shadow: inset 0 1px 0 var(--inset-highlight);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-surface);
+    box-shadow: var(--shadow-m);
+  }
+
+  /* Recessed well: stat tiles, tab tracks, progress tracks and command boxes.
+     Sits inside a card, one step darker, with an inset top shadow. */
+  .well {
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-recessed);
+    box-shadow: var(--shadow-inset);
+  }
+
+  /* Recessed well without the frame line: thin progress tracks and rails. */
+  .well-quiet {
+    background: var(--bg-recessed);
+    box-shadow: var(--shadow-inset);
+  }
+
+  /* Highest layer: modals, dropdowns, popovers and tooltips float above cards. */
+  .elevated {
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-elevated);
+    box-shadow: var(--shadow-l);
+  }
+
+  /* Interactive card: lifts one elevation step under the pointer. */
+  .surface-lift {
+    transition: box-shadow 180ms var(--ease), border-color 180ms var(--ease);
+  }
+
+  .surface-lift:hover {
+    border-color: var(--line-strong);
+    box-shadow: var(--shadow-l);
+  }
+
+  .surface-lift:focus-visible {
+    border-color: rgb(var(--c-accent-500) / 0.65);
+    box-shadow: var(--shadow-l), 0 0 0 2px rgb(var(--c-accent-500) / 0.35);
   }
 
   .frame {
@@ -296,16 +402,69 @@
 
   /* Primary action. Dark theme: bone paper with ink text. Light theme: inverted ink with
      paper text. `bg-paper text-ink-950` cannot do this: both tokens flip, so in light mode
-     the label became cream on a white slab. */
+     the label became cream on a white slab. The button is raised; pressing sinks it. */
   .btn-paper {
     border-color: rgb(var(--btn-paper));
     background-color: rgb(var(--btn-paper));
     color: rgb(var(--btn-paper-ink));
+    box-shadow: var(--shadow-s);
+    transition: box-shadow 160ms var(--ease), transform 120ms var(--ease);
   }
 
   .btn-paper:hover {
     border-color: rgb(var(--btn-paper-hover));
     background-color: rgb(var(--btn-paper-hover));
+    box-shadow: var(--shadow-m);
+  }
+
+  /* Secondary action: lifted off the card, pressed into it on click. */
+  .btn-elevated {
+    border-color: var(--line-strong);
+    background-color: var(--bg-elevated);
+    color: rgb(var(--c-slate-200));
+    box-shadow: var(--shadow-s);
+    transition: box-shadow 160ms var(--ease), transform 120ms var(--ease);
+  }
+
+  .btn-elevated:hover {
+    border-color: rgb(var(--c-slate-500));
+    color: rgb(var(--c-slate-50));
+    box-shadow: var(--shadow-m);
+  }
+
+  /* Every button uses it: elevation collapses into the well while held. */
+  .btn-press:active:not(:disabled) {
+    box-shadow: var(--shadow-press);
+    transform: translateY(1px);
+  }
+
+  /* Inputs, search fields and command boxes: carved into the card. */
+  .field {
+    width: 100%;
+    min-width: 0;
+    border: 1px solid var(--border-subtle);
+    background-color: var(--bg-recessed);
+    box-shadow: var(--shadow-inset);
+    color: var(--ink);
+    transition: border-color 160ms var(--ease), box-shadow 160ms var(--ease);
+  }
+
+  .field::placeholder {
+    color: rgb(var(--c-slate-600));
+  }
+
+  .field:hover {
+    border-color: var(--line-strong);
+  }
+
+  .field:focus {
+    border-color: rgb(var(--c-accent-500) / 0.6);
+    box-shadow: var(--shadow-inset), 0 0 0 3px rgb(var(--c-accent-500) / 0.15);
+    outline: none;
+  }
+
+  .field:disabled {
+    opacity: 0.6;
   }
 
   /* Sentence-case label. Kept under the old name so page markup did not have to be
@@ -410,7 +569,7 @@
     background:
       linear-gradient(180deg, var(--wash), transparent 32%),
       var(--panel);
-    box-shadow: inset 0 1px 0 var(--inset-highlight);
+    box-shadow: var(--shadow-m);
   }
 
   .war-board::before,
@@ -497,7 +656,9 @@
 
   .board-switch {
     display: inline-flex;
-    border: 1px solid var(--line);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-recessed);
+    box-shadow: var(--shadow-inset);
   }
 
   .board-switch button {
@@ -508,16 +669,17 @@
     min-height: 28px;
     padding: 5px 10px;
     color: var(--muted);
-    transition: color 0.16s var(--ease), background 0.16s var(--ease);
+    transition: color 0.16s var(--ease), background 0.16s var(--ease), box-shadow 0.16s var(--ease);
   }
 
   .board-switch button + button {
-    border-left: 1px solid var(--line);
+    border-left: 1px solid var(--border-subtle);
   }
 
   .board-switch button[aria-pressed='true'] {
     color: var(--ink);
-    background: var(--wash-strong);
+    background: var(--bg-elevated);
+    box-shadow: var(--shadow-s);
   }
 
   .board-switch button:hover {
@@ -603,8 +765,9 @@
   }
 
   .board-count {
-    border: 1px solid var(--line);
-    background: var(--wash);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-recessed);
+    box-shadow: var(--shadow-inset);
     padding: 8px 10px;
   }
 
@@ -818,7 +981,7 @@
     border: 1px solid rgb(var(--c-sheet-line) / 0.16);
     background: rgb(var(--c-sheet));
     color: rgb(var(--c-sheet-ink));
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.26);
+    box-shadow: var(--shadow-m), inset 0 1px 0 rgb(255 255 255 / 0.26);
   }
 
   /* A strip of tape. Used once per page cluster, never as a texture all over. */
@@ -840,11 +1003,14 @@
     border-color: rgb(var(--c-sheet-fill));
     background-color: rgb(var(--c-sheet-fill));
     color: rgb(var(--c-sheet-fill-ink));
+    box-shadow: var(--shadow-s);
+    transition: box-shadow 160ms var(--ease), transform 120ms var(--ease);
   }
 
   .btn-sheet:hover {
     border-color: rgb(var(--c-sheet-fill-hover));
     background-color: rgb(var(--c-sheet-fill-hover));
+    box-shadow: var(--shadow-m);
   }
 }
 
@@ -960,6 +1126,33 @@
   --rail-attack: rgba(234, 88, 12, 0.9);
   --scroll-thumb: #333333;
 
+  /* Same depth roles, monochrome: true black canvas, one grey step up. */
+  --bg-canvas: var(--ground);
+  --bg-surface: var(--panel);
+  --bg-elevated: var(--raised);
+  --bg-recessed: #050505;
+  --border-subtle: var(--line);
+  --highlight-top: rgba(255, 255, 255, 0.06);
+  --highlight-strong: rgba(255, 255, 255, 0.12);
+  --shadow-s:
+    inset 0 1px 0 var(--highlight-top),
+    0 1px 2px rgba(0, 0, 0, 0.7),
+    0 2px 4px rgba(0, 0, 0, 0.4);
+  --shadow-m:
+    inset 0 1px 0 var(--highlight-top),
+    0 2px 4px rgba(0, 0, 0, 0.7),
+    0 10px 20px -6px rgba(0, 0, 0, 0.75);
+  --shadow-l:
+    inset 0 1px 0 var(--highlight-strong),
+    0 6px 12px rgba(0, 0, 0, 0.7),
+    0 24px 48px -12px rgba(0, 0, 0, 0.8);
+  --shadow-inset:
+    inset 0 2px 4px rgba(0, 0, 0, 0.6),
+    0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-press:
+    inset 0 2px 5px rgba(0, 0, 0, 0.65),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+
   background-color: var(--ground);
   color: var(--ink);
 }
@@ -1054,6 +1247,33 @@
   --rail-defence: rgba(10, 10, 10, 0.4);
   --rail-attack: rgba(234, 88, 12, 0.85);
   --scroll-thumb: #cccccc;
+
+  /* Monochrome light: white canvas, grey recessed wells, neutral ink shadows. */
+  --bg-canvas: var(--ground);
+  --bg-surface: var(--panel);
+  --bg-elevated: #ffffff;
+  --bg-recessed: #efefef;
+  --border-subtle: var(--line);
+  --highlight-top: rgba(255, 255, 255, 0.9);
+  --highlight-strong: #ffffff;
+  --shadow-s:
+    inset 0 1px 0 var(--highlight-top),
+    0 1px 2px rgba(10, 10, 10, 0.06),
+    0 1px 3px rgba(10, 10, 10, 0.05);
+  --shadow-m:
+    inset 0 1px 0 var(--highlight-top),
+    0 2px 4px rgba(10, 10, 10, 0.06),
+    0 10px 22px -8px rgba(10, 10, 10, 0.14);
+  --shadow-l:
+    inset 0 1px 0 var(--highlight-strong),
+    0 4px 8px rgba(10, 10, 10, 0.08),
+    0 24px 48px -12px rgba(10, 10, 10, 0.2);
+  --shadow-inset:
+    inset 0 2px 4px rgba(10, 10, 10, 0.1),
+    0 1px 0 rgba(255, 255, 255, 0.8);
+  --shadow-press:
+    inset 0 2px 5px rgba(10, 10, 10, 0.14),
+    inset 0 0 0 1px rgba(10, 10, 10, 0.08);
 }
 
 .landing-mono .war-board::before,
@@ -1209,6 +1429,11 @@ details > summary::-webkit-details-marker {
   outline-offset: 2px;
 }
 
+/* Fields draw their own focus ring out of the inset well; the generic outline doubles it. */
+.field:focus-visible {
+  outline: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -1245,7 +1470,7 @@ details > summary::-webkit-details-marker {
   /* the one inverted "hero" surface, per theme */
   --d2-hero-bg: #f1ece0;
   --d2-hero-ink: #0c0d0a;
-  --d2-hero-muted: rgba(12, 13, 10, 0.55);
+  --d2-hero-muted: rgba(12, 13, 10, 0.64);
   --d2-nav-active-bg: rgb(var(--c-slate-100));
   --d2-nav-active-ink: rgb(var(--c-ink-950));
 
@@ -1255,7 +1480,7 @@ details > summary::-webkit-details-marker {
 [data-theme='light'] .dash2 {
   --d2-hero-bg: #12130e;
   --d2-hero-ink: #f1ece0;
-  --d2-hero-muted: rgba(241, 236, 224, 0.55);
+  --d2-hero-muted: rgba(241, 236, 224, 0.64);
   --d2-line-strong: rgba(12, 13, 10, 0.18);
   --d2-nav-active-bg: #17180f;
   --d2-nav-active-ink: #f1ece0;
@@ -1306,7 +1531,8 @@ details > summary::-webkit-details-marker {
   background: var(--d2-surface);
   border: 1px solid var(--d2-line);
   border-radius: var(--d2-r-card);
-  transition: border-color 180ms ease;
+  box-shadow: var(--shadow-m);
+  transition: border-color 180ms ease, box-shadow 180ms ease;
   min-width: 0;
 }
 
@@ -1318,6 +1544,7 @@ details > summary::-webkit-details-marker {
   background: var(--d2-hero-bg);
   color: var(--d2-hero-ink);
   border-color: transparent;
+  box-shadow: var(--shadow-l);
 }
 
 .d2-card--hero:hover {
@@ -1357,21 +1584,35 @@ details > summary::-webkit-details-marker {
 .d2-btn--primary {
   background: var(--d2-accent);
   color: #1a0b03;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3), var(--shadow-s);
 }
 
 .d2-btn--primary:hover {
   background: rgb(var(--c-accent-400));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.34), var(--shadow-m);
+}
+
+.d2-btn--primary:active:not(:disabled) {
+  box-shadow: var(--shadow-press);
+  transform: translateY(1px);
 }
 
 .d2-btn--ghost {
-  border-color: var(--d2-line);
+  border-color: var(--border-subtle);
   color: var(--d2-ink-2);
-  background: transparent;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-s);
 }
 
 .d2-btn--ghost:hover {
   border-color: var(--d2-line-strong);
   color: var(--d2-ink);
+  box-shadow: var(--shadow-m);
+}
+
+.d2-btn--ghost:active:not(:disabled) {
+  box-shadow: var(--shadow-press);
+  transform: translateY(1px);
 }
 
 .d2-btn--quiet {
@@ -1413,7 +1654,7 @@ a.d2-btn:hover {
 
 .d2-chip--warn {
   border-color: rgb(var(--c-warn-400) / 0.3);
-  color: var(--d2-warn);
+  color: rgb(var(--c-warn-300));
   background: rgb(var(--c-warn-400) / 0.06);
 }
 
@@ -1430,8 +1671,9 @@ a.d2-btn:hover {
   padding: 3px;
   gap: 2px;
   border-radius: 10px;
-  border: 1px solid var(--d2-line);
-  background: var(--wash);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-recessed);
+  box-shadow: var(--shadow-inset);
 }
 
 .d2-seg button {
@@ -1456,6 +1698,7 @@ a.d2-btn:hover {
 .d2-seg button[data-active='true'] {
   background: var(--d2-nav-active-bg);
   color: var(--d2-nav-active-ink);
+  box-shadow: var(--shadow-s);
 }
 
 /* ------------------------------------------------------------ phase rail */
@@ -1465,8 +1708,9 @@ a.d2-btn:hover {
   height: 34px;
   border-radius: 9px;
   overflow: hidden;
-  border: 1px solid var(--d2-line);
-  background: var(--wash);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-recessed);
+  box-shadow: var(--shadow-inset);
 }
 
 .d2-rail-phase {
@@ -1556,7 +1800,8 @@ a.d2-btn:hover {
   position: relative;
   height: 6px;
   border-radius: 999px;
-  background: var(--wash-strong);
+  background: var(--bg-recessed);
+  box-shadow: var(--shadow-inset);
   overflow: hidden;
 }
 

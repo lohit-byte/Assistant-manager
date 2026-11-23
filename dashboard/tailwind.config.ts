@@ -118,6 +118,13 @@ const config: Config = {
       boxShadow: {
         panel: '0 1px 0 rgba(241, 236, 224, 0.05) inset',
         glow: '0 0 0 1px rgba(255, 107, 44, 0.35)',
+        // Depth system roles (app/globals.css). Prefer the .surface/.well/.elevated
+        // classes; these utilities are for one-off inline cases only.
+        s: 'var(--shadow-s)',
+        m: 'var(--shadow-m)',
+        l: 'var(--shadow-l)',
+        inset: 'var(--shadow-inset)',
+        press: 'var(--shadow-press)',
       },
       letterSpacing: {
         stamp: '0.16em',

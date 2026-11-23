@@ -126,6 +126,7 @@ export function WarBoard() {
           <div className="board-switch" role="group" aria-label="Sample war phase">
             <button
               type="button"
+              className="btn-press"
               aria-pressed={phase === 'defence'}
               onClick={() => setPhase('defence')}
             >
@@ -133,6 +134,7 @@ export function WarBoard() {
             </button>
             <button
               type="button"
+              className="btn-press"
               aria-pressed={phase === 'attack'}
               onClick={() => setPhase('attack')}
             >

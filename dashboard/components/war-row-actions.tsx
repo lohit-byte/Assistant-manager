@@ -30,11 +30,11 @@ export interface WarRowActionsCellProps {
 }
 
 const TAP =
-  'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-transparent text-slate-500 transition-colors hover:border-white/[0.14] hover:text-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 disabled:cursor-not-allowed disabled:opacity-50'
+  'btn-press inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-transparent text-slate-500 transition-colors hover:border-white/[0.14] hover:text-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 disabled:cursor-not-allowed disabled:opacity-50'
 
 /** The compact bell that sits beside an alias: warning ping, staff-only. */
 const PING_TAP =
-  'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-sm border border-transparent text-slate-500 transition-colors hover:border-white/[0.14] hover:text-warn-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 disabled:cursor-not-allowed disabled:opacity-50'
+  'btn-press inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-sm border border-transparent text-slate-500 transition-colors hover:border-white/[0.14] hover:text-warn-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 disabled:cursor-not-allowed disabled:opacity-50'
 
 export interface WarAliasPingButtonProps {
   /** Display alias, used in the accessible name. */
@@ -205,7 +205,7 @@ export function WarRowDrawer({
           role="group"
           aria-label={`Actions for ${alias}`}
           onKeyDown={onKeyDown}
-          className="border border-white/[0.08] bg-ink-950/50 px-3 py-3"
+          className="well px-3 py-3"
         >
           {!hasDiscordId ? (
             <div className="flex items-start justify-between gap-3">

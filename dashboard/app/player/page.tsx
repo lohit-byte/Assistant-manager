@@ -25,6 +25,7 @@ import {
   Sheet,
   SheetHead,
   boardButtonClass,
+  sheetButtonClass,
 } from '@/components/player/player-sheet'
 import { formatDate } from '@/lib/format'
 
@@ -136,7 +137,7 @@ export default async function PlayerLandingPage() {
                   </p>
                 </>
               )}
-              <Link href="/player/hub" className={boardButtonClass('md', 'mt-4')}>
+              <Link href="/player/hub" className={sheetButtonClass('quiet', 'md', 'mt-4')}>
                 Open my Player Hub
                 <ArrowRight className="h-4 w-4" aria-hidden />
               </Link>
@@ -256,7 +257,7 @@ export default async function PlayerLandingPage() {
         <div className="space-y-8">
           <PlanPicker />
 
-          <div className="border border-white/[0.12] p-5">
+          <div className="surface p-5">
             <p className="text-[11.5px] font-medium leading-4 text-slate-500">Server staff</p>
             <h2 className="mt-1.5 text-[13.5px] font-medium leading-5 text-slate-100">
               Run a team server?

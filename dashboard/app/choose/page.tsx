@@ -181,10 +181,10 @@ export default function ChoosePage() {
               <Link
                 key={door.id}
                 href={door.href}
-                className="surface group flex h-full flex-col p-5 transition-colors hover:border-white/[0.18] focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-400/70 sm:p-6"
+                className="surface surface-lift group flex h-full flex-col p-5 focus:outline-none sm:p-6"
               >
                 <div className="flex items-center justify-between gap-3">
-                  <span className="inline-flex h-9 w-9 items-center justify-center rounded-sm border border-white/[0.12]">
+                  <span className="well inline-flex h-9 w-9 items-center justify-center rounded-sm">
                     <Icon className="h-4 w-4 text-slate-300" aria-hidden />
                   </span>
                   <span className="mono-label text-slate-500">{door.label}</span>

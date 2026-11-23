@@ -176,3 +176,28 @@ genericness check is the reason the hero is a live component instead of a mockup
 - No customer logos, testimonials, awards or usage numbers are invented.
 - The hero sample clock starts at 21 h 48 m left in attack and counts down from the visitor's
   load. It is a demo of the phase logic, not a claim about any live war.
+
+## Depth pass (2026-11-23)
+
+The flat-panel pass above removed every shadow. This pass puts depth back, in a
+controlled way, so surfaces read as physical layers instead of one flat plane. The
+rule now: **light comes from above.** Anything lifted gets a 1 px top highlight and a
+soft shadow below it; anything carved in goes a step darker with an inset top shadow.
+
+- **Four surface steps** (`--bg-recessed` -> `--bg-canvas` -> `--bg-surface` ->
+  `--bg-elevated`). Page shell equals canvas and casts nothing. Cards are surface.
+  Active tabs, hover rows, inputs, modals take the step they need.
+- **Three elevation tiers** (`--shadow-s`, `--shadow-m`, `--shadow-l`) plus
+  `--shadow-inset` (wells) and `--shadow-press` (held buttons). They are defined
+  once per theme in `app/globals.css` and consumed through role classes, never as
+  raw values in a component.
+- **Component roles:** `.surface` standard card, `.well` nested recessed tile,
+  `.elevated` modal/dropdown/tooltip, `.field` input/search, `.btn-elevated`
+  secondary action, `.btn-press` pressed feedback, `.surface-lift` interactive card.
+- **Guardrails:** never stack `.surface` inside `.surface` (inner = `.well` or flat);
+  never heavy shadows on nested boxes; no pure-black borders (translucent hairline
+  plus top highlight); one accent colour, used only for primary actions, active
+  phase/dot, progress fill and focus.
+- **Light mode:** cards are near-white on a warm canvas, wells go below the canvas,
+  shadows are warm ink under 20% opacity. Landing stays monochrome via its own
+  `.landing-mono` remap of the same roles.

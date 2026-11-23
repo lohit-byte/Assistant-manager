@@ -27,7 +27,7 @@ export default function Error({
           <p className="mono-label text-slate-600">Error / the board did not load</p>
         </div>
         <div className="space-y-4 px-5 py-6">
-          <div className="flex h-9 w-9 items-center justify-center border border-white/[0.1] text-danger-300">
+          <div className="well flex h-9 w-9 items-center justify-center text-danger-300">
             <AlertTriangle className="h-4 w-4" aria-hidden />
           </div>
           <div>

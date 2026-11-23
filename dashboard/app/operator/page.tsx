@@ -89,7 +89,12 @@ export default function PlayerAdminPage() {
   return (
     <ToastProvider>
       <AdminGuard>
-        <AdminContent />
+        <main
+          id="main"
+          className="mx-auto w-full max-w-[1400px] px-4 pb-16 pt-8 sm:px-6 lg:px-8"
+        >
+          <AdminContent />
+        </main>
       </AdminGuard>
     </ToastProvider>
   )
@@ -613,7 +618,7 @@ function AdminContent() {
             <button
               type="button"
               onClick={() => void toggleIslandPublished(event)}
-              className="inline-flex h-7 items-center rounded-sm px-2 text-[11.5px] font-medium text-slate-400 transition-colors hover:bg-white/[0.06] hover:text-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70"
+              className="btn-elevated btn-press inline-flex h-7 items-center rounded-sm border px-2 text-[11.5px] font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70"
               aria-label={
                 event.published
                   ? `Unpublish ${event.title}`

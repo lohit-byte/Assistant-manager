@@ -1294,7 +1294,7 @@ export default function WarPage() {
                   value={channelId || ''}
                   onChange={(e) => router.push(`?channel=${e.target.value}`)}
                   aria-label="War channel"
-                  className="h-9 max-w-[190px] appearance-none rounded-sm border border-white/[0.12] bg-ink-950/40 pl-3 pr-8 text-[13px] text-slate-200 transition-colors focus:border-accent-500/60 focus:outline-none focus:ring-1 focus:ring-accent-500/30 sm:max-w-[260px]"
+                  className="field h-9 w-auto max-w-[190px] appearance-none rounded-sm pl-3 pr-8 text-[13px] text-slate-200 sm:max-w-[260px]"
                 >
                   {availableChannels.map((id, index) => {
                     const owner = teams.find((item) => String(item.war_channel_id) === id)
@@ -1976,7 +1976,7 @@ export default function WarPage() {
                       aria-label="Required attacks per player"
                       className="h-1 w-full accent-accent-500"
                     />
-                    <span className="data-mono flex h-9 w-10 shrink-0 items-center justify-center border border-white/[0.12] text-[14px] text-slate-100">
+                    <span className="data-mono well flex h-9 w-10 shrink-0 items-center justify-center text-[14px] text-slate-100">
                       {settings.attacks_required}
                     </span>
                   </div>

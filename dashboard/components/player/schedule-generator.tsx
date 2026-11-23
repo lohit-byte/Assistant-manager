@@ -198,7 +198,7 @@ export default function ScheduleGenerator({
           </div>
 
           {preview ? (
-            <div className="border border-white/[0.07] p-3 text-xs">
+            <div className="well p-3 text-xs">
               <p className="mb-2 flex flex-wrap items-center gap-1.5 text-slate-300">
                 <Badge tone="purple">{preview.steps.length} steps</Badge>
                 <Badge tone="slate">
@@ -242,7 +242,7 @@ export default function ScheduleGenerator({
             schedules.map((schedule) => (
               <div
                 key={schedule.id}
-                className="border border-white/[0.07] p-3"
+                className="well p-3"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>

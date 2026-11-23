@@ -363,7 +363,7 @@ export function FreshnessPopover({
         <Clock size={14} strokeWidth={1.7} aria-hidden />
         <span className="d2-mono text-[11px]">{updatedLabel}</span>
       </summary>
-      <div className="absolute right-0 z-30 mt-2 w-72 rounded-[10px] border border-white/[0.12] bg-ink-900 px-3.5 py-3 text-[12px] shadow-xl">
+      <div className="elevated absolute right-0 z-30 mt-2 w-72 rounded-[10px] px-3.5 py-3 text-[12px]">
         <p className="mono-label">Freshness</p>
         <p className="mt-1.5 leading-5 text-slate-300">
           {lastLoadedAt

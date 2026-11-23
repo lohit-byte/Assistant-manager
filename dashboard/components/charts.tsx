@@ -44,7 +44,6 @@ const GRID_STROKE = 'rgb(var(--c-white) / 0.10)'
 const AXIS_STROKE = 'rgb(var(--c-white) / 0.16)'
 const GHOST_FILL = 'rgb(var(--c-white) / 0.18)'
 const HIGHLIGHT_FILL = 'rgb(var(--c-accent-500))'
-const TRACK_FILL = 'bg-white/[0.06]'
 
 /* Cap on category labels so ticks thin out instead of colliding. */
 const MAX_X_LABELS = 8
@@ -666,7 +665,7 @@ export function BreakdownBar({
       <div
         role="img"
         aria-label={ariaLabel}
-        className={cn('flex h-2 w-full overflow-hidden rounded-[2px]', TRACK_FILL)}
+        className="well-quiet flex h-2 w-full overflow-hidden rounded-[2px]"
       >
         {safeSegments.map((segment, index) =>
           segment.value > 0 ? (

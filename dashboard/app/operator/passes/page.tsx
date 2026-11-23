@@ -39,7 +39,12 @@ export default function AdminPassesPage() {
   return (
     <ToastProvider>
       <AdminGuard>
-        <PassesContent />
+        <main
+          id="main"
+          className="mx-auto w-full max-w-[1400px] px-4 pb-16 pt-8 sm:px-6 lg:px-8"
+        >
+          <PassesContent />
+        </main>
       </AdminGuard>
     </ToastProvider>
   )
@@ -241,7 +246,7 @@ function PassesContent() {
               type="button"
               onClick={() => setRevokeTarget([pass])}
               disabled={busy !== null}
-              className="inline-flex h-7 items-center gap-1 rounded-sm px-2 text-[11.5px] font-medium text-slate-400 transition-colors hover:bg-danger-500/10 hover:text-danger-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70 disabled:opacity-50"
+              className="btn-elevated btn-press inline-flex h-7 items-center gap-1 rounded-sm border px-2 text-[11.5px] font-medium text-danger-300 hover:border-danger-500/80 hover:text-danger-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70 disabled:opacity-50"
               aria-label={`Revoke the ${PLAYER_PLANS[pass.kind]?.label ?? pass.kind} pass for ${pass.discord_id}`}
             >
               <ShieldOff className="h-3.5 w-3.5" aria-hidden />

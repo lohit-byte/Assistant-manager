@@ -749,7 +749,7 @@ export default function MazePage() {
             />
             {event && eventStart && eventEnd ? (
               <>
-                <div className="grid grid-cols-3 divide-x divide-white/[0.07] border-b border-white/[0.07]">
+                <div className="well grid grid-cols-3 divide-x divide-white/[0.07]">
                   <div className="px-4 py-3 sm:px-5">
                     <p className="mono-label">Live now</p>
                     <p className="data-mono mt-1 text-[18px] leading-none text-slate-50">

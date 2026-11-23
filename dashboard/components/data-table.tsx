@@ -32,9 +32,8 @@ const hideBelowClass: Record<'sm' | 'md' | 'lg', string> = {
   lg: 'hidden lg:table-cell',
 }
 
-/** Compact control chrome, matching ui.tsx inputs at the denser table scale. */
-const controlClass =
-  'h-8 min-w-0 rounded-sm border border-white/[0.12] bg-ink-950/40 text-[12.5px] text-slate-100 transition-colors placeholder:text-slate-600 focus:border-accent-500/60 focus:outline-none focus:ring-1 focus:ring-accent-500/30'
+/** Compact field chrome, matching ui.tsx inputs at the denser table scale. */
+const controlClass = 'field h-8 min-w-0 rounded-sm text-[12.5px]'
 
 const checkboxClass =
   'h-3.5 w-3.5 shrink-0 cursor-pointer align-middle accent-accent-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70 focus-visible:ring-offset-1 focus-visible:ring-offset-ink-950 disabled:cursor-not-allowed disabled:opacity-40'
@@ -198,7 +197,7 @@ export function DataTable<T>({
     <div className="w-full overflow-x-auto">
       <table className="w-full text-left" aria-label={ariaLabel}>
         <thead>
-          <tr className="border-b border-white/[0.09]">
+          <tr className="border-b border-white/[0.08]">
             {selectable ? (
               <th scope="col" className="h-9 w-10 px-3 text-left align-middle">
                 <input
@@ -300,7 +299,7 @@ export function DataTable<T>({
             </tr>
           </tbody>
         ) : (
-          <tbody className="divide-y divide-white/[0.07]">
+          <tbody className="divide-y divide-white/[0.08]">
             {sortedRows.map((row, index) => {
               const id = getRowId(row)
               const selected = selection.has(id)
@@ -334,7 +333,9 @@ export function DataTable<T>({
                   className={cn(
                     'transition-colors',
                     interactive && 'cursor-pointer',
-                    selected ? 'bg-white/[0.04]' : 'hover:bg-white/[0.03]',
+                    selected
+                      ? 'bg-[var(--bg-elevated)]'
+                      : 'hover:bg-[var(--bg-elevated)]',
                     pending && 'pointer-events-none opacity-50',
                     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-500/70',
                   )}
@@ -460,7 +461,7 @@ export function DataToolbar({
               value={filter.value}
               onChange={(event) => filter.onChange(event.target.value)}
               aria-label={filter.label}
-              className={cn(controlClass, 'appearance-none pl-2.5 pr-7')}
+              className={cn(controlClass, 'w-auto appearance-none pl-2.5 pr-7')}
             >
               {hasAllOption ? null : <option value="">All {filter.label.toLowerCase()}</option>}
               {filter.options.map((option) => (
@@ -498,7 +499,7 @@ export function BulkBar({
   children: ReactNode
 }): JSX.Element {
   return (
-    <div className="sticky top-0 z-20 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-white/[0.14] bg-ink-800 px-3 py-2">
+    <div className="sticky top-0 z-20 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-white/[0.14] bg-[var(--bg-surface)] px-3 py-2">
       <span className="data-mono text-[11.5px] text-slate-100" aria-live="polite">
         {count} selected
       </span>

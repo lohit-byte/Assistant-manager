@@ -193,7 +193,7 @@ export function sheetButtonClass(
 /** Secondary action that sits on the dark board ground rather than a sheet. */
 export function boardButtonClass(size: 'sm' | 'md' | 'lg' = 'md', className?: string): string {
   const base =
-    'inline-flex items-center justify-center gap-2 rounded-sm border border-white/[0.16] font-medium tracking-normal text-slate-200 transition-colors duration-150 hover:border-white/[0.28] hover:text-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-ink-950'
+    'btn-elevated btn-press inline-flex items-center justify-center gap-2 rounded-sm border font-medium tracking-normal focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-ink-950'
   const sizes: Record<'sm' | 'md' | 'lg', string> = {
     sm: 'min-h-9 px-2.5 py-1.5 text-[12px]',
     md: 'min-h-10 px-3.5 py-2 text-[13px]',

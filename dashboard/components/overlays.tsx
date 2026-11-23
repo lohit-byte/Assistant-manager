@@ -126,7 +126,9 @@ export function Tabs({
               rail
                 ? cn(
                     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-500/70',
-                    selected ? 'bg-white/[0.05] text-slate-100' : 'text-slate-500',
+                    selected
+                      ? 'bg-[var(--bg-elevated)] text-slate-100 shadow-s'
+                      : 'text-slate-500',
                   )
                 : 'tab-item focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-500/70'
             }
@@ -349,7 +351,7 @@ export function Modal({
         aria-describedby={description ? descriptionId : undefined}
         tabIndex={-1}
         className={cn(
-          'surface modal-in relative flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden rounded-sm border-white/[0.12] focus:outline-none',
+          'elevated modal-in relative flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden rounded-sm focus:outline-none',
           MODAL_WIDTH[size],
         )}
       >
@@ -587,7 +589,7 @@ export function Popover({
               aria-label={label}
               style={popoverStyle(anchor, resolvedSide, align)}
               className={cn(
-                'surface popover-in z-[75] min-w-[180px] max-w-[calc(100vw-2rem)] rounded-sm border-white/[0.12]',
+                'elevated popover-in z-[75] min-w-[180px] max-w-[calc(100vw-2rem)] rounded-sm',
                 className,
               )}
             >

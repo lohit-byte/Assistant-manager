@@ -621,7 +621,7 @@ function PlanCard({
         ]
 
   return (
-    <Card className="flex flex-col">
+    <Card className="surface-lift flex flex-col">
       <CardBody className="flex h-full flex-col p-4">
         <div className="flex min-w-0 flex-1 items-start justify-between gap-3">
           <div className="min-w-0">

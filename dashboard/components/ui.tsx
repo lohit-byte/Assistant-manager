@@ -147,12 +147,12 @@ export function buttonClass(
   className?: string,
 ): string {
   const base =
-    'inline-flex items-center justify-center gap-2 rounded-sm border font-medium tracking-normal transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-ink-950 disabled:cursor-not-allowed disabled:opacity-50'
+    'btn-press inline-flex items-center justify-center gap-2 rounded-sm border font-medium tracking-normal transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-ink-950 disabled:cursor-not-allowed disabled:opacity-50'
   const variants: Record<ButtonVariant, string> = {
     /* Dark theme: paper fill, ink text. Light theme: inverted ink, paper text. */
     primary: 'btn-paper',
-    secondary:
-      'border-white/[0.16] bg-transparent text-slate-200 hover:border-white/[0.28] hover:text-slate-50',
+    /* Raised neutral surface, one step above the card; press sinks it. */
+    secondary: 'btn-elevated',
     danger:
       'border-danger-500/50 bg-transparent text-danger-300 hover:border-danger-500/80 hover:text-danger-300',
     success:
@@ -302,7 +302,7 @@ export function Field({
 }
 
 export const inputClass =
-  'w-full min-w-0 max-w-full rounded-sm border border-white/[0.12] bg-ink-950/40 px-3 py-2 text-[13px] text-slate-100 placeholder:text-slate-600 transition-colors focus:border-accent-500/60 focus:outline-none focus:ring-1 focus:ring-accent-500/30 disabled:opacity-60'
+  'field w-full min-w-0 max-w-full rounded-sm px-3 py-2 text-[13px] placeholder:text-slate-600'
 
 export function TextInput({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
   return <input className={cn(inputClass, className)} {...props} />
@@ -349,8 +349,8 @@ export function Toggle({
         disabled={disabled}
         onClick={() => onChange(!checked)}
         className={cn(
-          'relative h-6 w-10 shrink-0 overflow-hidden rounded-sm border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 focus-visible:ring-offset-ink-950 disabled:opacity-50',
-          checked ? 'border-accent-500/70 bg-accent-500/20' : 'border-white/[0.16] bg-white/[0.04]',
+          'well relative h-6 w-10 shrink-0 overflow-hidden rounded-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 focus-visible:ring-offset-ink-950 disabled:opacity-50',
+          checked ? 'border-accent-500/70' : undefined,
         )}
       >
         <span
@@ -389,7 +389,7 @@ export function ProgressBar({
         </div>
       ) : null}
       <div
-        className={cn('overflow-hidden rounded-[2px] bg-white/[0.07]', size === 'sm' ? 'h-1' : 'h-1.5')}
+        className={cn('well-quiet overflow-hidden rounded-[2px]', size === 'sm' ? 'h-1' : 'h-1.5')}
         role="progressbar"
         aria-valuenow={Math.round(pct)}
         aria-valuemin={0}
@@ -478,7 +478,7 @@ export function Stat({
   footer?: ReactNode
 }) {
   return (
-    <div className={cn('surface p-4', className)}>
+    <div className={cn('well p-4', className)}>
       <div className="flex items-start justify-between gap-3">
         <p className="mono-label">{label}</p>
         {icon ? <span className={cn('shrink-0', toneText[tone])}>{icon}</span> : null}
@@ -523,12 +523,12 @@ export function EmptyState({
 }
 
 export function Divider({ className }: { className?: string }) {
-  return <div className={cn('h-px w-full bg-white/[0.07]', className)} />
+  return <div className={cn('h-px w-full bg-white/[0.08]', className)} />
 }
 
 export function InlineCode({ children }: { children: ReactNode }) {
   return (
-    <code className="rounded-sm border border-white/[0.08] bg-ink-950 px-1.5 py-0.5 font-mono text-[0.85em] text-slate-300">
+    <code className="well rounded-sm px-1.5 py-0.5 font-mono text-[0.85em] text-slate-300">
       {children}
     </code>
   )
@@ -593,7 +593,7 @@ export function PriceAnchor({
           )}
         >
           {baseline ? (
-            <s className={cn('line-through', sheet ? 'text-sheet-muted/70' : 'text-slate-600')}>
+            <s className={cn('line-through', sheet ? 'text-sheet-muted' : 'text-slate-600')}>
               {baseline}
             </s>
           ) : null}
@@ -654,10 +654,7 @@ export function GoalProgress({
         </span>
       </div>
       <div
-        className={cn(
-          'overflow-hidden rounded-[2px] bg-white/[0.07]',
-          size === 'sm' ? 'h-1' : 'h-1.5',
-        )}
+        className={cn('well-quiet overflow-hidden rounded-[2px]', size === 'sm' ? 'h-1' : 'h-1.5')}
         role="progressbar"
         aria-valuenow={shown}
         aria-valuemin={0}

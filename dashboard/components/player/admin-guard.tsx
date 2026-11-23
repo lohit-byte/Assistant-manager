@@ -41,7 +41,7 @@ export default function AdminGuard({ children }: { children: React.ReactNode }) 
             Event publishing is limited to the operator allowlist (normal players never see /operator). To grant access, run this once in
             the Supabase SQL editor with your Discord ID:
           </p>
-          <code className="mx-auto block max-w-lg rounded-sm border border-white/[0.08] bg-white/[0.02] px-3 py-2 text-xs text-sage-300">
+          <code className="well mx-auto block max-w-lg rounded-sm px-3 py-2 text-xs text-sage-300">
             INSERT INTO player_admins (discord_id) VALUES (YOUR_DISCORD_ID) ON CONFLICT DO NOTHING;
           </code>
         </CardBody>

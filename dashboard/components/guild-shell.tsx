@@ -642,7 +642,10 @@ export default function GuildShell({
             ref={asideRef}
             aria-label="Dashboard navigation"
             className={cn(
-              'fixed inset-y-0 left-0 z-40 flex w-[268px] flex-col border-r border-white/[0.08] bg-ink-950 transition-[transform,width] duration-200 lg:translate-x-0',
+              // Chrome sits on the canvas as its own layer; the open mobile drawer is the
+              // highest layer, so it floats over the page instead of reading as another card.
+              'fixed inset-y-0 left-0 z-40 flex w-[268px] flex-col transition-[transform,width] duration-200 lg:translate-x-0',
+              menuOpen && !isDesktop ? 'elevated' : 'surface',
               railWidth,
               menuOpen ? 'translate-x-0' : '-translate-x-full',
             )}
@@ -730,7 +733,7 @@ export default function GuildShell({
                     role="menu"
                     aria-label="Account"
                     className={cn(
-                      'popover-in absolute left-0 right-0 top-full z-50 mt-1 border border-white/[0.14] bg-ink-800 p-1 shadow-[0_16px_40px_rgba(0,0,0,0.45)]',
+                      'popover-in elevated absolute left-0 right-0 top-full z-50 mt-1 p-1',
                       // The collapsed rail is 64px: let the menu spill out at a readable width.
                       collapsed && 'lg:left-0 lg:right-auto lg:w-[228px]',
                     )}
@@ -791,7 +794,7 @@ export default function GuildShell({
               <Link
                 href="/dashboard"
                 className={cn(
-                  'group mt-1 flex items-center gap-2.5 rounded-sm border border-white/[0.08] px-2 py-2 transition-colors hover:border-white/[0.16]',
+                  'group well mt-1 flex items-center gap-2.5 rounded-sm px-2 py-2 transition-colors hover:border-white/[0.16]',
                   collapsed && 'lg:mt-1.5 lg:justify-center lg:border-transparent lg:px-0',
                 )}
                 title="Switch server"
@@ -832,7 +835,7 @@ export default function GuildShell({
                 type="button"
                 onClick={() => setPaletteOpen(true)}
                 className={cn(
-                  'flex w-full items-center gap-2 rounded-sm border border-white/[0.1] bg-white/[0.02] px-2 py-1.5 text-[12px] text-slate-500 transition-colors hover:border-white/[0.2] hover:text-slate-300',
+                  'field flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-[12px] text-slate-500 transition-colors hover:text-slate-300',
                   collapsed && 'lg:justify-center lg:px-0',
                 )}
                 aria-label="Search pages and actions"
@@ -876,8 +879,8 @@ export default function GuildShell({
                             'group relative flex items-center gap-2.5 rounded-sm border border-transparent px-2 py-1.5 text-[12.5px] font-medium transition-colors',
                             collapsed && 'lg:justify-center lg:px-0',
                             active
-                              ? 'border-white/[0.07] bg-white/[0.05] text-slate-50'
-                              : 'text-slate-400 hover:bg-white/[0.03] hover:text-slate-200',
+                              ? 'border-white/[0.07] bg-[var(--bg-elevated)] text-slate-50 shadow-s'
+                              : 'text-slate-400 hover:bg-[var(--bg-elevated)] hover:text-slate-200',
                           )}
                         >
                           {active ? (
@@ -985,7 +988,7 @@ export default function GuildShell({
           </aside>
 
           <div className={cn('transition-[padding] duration-200', contentPad)}>
-            <header className="sticky top-0 z-20 hidden border-b border-white/[0.08] bg-ink-950 lg:block">
+            <header className="surface sticky top-0 z-20 hidden lg:block">
               <div className="mx-auto flex h-12 max-w-[1400px] items-center justify-between gap-4 px-6 lg:px-8">
                 <div className="flex min-w-0 items-baseline gap-2">
                   <span className="data-mono truncate text-[11px] text-slate-500">
@@ -1007,7 +1010,7 @@ export default function GuildShell({
                   <button
                     type="button"
                     onClick={() => setPaletteOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded-sm border border-white/[0.1] px-2 py-1 text-[11.5px] text-slate-500 transition-colors hover:border-white/[0.2] hover:text-slate-200"
+                    className="btn-elevated btn-press inline-flex items-center gap-1.5 rounded-sm border px-2 py-1 text-[11.5px] text-slate-500 transition-colors hover:text-slate-200"
                     aria-label="Search pages and actions"
                   >
                     <Search className="h-3.5 w-3.5" aria-hidden />
@@ -1025,7 +1028,7 @@ export default function GuildShell({
               </div>
             </header>
 
-            <header className="sticky top-0 z-20 flex h-12 items-center gap-3 border-b border-white/[0.08] bg-ink-950 px-4 lg:hidden">
+            <header className="surface sticky top-0 z-20 flex h-12 items-center gap-3 px-4 lg:hidden">
               <button
                 type="button"
                 onClick={() => setMenuOpen(true)}
@@ -1223,7 +1226,7 @@ function CommandPalette({
         role="dialog"
         aria-modal="true"
         aria-label="Search pages and actions"
-        className="modal-in surface relative z-10 w-full max-w-[520px] overflow-hidden"
+        className="modal-in elevated relative z-10 w-full max-w-[520px] overflow-hidden"
         onKeyDown={onKeyDown}
       >
         <div className="flex items-center gap-2.5 border-b border-white/[0.08] px-3.5 py-2.5">

@@ -34,14 +34,14 @@ export default function NotFound() {
           </Link>
           <Link
             href="/dashboard"
-            className="inline-flex items-center gap-2 border border-white/[0.16] px-4 py-2.5 text-[13px] font-medium text-slate-200 transition-colors hover:border-white/[0.28] hover:text-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70"
+            className="btn-elevated btn-press inline-flex items-center gap-2 border px-4 py-2.5 text-[13px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70"
           >
             My servers
             <ArrowRight className="h-4 w-4" aria-hidden />
           </Link>
           <a
             href={`mailto:${SUPPORT_EMAIL}?subject=Broken%20link`}
-            className="inline-flex items-center gap-2 border border-white/[0.16] px-4 py-2.5 text-[13px] font-medium text-slate-200 transition-colors hover:border-white/[0.28] hover:text-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70"
+            className="btn-elevated btn-press inline-flex items-center gap-2 border px-4 py-2.5 text-[13px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70"
           >
             <Mail className="h-4 w-4" aria-hidden />
             Report it

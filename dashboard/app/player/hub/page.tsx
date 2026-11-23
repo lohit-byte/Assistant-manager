@@ -617,7 +617,7 @@ export default function PlayerHubPage() {
                     ].map((step) => (
                       <div
                         key={step.key}
-                        className="flex items-center gap-2 border border-white/[0.07] px-3 py-2.5 text-[12.5px] leading-4"
+                        className="well flex items-center gap-2 px-3 py-2.5 text-[12.5px] leading-4"
                       >
                         {step.done ? (
                           <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-sage-400" aria-hidden />
@@ -738,7 +738,7 @@ export default function PlayerHubPage() {
                       nextMaze.map((moment) => (
                         <div
                           key={moment.at}
-                          className="border border-white/[0.07] px-3 py-2.5"
+                          className="well px-3 py-2.5"
                         >
                           <p className="data-mono text-[13px] text-slate-100">{moment.percent}</p>
                           <p className="data-mono mt-0.5 text-[11px] leading-4 text-slate-500">
@@ -795,7 +795,7 @@ export default function PlayerHubPage() {
                   const plan = islandPlans[event.id] ?? null
                   const nextPing = nextPlanPing(plan, now)
                   return (
-                    <div key={event.id} className="border border-white/[0.07] p-3.5">
+                    <div key={event.id} className="well p-3.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
                           <p className="text-[13px] font-medium text-slate-100">{event.title}</p>

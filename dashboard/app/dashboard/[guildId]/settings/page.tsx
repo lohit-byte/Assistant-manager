@@ -170,7 +170,7 @@ export default function SettingsPage() {
 
               <div>
                 <p className="mono-label mb-2">Live preview</p>
-                <div className="flex flex-wrap items-center gap-4 border border-white/[0.08] bg-white/[0.015] px-3.5 py-3">
+                <div className="well flex flex-wrap items-center gap-4 px-3.5 py-3">
                   <div
                     className="flex h-14 w-24 shrink-0 flex-col justify-between border border-white/[0.1] bg-ink-950/60 p-2"
                     aria-hidden

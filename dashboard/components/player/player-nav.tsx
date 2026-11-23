@@ -107,7 +107,7 @@ export default function PlayerNav() {
     <button
       type="button"
       onClick={() => setTheme(resolved === 'dark' ? 'light' : 'dark')}
-      className="inline-flex h-9 w-9 items-center justify-center rounded-sm border border-white/[0.12] text-slate-400 transition-colors hover:border-white/[0.24] hover:text-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70"
+      className="btn-elevated btn-press inline-flex h-9 w-9 items-center justify-center rounded-sm border focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70"
       aria-label={resolved === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
       title={resolved === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
     >
@@ -161,7 +161,7 @@ export default function PlayerNav() {
                 trigger={
                   <button
                     type="button"
-                    className="inline-flex h-9 items-center gap-2 rounded-sm border border-white/[0.12] px-2.5 text-[12px] font-medium text-slate-300 transition-colors hover:border-white/[0.24] hover:text-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70"
+                    className="btn-elevated btn-press inline-flex h-9 items-center gap-2 rounded-sm border px-2.5 text-[12px] font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70"
                   >
                     <User className="h-4 w-4 text-slate-500" aria-hidden />
                     <span className="hidden sm:inline">Account</span>
