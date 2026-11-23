@@ -127,7 +127,7 @@ export function PageHeader({
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 border-b border-white/[0.09] pb-4">
         <div className="min-w-0">
           {eyebrow ? <p className="mono-label mb-1.5">{eyebrow}</p> : null}
-          <h1 className="display text-[26px] text-slate-50 sm:text-[30px]">{title}</h1>
+          <h1 className="display display-tight text-[26px] text-slate-50 sm:text-[30px]">{title}</h1>
           {description ? (
             <p className="mt-1.5 max-w-2xl text-[13px] leading-5 text-slate-500">{description}</p>
           ) : null}

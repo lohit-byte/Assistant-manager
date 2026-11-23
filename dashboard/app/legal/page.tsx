@@ -52,18 +52,18 @@ const sectionRule = 'border-t border-white/[0.14]'
 export default function LegalPage() {
   return (
     <main id="main" className="min-h-screen bg-ink-950 text-slate-200">
-      <div className="frame max-w-3xl py-10 lg:py-16">
+      <div className="frame max-w-3xl py-16 lg:py-24">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.09] pb-4">
           <Link
             href="/"
-            className="inline-flex items-center gap-2 py-1.5 text-[12.5px] text-slate-400 transition-colors hover:text-accent-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70"
+            className="inline-flex items-center gap-2 py-1.5 text-[12.5px] text-slate-400 transition-colors hover:text-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70"
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
             Back to the board
           </Link>
           <a
             href={`mailto:${SUPPORT_EMAIL}`}
-            className="inline-flex items-center gap-1.5 py-1.5 text-[12.5px] text-slate-400 transition-colors hover:text-accent-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70"
+            className="inline-flex items-center gap-1.5 py-1.5 text-[12.5px] text-slate-400 transition-colors hover:text-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70"
           >
             <Mail className="h-3.5 w-3.5" aria-hidden />
             {SUPPORT_EMAIL}
@@ -71,15 +71,15 @@ export default function LegalPage() {
         </div>
 
         <header className="mt-8 border-b border-white/[0.14] pb-8">
-          <p className="mono-label text-accent-400">Legal / November 2026</p>
-          <h1 className="display mt-3 text-[clamp(2.1rem,5vw,3.4rem)] text-slate-50">
+          <p className="mono-label text-slate-500">Legal / November 2026</p>
+          <h1 className="display display-tight mt-3 text-[clamp(2.1rem,5vw,3.4rem)] text-slate-50">
             Legal and policies
           </h1>
           <p className={`mt-4 max-w-[56ch] ${bodyText}`}>
             Questions about these policies can go to{' '}
             <a
               href={`mailto:${SUPPORT_EMAIL}`}
-              className="inline-block py-1 text-accent-400 underline decoration-accent-500/50 underline-offset-4 hover:text-accent-300"
+              className="inline-block py-1 text-slate-200 underline decoration-white/25 underline-offset-4 hover:text-slate-50"
             >
               {SUPPORT_EMAIL}
             </a>
@@ -94,7 +94,7 @@ export default function LegalPage() {
               <li key={section.id}>
                 <a
                   href={`#${section.id}`}
-                  className="inline-block py-1 text-[12.5px] text-slate-300 underline-offset-4 transition-colors hover:text-accent-400 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70"
+                  className="inline-block py-1 text-[12.5px] text-slate-300 underline-offset-4 transition-colors hover:text-slate-50 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70"
                 >
                   {section.title}
                 </a>
@@ -107,7 +107,7 @@ export default function LegalPage() {
           {sections.map((section) => (
             <section key={section.id} id={section.id} className="scroll-mt-10">
               <div className={`flex items-baseline justify-between gap-4 ${sectionRule} pt-4`}>
-                <h2 className="display text-[clamp(1.5rem,3vw,2rem)] text-slate-50">
+                <h2 className="display display-tight text-[clamp(1.5rem,3vw,2rem)] text-slate-50">
                   {section.title}
                 </h2>
                 <span className="mono-label shrink-0 text-slate-600">{section.tag}</span>
@@ -123,7 +123,7 @@ export default function LegalPage() {
 
         <section className={`mt-12 ${sectionRule} pt-6`} aria-labelledby="legal-next">
           <p className="mono-label text-slate-600">Where to go next</p>
-          <h2 id="legal-next" className="display mt-1.5 text-[clamp(1.4rem,3vw,1.9rem)] text-slate-50">
+          <h2 id="legal-next" className="display display-tight mt-1.5 text-[clamp(1.5rem,3vw,2rem)] text-slate-50">
             Back to the board
           </h2>
           <p className="mt-2 max-w-[52ch] text-[12.5px] leading-5 text-slate-500">

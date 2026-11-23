@@ -218,7 +218,7 @@ function SetupContent() {
                           {task.label}
                           {isNext ? <span className="mono-label">next</span> : null}
                         </p>
-                        <p className="mt-0.5 data-mono text-[11px] text-slate-500">{task.value}</p>
+                        <p className="mt-0.5 text-[11px] text-slate-500">{task.value}</p>
                       </div>
                       {task.configured ? (
                         <Badge tone="green" dot>

@@ -177,7 +177,7 @@ export default function SettingsPage() {
                   >
                     <div className="flex items-center gap-1.5">
                       <span className="h-1.5 w-8 rounded-[2px] bg-white/[0.2]" />
-                      <span className="h-1.5 w-1.5 rounded-full bg-accent-500" />
+                      <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
                     </div>
                     <div className="space-y-1">
                       <span className="block h-1.5 w-12 rounded-[2px] bg-white/[0.14]" />
@@ -251,7 +251,7 @@ export default function SettingsPage() {
                 <div className="flex items-center justify-between gap-4 border-b border-white/[0.07] py-2.5 text-[12.5px]">
                   <dt className="text-slate-400">Current plan</dt>
                   <dd className="flex items-center gap-2 text-slate-200">
-                    <span className="data-mono">{planName}</span>
+                    <span className="font-medium text-slate-100">{planName}</span>
                     <Badge tone={statusTone} dot>
                       {statusText}
                     </Badge>
@@ -263,7 +263,7 @@ export default function SettingsPage() {
                 </div>
                 <div className="flex items-center justify-between gap-4 border-b border-white/[0.07] py-2.5 text-[12.5px]">
                   <dt className="text-slate-400">Teams allowed</dt>
-                  <dd className="data-mono text-slate-300">{teamLimitLabel(teamLimit)}</dd>
+                  <dd className="text-slate-300">{teamLimitLabel(teamLimit)}</dd>
                 </div>
               </dl>
 

@@ -138,8 +138,8 @@ export default function ChoosePage() {
 
       <div className="flex flex-1 flex-col justify-center py-10 sm:py-14">
         <div className="mx-auto w-full max-w-3xl">
-          <p className="mono-label text-accent-400">Two doors, one assistant</p>
-          <h1 className="display mt-3 text-[clamp(1.9rem,4vw,2.6rem)] text-slate-50">
+          <p className="mono-label text-slate-500">Two doors, one assistant</p>
+          <h1 className="display display-tight mt-3 text-[clamp(1.9rem,4vw,2.6rem)] text-slate-50">
             Where do you want to go
           </h1>
           <p className="mt-3 max-w-xl text-[13px] leading-5 text-slate-400">
@@ -186,7 +186,7 @@ export default function ChoosePage() {
                     <Icon className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-hidden />
                   </div>
 
-                  <h2 className="display mt-5 text-xl text-slate-50">{door.title}</h2>
+                  <h2 className="display display-tight mt-5 text-xl text-slate-50">{door.title}</h2>
                   <p className="mt-2 text-[13px] leading-5 text-slate-400">{door.body}</p>
 
                   <div className="mt-auto pt-6">
