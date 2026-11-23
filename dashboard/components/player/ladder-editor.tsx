@@ -224,7 +224,7 @@ export default function LadderEditor({
                     onClick={() =>
                       onChange({ ...ladder, nodes: ladder.nodes.filter((_, i) => i !== index) })
                     }
-                    className="rounded p-1 text-slate-500 hover:bg-red-500/10 hover:text-red-300"
+                    className="rounded p-1 text-slate-500 hover:bg-danger-500/10 hover:text-danger-300"
                     aria-label={`Remove node ${node.label}`}
                   >
                     <Trash2 className="h-3.5 w-3.5" />

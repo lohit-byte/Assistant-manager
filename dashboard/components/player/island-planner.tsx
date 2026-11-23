@@ -6,6 +6,7 @@ import { Clock, Gem, RefreshCw, Target } from 'lucide-react'
 import { beginDiscordSignIn } from '@/lib/auth-actions'
 import { formatDateTime } from '@/lib/format'
 import { useNow } from '@/lib/hooks'
+import { RollingClock } from '@/components/rolling-clock'
 import {
   ISLAND_ITEMS,
   type IslandItem,
@@ -45,15 +46,20 @@ function activeNodes(ladder: IslandLadder): IslandLadderNode[] {
   return (ladder.nodes ?? []).filter((node) => !node.ignored)
 }
 
-function countdown(ms: number): string {
-  if (!Number.isFinite(ms) || ms <= 0) return 'Event ended'
+/**
+ * The event countdown, on the site-wide split-flap clock. Days sit outside the
+ * clock as plain mono text because the clock is fixed to HH:MM:SS.
+ */
+function EventCountdown({ ms }: { ms: number }) {
+  if (!Number.isFinite(ms) || ms <= 0) return <span className="data-mono">Event ended</span>
   const total = Math.floor(ms / 1000)
   const days = Math.floor(total / 86_400)
-  const hours = Math.floor((total % 86_400) / 3_600)
-  const minutes = Math.floor((total % 3_600) / 60)
-  const seconds = total % 60
-  const clock = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
-  return days > 0 ? `${days}d ${clock}` : clock
+  return (
+    <span className="inline-flex items-baseline gap-1.5">
+      {days > 0 ? <span className="data-mono text-[11px] text-sheet-muted">{days}d</span> : null}
+      <RollingClock secondsLeft={total % 86_400} size="sm" label="the event end" />
+    </span>
+  )
 }
 
 function gemLabel(value: number | null): string {
@@ -583,7 +589,7 @@ export default function IslandPlanner({
           <Sheet>
             <SheetHead
               left={<SheetLabel>Your plan</SheetLabel>}
-              right={mounted ? <span className="data-mono">{countdown(eventEndMs - tick.getTime())}</span> : '—'}
+              right={mounted ? <EventCountdown ms={eventEndMs - tick.getTime()} /> : '—'}
             />
             <div className="px-4 py-4">
               <dl className="space-y-2">

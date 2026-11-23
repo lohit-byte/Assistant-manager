@@ -9,6 +9,8 @@ import type { MazeMoment } from '@/lib/format'
 import { formatDuration } from '@/lib/format'
 import type { AttackProgress } from '@/lib/overview'
 import type { Warning } from '@/lib/types'
+import { useNow } from '@/lib/hooks'
+import { RollingClock } from '@/components/rolling-clock'
 
 const HOUR = 3_600_000
 
@@ -19,6 +21,25 @@ function pad(value: number): string {
 function wallClock(ms: number): string {
   const date = new Date(ms)
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+/**
+ * The live "next discount" countdown. Uses the site-wide split-flap clock, but
+ * falls back to a plain duration when the wait runs past the six tiles (99 h).
+ * It ticks itself every second: the page's own clock only re-renders every 30 s,
+ * which would make the digits jump.
+ */
+function NextDiscountClock({ moment }: { moment: MazeMoment }) {
+  const tick = useNow(1_000)
+  const left = Math.max(0, (moment.active ? moment.end : moment.start).getTime() - tick.getTime())
+  if (Math.floor(left / HOUR) > 99) {
+    return (
+      <span className="d2-mono" style={{ fontSize: 30, letterSpacing: '-0.04em' }}>
+        {formatDuration(left)}
+      </span>
+    )
+  }
+  return <RollingClock secondsLeft={Math.floor(left / 1000)} size="md" label="the next maze discount" />
 }
 
 /* ---------------------------------------------------------------- primitives */
@@ -280,12 +301,14 @@ export function KpiBand({
           <span className="d2-label">Next discount</span>
           <Zap size={14} strokeWidth={1.7} style={{ color: 'var(--d2-accent)' }} aria-hidden />
         </div>
-        <div className="d2-mono mt-4" style={{ fontSize: 30, letterSpacing: '-0.04em' }}>
-          {nextMoment
-            ? formatDuration(
-                (nextMoment.active ? nextMoment.end : nextMoment.start).getTime() - nowMs,
-              )
-            : '—'}
+        <div className="mt-4">
+          {nextMoment ? (
+            <NextDiscountClock moment={nextMoment} />
+          ) : (
+            <span className="d2-mono" style={{ fontSize: 30, letterSpacing: '-0.04em' }}>
+              —
+            </span>
+          )}
         </div>
         <p className="d2-label mt-1.5">
           {nextMoment

@@ -3,15 +3,16 @@ import type { Config } from 'tailwindcss'
 /**
  * The war board theme.
  *
- * The app used Tailwind's default indigo/slate scales. They are remapped here to the board
- * palette so every existing page inherits the system without a risky rewrite:
- *   slate  -> warm bone greys
- *   indigo -> signal orange, the one accent
- *   ink    -> matte board surfaces
+ * The app used Tailwind's default indigo/slate scales. They are remapped here to the neutral
+ * Swiss-industrial palette so every existing page inherits the system without a risky rewrite:
+ *   slate  -> neutral zinc greys (no warm bone, no cream)
+ *   indigo -> signal orange #ea580c, the one accent
+ *   ink    -> pure black / charcoal surfaces
  *
  * Every value is a CSS variable defined in app/globals.css, so the same utility classes render
- * the dark board and the warm-paper light theme (`[data-theme="light"]`). The variables keep the
- * alpha channel working, which is what the `white/[0.08]` hairlines across the app rely on.
+ * the black dark theme and the white/off-white light theme (`[data-theme="light"]`). The
+ * variables keep the alpha channel working, which is what the `white/[0.08]` hairlines across
+ * the app rely on.
  * The DESIGN.md file has the role names and contrast notes.
  */
 const token = (name: string) => `rgb(var(${name}) / <alpha-value>)`
@@ -47,8 +48,6 @@ const config: Config = {
         // Text colour for anything sitting on a solid accent/danger/sage fill. It stays dark in
         // both themes because the fill (the signal orange) stays bright in both.
         'accent-ink': token('--c-accent-ink'),
-        // Small solid elements that must stay light in both themes (toggle knob, logo ticks).
-        paper: token('--c-paper'),
         // Player pass sheets: the lit paper surface the individual product is printed on.
         sheet: {
           DEFAULT: token('--c-sheet'),
@@ -83,9 +82,9 @@ const config: Config = {
           400: token('--c-warn-400'),
           500: token('--c-warn-500'),
         },
-        // The alpha hairlines (`border-white/[0.1]`) flip to warm ink on paper in light mode.
+        // The alpha hairlines (`border-white/[0.1]`) flip to neutral ink in light mode.
         white: token('--c-white'),
-        // Warm replacements for Tailwind's cool slate scale.
+        // Neutral zinc replacement for Tailwind's default slate scale.
         slate: {
           50: token('--c-slate-50'),
           100: token('--c-slate-100'),
@@ -116,8 +115,7 @@ const config: Config = {
         '3xl': '8px',
       },
       boxShadow: {
-        panel: '0 1px 0 rgba(241, 236, 224, 0.05) inset',
-        glow: '0 0 0 1px rgba(255, 107, 44, 0.35)',
+        panel: '0 1px 0 rgba(255, 255, 255, 0.05) inset',
         // Depth system roles (app/globals.css). Prefer the .surface/.well/.elevated
         // classes; these utilities are for one-off inline cases only.
         s: 'var(--shadow-s)',

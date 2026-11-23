@@ -82,6 +82,7 @@ import {
   warPhaseLabel,
 } from '@/lib/format'
 import { useNow } from '@/lib/hooks'
+import { RollingClock } from '@/components/rolling-clock'
 import type { Alias, Id, War, WarEntry, WarLog, WarSettings, Warning } from '@/lib/types'
 
 type WarTab = 'attendance' | 'ratings' | 'warnings' | 'log'
@@ -166,19 +167,18 @@ function LiveTimer({ endTime }: { endTime: Date | null }) {
   const isUrgent = timeLeft < 3600_000 && timeLeft > 0
   const isCritical = timeLeft < 600_000 && timeLeft > 0
   const totalSec = Math.floor(timeLeft / 1000)
-  const h = Math.floor(totalSec / 3600)
-  const m = Math.floor((totalSec % 3600) / 60)
-  const s = totalSec % 60
 
   return (
-    <p
-      className={`board-clock board-clock--page ${
-        isCritical ? 'text-danger-300' : isUrgent ? 'text-warn-300' : 'text-slate-50'
-      }`}
-    >
-      {String(h).padStart(2, '0')}:{String(m).padStart(2, '0')}:{String(s).padStart(2, '0')}
-      <small>left</small>
-    </p>
+    <div className="flex items-baseline gap-2">
+      <span
+        className={
+          isCritical ? 'text-danger-300' : isUrgent ? 'text-warn-300' : 'text-slate-50'
+        }
+      >
+        <RollingClock secondsLeft={totalSec} size="lg" label="the war phase end" />
+      </span>
+      <span className="mono-label text-slate-500">left</span>
+    </div>
   )
 }
 
@@ -1382,9 +1382,10 @@ export default function WarPage() {
                         ) : (
                           // Ended war (even if the row still says is_active): a stopped clock,
                           // never a LiveTimer stuck ticking at 00:00:00.
-                          <p className="board-clock board-clock--page text-slate-400">
-                            00:00:00<small>ended</small>
-                          </p>
+                          <div className="flex items-baseline gap-2 text-slate-500">
+                            <RollingClock secondsLeft={0} size="lg" />
+                            <span className="mono-label text-slate-500">ended</span>
+                          </div>
                         )}
                         <p className="mono-label mt-2 text-slate-500">
                           {warWindow.active ? (

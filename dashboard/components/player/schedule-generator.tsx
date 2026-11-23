@@ -268,7 +268,7 @@ export default function ScheduleGenerator({
                       type="button"
                       onClick={() => void remove(schedule)}
                       disabled={busy === `delete-${schedule.id}`}
-                      className="rounded p-1.5 text-slate-500 hover:bg-red-500/10 hover:text-red-300 disabled:opacity-50"
+                      className="rounded p-1.5 text-slate-500 hover:bg-danger-500/10 hover:text-danger-300 disabled:opacity-50"
                       aria-label={`Delete ${schedule.name}`}
                     >
                       <Trash2 className="h-4 w-4" />

@@ -29,7 +29,7 @@ export const metadata: Metadata = {
 }
 
 export const viewport: Viewport = {
-  themeColor: '#0c0d0a',
+  themeColor: '#000000',
   width: 'device-width',
   initialScale: 1,
   colorScheme: 'dark light',
@@ -40,7 +40,7 @@ export const viewport: Viewport = {
  * flash. Kept inline (and tiny) because it must run before the browser paints; the Settings
  * page takes over once React hydrates.
  */
-const themeScript = `(function(){try{var p=localStorage.getItem('legends-theme')||'system';var s=window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';var t=(p==='light'||p==='dark')?p:s;var e=document.documentElement;e.dataset.theme=t;e.style.colorScheme=t;var m=document.querySelector('meta[name="theme-color"]');if(m){m.setAttribute('content',t==='light'?'#f5efe2':'#0c0d0a');}}catch(_){}})();`
+const themeScript = `(function(){try{var p=localStorage.getItem('legends-theme')||'system';var s=window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';var t=(p==='light'||p==='dark')?p:s;var e=document.documentElement;e.dataset.theme=t;e.style.colorScheme=t;var m=document.querySelector('meta[name="theme-color"]');if(m){m.setAttribute('content',t==='light'?'#fafafa':'#000000');}}catch(_){}})();`
 
 const jsonLd = {
   '@context': 'https://schema.org',

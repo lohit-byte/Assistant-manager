@@ -962,7 +962,7 @@ export default function GuildShell({
                     'flex w-full items-center gap-2.5 rounded-sm px-2 py-1.5 text-[12px] text-slate-400 transition-colors hover:bg-white/[0.03] hover:text-slate-100',
                     collapsed && 'lg:justify-center lg:px-0',
                   )}
-                  title={resolved === 'dark' ? 'Switch to paper theme' : 'Switch to board theme'}
+                  title={resolved === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
                 >
                   {resolved === 'dark' ? (
                     <Sun className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden />

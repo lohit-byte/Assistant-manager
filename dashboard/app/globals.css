@@ -3,45 +3,49 @@
 @tailwind utilities;
 
 /* ---------------------------------------------------------------------------
-   The war board tokens
+   The design tokens
 
-   Every colour class in the app resolves through these variables (see
-   tailwind.config.ts). The dark values below are the original board palette; the
-   `[data-theme="light"]` block turns the same classes into warm paper. Adding a new
-   colour? Add it here for both themes, not in a component.
+   One Swiss-industrial palette for every route: pure black or #fafafa/white
+   canvases, neutral zinc/charcoal surfaces, crisp hairlines, white ink, and the
+   single safety-orange accent. Every colour class in the app resolves through
+   these variables (see tailwind.config.ts), so a route cannot introduce a warm
+   cream/beige tint of its own. Adding a colour? Add it here for both themes,
+   never in a component.
    --------------------------------------------------------------------------- */
 @layer base {
   :root {
     color-scheme: dark;
 
-    /* Tailwind palette tokens (space-separated RGB so /alpha works). */
-    --c-ink-950: 12 13 10;
-    --c-ink-900: 16 17 12;
-    --c-ink-800: 18 19 14;
-    --c-ink-700: 24 26 19;
-    --c-ink-600: 35 37 28;
+    /* Tailwind palette tokens (space-separated RGB so /alpha works).
+       Dark theme: pure black canvas, neutral charcoal surfaces, white ink. No warm tints. */
+    --c-ink-950: 0 0 0;
+    --c-ink-900: 10 10 10;
+    --c-ink-800: 13 13 13;
+    --c-ink-700: 20 20 20;
+    --c-ink-600: 26 26 26;
 
-    --c-slate-50: 247 243 234;
-    --c-slate-100: 243 238 226;
-    --c-slate-200: 228 222 208;
-    --c-slate-300: 206 199 183;
-    --c-slate-400: 179 172 157;
-    --c-slate-500: 162 156 142;
-    --c-slate-600: 143 137 123;
-    --c-slate-700: 95 90 80;
-    --c-slate-800: 58 55 47;
-    --c-slate-900: 35 33 27;
-    --c-slate-950: 18 19 15;
+    --c-slate-50: 255 255 255;
+    --c-slate-100: 245 245 245;
+    --c-slate-200: 229 229 229;
+    --c-slate-300: 212 212 212;
+    --c-slate-400: 163 163 163;
+    --c-slate-500: 140 140 140;
+    --c-slate-600: 115 115 115;
+    --c-slate-700: 82 82 82;
+    --c-slate-800: 64 64 64;
+    --c-slate-900: 38 38 38;
+    --c-slate-950: 10 10 10;
 
-    --c-accent-100: 255 228 213;
-    --c-accent-200: 255 198 172;
-    --c-accent-300: 255 160 122;
-    --c-accent-400: 255 129 72;
-    --c-accent-500: 255 107 44;
-    --c-accent-600: 226 80 15;
-    --c-accent-700: 178 61 11;
-    --c-accent-800: 125 42 7;
+    --c-accent-100: 255 237 213;
+    --c-accent-200: 254 215 170;
+    --c-accent-300: 253 186 116;
+    --c-accent-400: 251 146 60;
+    --c-accent-500: 234 88 12;
+    --c-accent-600: 249 115 22;
+    --c-accent-700: 194 65 12;
+    --c-accent-800: 154 52 18;
 
+    /* Semantic status hues (only intentional status pills use these). */
     --c-steel-200: 211 222 232;
     --c-steel-300: 193 208 221;
     --c-steel-400: 169 188 207;
@@ -63,55 +67,48 @@
 
     --c-white: 255 255 255;
     /* Text on a solid signal fill; dark in both themes. */
-    --c-accent-ink: 23 10 3;
-    /* Small solid elements that should stay light in both themes. */
-    --c-paper: 241 236 224;
-    /* Player pass sheets. The individual product is printed on a lit paper sheet pinned
-       to the board, so these ink roles stay dark in both themes. Namespaced; the board
-       tokens above keep their values and names. */
-    --c-sheet: 240 234 220;
-    --c-sheet-ink: 24 22 16;
-    --c-sheet-muted: 92 84 68;
-    --c-sheet-line: 27 26 21;
-    --c-sheet-mark: 255 107 44;
-    --c-sheet-mark-ink: 178 61 11;
-    --c-sheet-fill: 24 22 16;
-    --c-sheet-fill-ink: 245 239 226;
-    --c-sheet-fill-hover: 52 47 38;
+    --c-accent-ink: 11 13 16;
+    /* Player pass sheets. In the dark theme a sheet is a raised charcoal surface that sits
+       on the black board; in the light theme it is white paper. The ink roles flip with it,
+       so every sheet component reads correctly in both themes. */
+    --c-sheet: 19 19 19;
+    --c-sheet-ink: 255 255 255;
+    --c-sheet-muted: 163 163 163;
+    --c-sheet-line: 255 255 255;
+    --c-sheet-mark: 234 88 12;
+    --c-sheet-mark-ink: 251 146 60;
+    --c-sheet-fill: 255 255 255;
+    --c-sheet-fill-ink: 0 0 0;
+    --c-sheet-fill-hover: 229 229 229;
     /* Primary action pair. Both colour tokens flip between themes, so the button reads
        from one role that is inverted on paper instead of `bg-paper text-ink-950`. */
-    --btn-paper: 241 236 224;
-    --btn-paper-ink: 12 13 10;
-    --btn-paper-hover: 228 222 208;
+    --btn-paper: 255 255 255;
+    --btn-paper-ink: 0 0 0;
+    --btn-paper-hover: 229 229 229;
 
     /* Semantic roles used by the component classes below. */
-    --ground: #0c0d0a;
-    --panel: #12130e;
-    --raised: #181a13;
-    --line: rgba(241, 236, 224, 0.12);
-    --line-strong: rgba(241, 236, 224, 0.22);
-    --ink: #f1ece0;
-    --muted: #a29c8e;
-    --accent: #ff6b2c;
-    --accent-ink: #170a03;
+    --ground: #000000;
+    --panel: #0a0a0a;
+    --raised: #131313;
+    --line: rgba(255, 255, 255, 0.12);
+    --line-strong: rgba(255, 255, 255, 0.24);
+    --ink: #ffffff;
+    --muted: #a3a3a3;
+    --accent: #ea580c;
+    --accent-ink: #0b0d10;
     --steel: #a9bccf;
     --sage: #93b48a;
     --amber: #d9a94e;
     --red: #e2604a;
 
     /* Surface texture and effect tokens. */
-    --grid-line: rgba(241, 236, 224, 0.055);
-    --inset-highlight: rgba(241, 236, 224, 0.05);
-    --surface-inset: rgba(241, 236, 224, 0.04);
-    --wash: rgba(255, 255, 255, 0.02);
-    --wash-strong: rgba(255, 255, 255, 0.06);
-    --rule-soft: rgba(241, 236, 224, 0.08);
-    --tape-line: rgba(241, 236, 224, 0.14);
-    --tape-fill: rgba(241, 236, 224, 0.08);
-    --marker-halo: rgba(12, 13, 10, 0.55);
+    --grid-line: rgba(255, 255, 255, 0.05);
+    --wash-strong: rgba(255, 255, 255, 0.07);
+    --rule-soft: rgba(255, 255, 255, 0.1);
+    --marker-halo: rgba(0, 0, 0, 0.7);
     --rail-defence: rgba(169, 188, 207, 0.38);
-    --rail-attack: rgba(255, 107, 44, 0.5);
-    --scroll-thumb: #2b2c23;
+    --rail-attack: rgba(234, 88, 12, 0.5);
+    --scroll-thumb: #333333;
 
     /* ---------------------------------------------------------------
        Depth system. Light comes from above:
@@ -126,66 +123,67 @@
     --bg-canvas: var(--ground);
     --bg-surface: var(--panel);
     --bg-elevated: var(--raised);
-    --bg-recessed: #0a0b08;
+    --bg-recessed: #050505;
 
     --border-subtle: var(--line);
-    --highlight-top: rgba(241, 236, 224, 0.07);
-    --highlight-strong: rgba(241, 236, 224, 0.13);
+    --highlight-top: rgba(255, 255, 255, 0.06);
+    --highlight-strong: rgba(255, 255, 255, 0.12);
 
     --shadow-s:
       inset 0 1px 0 var(--highlight-top),
-      0 1px 2px rgba(0, 0, 0, 0.45),
-      0 2px 4px rgba(0, 0, 0, 0.22);
+      0 1px 2px rgba(0, 0, 0, 0.7),
+      0 2px 4px rgba(0, 0, 0, 0.4);
     --shadow-m:
       inset 0 1px 0 var(--highlight-top),
-      0 2px 4px rgba(0, 0, 0, 0.5),
-      0 10px 20px -6px rgba(0, 0, 0, 0.5);
+      0 2px 4px rgba(0, 0, 0, 0.7),
+      0 10px 20px -6px rgba(0, 0, 0, 0.75);
     --shadow-l:
       inset 0 1px 0 var(--highlight-strong),
-      0 6px 12px rgba(0, 0, 0, 0.5),
-      0 24px 48px -12px rgba(0, 0, 0, 0.6);
+      0 6px 12px rgba(0, 0, 0, 0.7),
+      0 24px 48px -12px rgba(0, 0, 0, 0.8);
     --shadow-inset:
-      inset 0 2px 4px rgba(0, 0, 0, 0.4),
-      0 1px 0 rgba(241, 236, 224, 0.045);
+      inset 0 2px 4px rgba(0, 0, 0, 0.6),
+      0 1px 0 rgba(255, 255, 255, 0.04);
     --shadow-press:
-      inset 0 2px 5px rgba(0, 0, 0, 0.5),
-      inset 0 0 0 1px rgba(0, 0, 0, 0.2);
+      inset 0 2px 5px rgba(0, 0, 0, 0.65),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.06);
 
     --ease: cubic-bezier(0.16, 1, 0.3, 1);
     --gutter: clamp(14px, 1.6vw, 24px);
     --margin: clamp(20px, 4vw, 64px);
   }
 
-  /* Light theme: warm paper, matte panels, the same signal orange. */
+  /* Light theme: pure white / neutral off-white canvas, white cards, zinc hairlines,
+     the same signal orange. Zero cream, beige or warm sand. */
   [data-theme='light'] {
     color-scheme: light;
 
-    --c-ink-950: 245 239 226;
-    --c-ink-900: 250 246 236;
-    --c-ink-800: 255 253 247;
-    --c-ink-700: 240 233 217;
-    --c-ink-600: 231 221 201;
+    --c-ink-950: 250 250 250;
+    --c-ink-900: 255 255 255;
+    --c-ink-800: 255 255 255;
+    --c-ink-700: 244 244 245;
+    --c-ink-600: 228 228 231;
 
-    --c-slate-50: 23 21 15;
-    --c-slate-100: 33 30 23;
-    --c-slate-200: 47 42 33;
-    --c-slate-300: 68 62 50;
-    --c-slate-400: 87 80 64;
-    --c-slate-500: 107 99 80;
-    --c-slate-600: 117 108 88;
-    --c-slate-700: 141 132 111;
-    --c-slate-800: 201 192 173;
-    --c-slate-900: 230 221 202;
-    --c-slate-950: 245 239 226;
+    --c-slate-50: 10 10 10;
+    --c-slate-100: 23 23 23;
+    --c-slate-200: 38 38 38;
+    --c-slate-300: 63 63 70;
+    --c-slate-400: 82 82 91;
+    --c-slate-500: 113 113 122;
+    --c-slate-600: 133 133 140;
+    --c-slate-700: 163 163 170;
+    --c-slate-800: 212 212 216;
+    --c-slate-900: 228 228 231;
+    --c-slate-950: 244 244 245;
 
-    --c-accent-100: 255 228 213;
-    --c-accent-200: 125 42 7;
-    --c-accent-300: 178 61 11;
-    --c-accent-400: 156 53 5;
-    --c-accent-500: 226 80 15;
-    --c-accent-600: 226 80 15;
-    --c-accent-700: 125 42 7;
-    --c-accent-800: 90 30 5;
+    --c-accent-100: 255 237 213;
+    --c-accent-200: 254 215 170;
+    --c-accent-300: 194 65 12;
+    --c-accent-400: 194 65 12;
+    --c-accent-500: 234 88 12;
+    --c-accent-600: 249 115 22;
+    --c-accent-700: 154 52 18;
+    --c-accent-800: 120 53 15;
 
     --c-steel-200: 200 212 222;
     --c-steel-300: 56 86 106;
@@ -206,84 +204,76 @@
     --c-warn-400: 143 105 22;
     --c-warn-500: 184 134 43;
 
-    /* In light mode the hairline "white" becomes warm ink so borders stay visible. */
-    --c-white: 27 26 21;
-    --c-accent-ink: 23 10 3;
-    --c-paper: 255 253 248;
+    /* In light mode the hairline "white" becomes neutral ink so borders stay visible. */
+    --c-white: 10 10 10;
+    --c-accent-ink: 11 13 16;
 
-    /* Player pass sheets on warm paper: a sheet a shade warmer than a panel, same dark ink. */
-    --c-sheet: 250 245 235;
-    --c-sheet-ink: 27 26 21;
-    --c-sheet-muted: 107 99 80;
-    --c-sheet-line: 27 26 21;
-    --c-sheet-mark: 226 80 15;
-    --c-sheet-mark-ink: 178 61 11;
-    --c-sheet-fill: 27 26 21;
-    --c-sheet-fill-ink: 245 239 226;
-    --c-sheet-fill-hover: 43 38 30;
-    /* On paper ground the primary action is the ink, not a white slab: a white button
-       on a warm-paper page has no edge and the cream text disappears. */
-    --btn-paper: 27 26 21;
-    --btn-paper-ink: 245 239 226;
-    --btn-paper-hover: 43 38 30;
+    /* Player pass sheets on white paper: pure white sheet, neutral ink, orange mark. */
+    --c-sheet: 255 255 255;
+    --c-sheet-ink: 10 10 10;
+    --c-sheet-muted: 113 113 122;
+    --c-sheet-line: 10 10 10;
+    --c-sheet-mark: 234 88 12;
+    --c-sheet-mark-ink: 194 65 12;
+    --c-sheet-fill: 10 10 10;
+    --c-sheet-fill-ink: 255 255 255;
+    --c-sheet-fill-hover: 38 38 38;
+    /* On white ground the primary action is solid black ink with white text. */
+    --btn-paper: 10 10 10;
+    --btn-paper-ink: 255 255 255;
+    --btn-paper-hover: 38 38 38;
 
-    --ground: #f5efe2;
-    --panel: #fffdf7;
-    --raised: #f0e9d9;
-    --line: rgba(27, 26, 21, 0.14);
-    --line-strong: rgba(27, 26, 21, 0.24);
-    --ink: #1c1a14;
-    --muted: #6b6350;
-    --accent: #e2500f;
-    --accent-ink: #170a03;
+    --ground: #fafafa;
+    --panel: #ffffff;
+    --raised: #ffffff;
+    --line: #e4e4e7;
+    --line-strong: #d4d4d8;
+    --ink: #0a0a0a;
+    --muted: #71717a;
+    --accent: #ea580c;
+    --accent-ink: #0b0d10;
     --steel: #46647a;
     --sage: #47783f;
     --amber: #8f6916;
     --red: #b2432e;
 
-    --grid-line: rgba(27, 26, 21, 0.055);
-    --inset-highlight: rgba(27, 26, 21, 0.04);
-    --surface-inset: rgba(27, 26, 21, 0.03);
-    --wash: rgba(27, 26, 21, 0.018);
-    --wash-strong: rgba(27, 26, 21, 0.05);
-    --rule-soft: rgba(27, 26, 21, 0.08);
-    --tape-line: rgba(27, 26, 21, 0.16);
-    --tape-fill: rgba(27, 26, 21, 0.08);
-    --marker-halo: rgba(245, 239, 226, 0.8);
+    --grid-line: rgba(10, 10, 10, 0.05);
+    --wash-strong: rgba(10, 10, 10, 0.07);
+    --rule-soft: rgba(10, 10, 10, 0.1);
+    --marker-halo: rgba(255, 255, 255, 0.85);
     --rail-defence: rgba(70, 100, 122, 0.45);
-    --rail-attack: rgba(226, 80, 15, 0.55);
-    --scroll-thumb: #d5cbb6;
+    --rail-attack: rgba(234, 88, 12, 0.55);
+    --scroll-thumb: #cccccc;
 
-    /* Depth system on warm paper: cards sit almost white on a warmer canvas,
-       the recessed well goes a step darker than the canvas. Shadows are warm
-       ink, not pure black, and stay under 20% so they never read as grime. */
+    /* Depth system on white: white cards on an off-white canvas separated by crisp
+       hairline borders and neutral (never warm) shadows. */
     --bg-canvas: var(--ground);
     --bg-surface: var(--panel);
-    --bg-elevated: #ffffff;
-    --bg-recessed: #ece4d3;
+    --bg-elevated: var(--raised);
+    --bg-recessed: #f4f4f5;
 
     --border-subtle: var(--line);
-    --highlight-top: rgba(255, 255, 255, 0.85);
+    --highlight-top: rgba(255, 255, 255, 0.9);
     --highlight-strong: #ffffff;
 
     --shadow-s:
       inset 0 1px 0 var(--highlight-top),
-      0 1px 2px rgba(27, 26, 21, 0.06),
-      0 1px 3px rgba(27, 26, 21, 0.05);
+      0 1px 2px rgba(10, 10, 10, 0.06),
+      0 1px 3px rgba(10, 10, 10, 0.05);
     --shadow-m:
       inset 0 1px 0 var(--highlight-top),
-      0 2px 4px rgba(27, 26, 21, 0.06),
-      0 10px 22px -8px rgba(27, 26, 21, 0.16);
+      0 2px 4px rgba(10, 10, 10, 0.06),
+      0 10px 22px -8px rgba(10, 10, 10, 0.14);
     --shadow-l:
       inset 0 1px 0 var(--highlight-strong),
-      0 4px 8px rgba(27, 26, 21, 0.08),
-      0 24px 48px -12px rgba(27, 26, 21, 0.22);
+      0 4px 8px rgba(10, 10, 10, 0.08),
+      0 24px 48px -12px rgba(10, 10, 10, 0.2);
     --shadow-inset:
-      inset 0 2px 4px rgba(27, 26, 21, 0.1),
-      0 1px 0 rgba(255, 255, 255, 0.7);
+      inset 0 2px 4px rgba(10, 10, 10, 0.1),
+      0 1px 0 rgba(255, 255, 255, 0.8);
     --shadow-press:
-      inset 0 2px 5px rgba(27, 26, 21, 0.14),
-      inset 0 0 0 1px rgba(27, 26, 21, 0.08);
+      inset 0 2px 5px rgba(10, 10, 10, 0.14),
+      inset 0 0 0 1px rgba(10, 10, 10, 0.08);
   }
 
   * {
@@ -296,8 +286,6 @@
 
   body {
     background-color: var(--ground);
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='0.045'/%3E%3C/svg%3E");
-    background-size: 180px 180px;
     color: var(--ink);
     font-feature-settings: 'kern';
   }
@@ -400,9 +388,9 @@
     padding-inline: var(--margin);
   }
 
-  /* Primary action. Dark theme: bone paper with ink text. Light theme: inverted ink with
-     paper text. `bg-paper text-ink-950` cannot do this: both tokens flip, so in light mode
-     the label became cream on a white slab. The button is raised; pressing sinks it. */
+  /* Primary action. Dark theme: solid white slab with black text. Light theme: solid black
+     ink with white text. `bg-paper text-ink-950` cannot do this: both tokens flip, so the
+     button reads from these two roles instead. The button is raised; pressing sinks it. */
   .btn-paper {
     border-color: rgb(var(--btn-paper));
     background-color: rgb(var(--btn-paper));
@@ -566,35 +554,11 @@
   .war-board {
     position: relative;
     border: 1px solid var(--line-strong);
-    background:
-      linear-gradient(180deg, var(--wash), transparent 32%),
-      var(--panel);
+    background: var(--panel);
     box-shadow: var(--shadow-m);
   }
 
-  .war-board::before,
-  .war-board::after {
-    content: '';
-    position: absolute;
-    top: -18px;
-    width: 46px;
-    height: 14px;
-    border: 1px solid var(--tape-line);
-    background: var(--tape-fill);
-    pointer-events: none;
-  }
-
-  .war-board::before {
-    left: 26px;
-    transform: rotate(-2.5deg);
-  }
-
-  .war-board::after {
-    right: 26px;
-    transform: rotate(2deg);
-  }
-
-  .board-head {
+    .board-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -620,30 +584,6 @@
     height: 5px;
     border-radius: 9999px;
     background: currentColor;
-  }
-
-  .board-clock {
-    font-family: var(--font-mono);
-    font-variant-numeric: tabular-nums;
-    font-size: clamp(2.4rem, 6vw, 3.9rem);
-    font-weight: 400;
-    line-height: 1;
-    letter-spacing: -0.04em;
-    color: var(--ink);
-  }
-
-  .board-clock small {
-    font-size: 0.32em;
-    letter-spacing: 0.06em;
-    color: var(--muted);
-    margin-left: 0.5em;
-    vertical-align: 0.35em;
-  }
-
-  /* Same board on the in-app overview, scaled to sit under a 36px page title. */
-  .board-clock--page {
-    font-size: clamp(2rem, 4.4vw, 3.1rem);
-    letter-spacing: -0.045em;
   }
 
   /* Thumb-sized controls: 28px is fine with a mouse, not with a phone in one hand. */
@@ -799,11 +739,7 @@
     display: inline-block;
     width: 9px;
     height: 9px;
-    border: 1px solid rgba(241, 236, 224, 0.22);
-  }
-
-  [data-theme='light'] .attack-pip {
-    border-color: rgba(27, 26, 21, 0.22);
+    border: 1px solid rgb(var(--c-white) / 0.22);
   }
 
   .attack-pip[data-on='true'] {
@@ -981,24 +917,10 @@
     border: 1px solid rgb(var(--c-sheet-line) / 0.16);
     background: rgb(var(--c-sheet));
     color: rgb(var(--c-sheet-ink));
-    box-shadow: var(--shadow-m), inset 0 1px 0 rgb(255 255 255 / 0.26);
+    box-shadow: var(--shadow-m);
   }
 
-  /* A strip of tape. Used once per page cluster, never as a texture all over. */
-  .sheet-pinned::before {
-    content: '';
-    position: absolute;
-    top: -10px;
-    left: 28px;
-    width: 66px;
-    height: 16px;
-    border: 1px solid rgb(var(--c-sheet-line) / 0.12);
-    background: rgb(var(--c-sheet-line) / 0.07);
-    transform: rotate(-1.6deg);
-    pointer-events: none;
-  }
-
-  /* Primary action on a sheet: the ink pad, inverted from the board's bone button. */
+  /* Primary action on a sheet: the ink pad, inverted from the board's white button. */
   .btn-sheet {
     border-color: rgb(var(--c-sheet-fill));
     background-color: rgb(var(--c-sheet-fill));
@@ -1024,288 +946,11 @@
 }
 
 /* ---------------------------------------------------------------------------
-   Landing page: one monochrome palette
-
-   The public page is deliberately black and white: true black (AMOLED) in the
-   dark theme, white in the light theme. The in-product dashboard keeps the warm
-   board palette, so these overrides are scoped to .landing-mono instead of
-   changing :root. Because they rewrite the token layer, reused components
-   (the live WarBoard, the live dot, buttons, focus rings) render monochrome
-   without component-level rewrites.
-   --------------------------------------------------------------------------- */
-.landing-mono {
-  color-scheme: dark;
-
-  --c-ink-950: 0 0 0;
-  --c-ink-900: 10 10 10;
-  --c-ink-800: 13 13 13;
-  --c-ink-700: 20 20 20;
-  --c-ink-600: 26 26 26;
-
-  --c-slate-50: 255 255 255;
-  --c-slate-100: 245 245 245;
-  --c-slate-200: 229 229 229;
-  --c-slate-300: 212 212 212;
-  --c-slate-400: 163 163 163;
-  --c-slate-500: 140 140 140;
-  --c-slate-600: 115 115 115;
-  --c-slate-700: 82 82 82;
-  --c-slate-800: 64 64 64;
-  --c-slate-900: 38 38 38;
-  --c-slate-950: 10 10 10;
-
-  --c-accent-100: 255 237 213;
-  --c-accent-200: 254 215 170;
-  --c-accent-300: 253 186 116;
-  --c-accent-400: 251 146 60;
-  --c-accent-500: 234 88 12;
-  --c-accent-600: 249 115 22;
-  --c-accent-700: 194 65 12;
-  --c-accent-800: 154 52 18;
-  --c-accent-ink: 11 13 16;
-
-  --c-paper: 255 255 255;
-
-  /* The cream player sheet is disabled on the landing page; these keep any shared
-     sheet component legible as a dark surface if it is ever mounted inside it. */
-  --c-sheet: 13 13 13;
-  --c-sheet-ink: 255 255 255;
-  --c-sheet-muted: 163 163 163;
-  --c-sheet-line: 255 255 255;
-  --c-sheet-mark: 255 255 255;
-  --c-sheet-mark-ink: 0 0 0;
-  --c-sheet-fill: 255 255 255;
-  --c-sheet-fill-ink: 0 0 0;
-  --c-sheet-fill-hover: 229 229 229;
-
-  --c-white: 255 255 255;
-  --c-steel-200: 229 229 229;
-  --c-steel-300: 212 212 212;
-  --c-steel-400: 186 186 186;
-  --c-steel-500: 163 163 163;
-  --c-steel-600: 140 140 140;
-  --c-sage-300: 212 212 212;
-  --c-sage-400: 186 186 186;
-  --c-sage-500: 140 140 140;
-  --c-warn-300: 212 212 212;
-  --c-warn-400: 186 186 186;
-  --c-warn-500: 163 163 163;
-  --c-danger-300: 212 212 212;
-  --c-danger-400: 186 186 186;
-  --c-danger-500: 163 163 163;
-  --c-danger-600: 140 140 140;
-
-  --btn-paper: 255 255 255;
-  --btn-paper-ink: 0 0 0;
-  --btn-paper-hover: 229 229 229;
-
-  --ground: #000000;
-  --panel: #0a0a0a;
-  --raised: #131313;
-  --line: rgba(255, 255, 255, 0.12);
-  --line-strong: rgba(255, 255, 255, 0.24);
-  --ink: #ffffff;
-  --muted: #a3a3a3;
-  --accent: #ea580c;
-  --accent-ink: #0b0d10;
-  --steel: #d4d4d4;
-  --sage: #e5e5e5;
-  --amber: #e5e5e5;
-  --red: #e5e5e5;
-
-  --grid-line: rgba(255, 255, 255, 0.05);
-  --inset-highlight: rgba(255, 255, 255, 0.04);
-  --surface-inset: rgba(255, 255, 255, 0.03);
-  --wash: rgba(255, 255, 255, 0.03);
-  --wash-strong: rgba(255, 255, 255, 0.07);
-  --rule-soft: rgba(255, 255, 255, 0.1);
-  --tape-line: rgba(255, 255, 255, 0.18);
-  --tape-fill: rgba(255, 255, 255, 0.06);
-  --marker-halo: rgba(0, 0, 0, 0.7);
-  --rail-defence: rgba(255, 255, 255, 0.45);
-  --rail-attack: rgba(234, 88, 12, 0.9);
-  --scroll-thumb: #333333;
-
-  /* Same depth roles, monochrome: true black canvas, one grey step up. */
-  --bg-canvas: var(--ground);
-  --bg-surface: var(--panel);
-  --bg-elevated: var(--raised);
-  --bg-recessed: #050505;
-  --border-subtle: var(--line);
-  --highlight-top: rgba(255, 255, 255, 0.06);
-  --highlight-strong: rgba(255, 255, 255, 0.12);
-  --shadow-s:
-    inset 0 1px 0 var(--highlight-top),
-    0 1px 2px rgba(0, 0, 0, 0.7),
-    0 2px 4px rgba(0, 0, 0, 0.4);
-  --shadow-m:
-    inset 0 1px 0 var(--highlight-top),
-    0 2px 4px rgba(0, 0, 0, 0.7),
-    0 10px 20px -6px rgba(0, 0, 0, 0.75);
-  --shadow-l:
-    inset 0 1px 0 var(--highlight-strong),
-    0 6px 12px rgba(0, 0, 0, 0.7),
-    0 24px 48px -12px rgba(0, 0, 0, 0.8);
-  --shadow-inset:
-    inset 0 2px 4px rgba(0, 0, 0, 0.6),
-    0 1px 0 rgba(255, 255, 255, 0.04);
-  --shadow-press:
-    inset 0 2px 5px rgba(0, 0, 0, 0.65),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.06);
-
-  background-color: var(--ground);
-  color: var(--ink);
-}
-
-[data-theme='light'] .landing-mono {
-  color-scheme: light;
-
-  --c-ink-950: 255 255 255;
-  --c-ink-900: 250 250 250;
-  --c-ink-800: 245 245 245;
-  --c-ink-700: 239 239 239;
-  --c-ink-600: 229 229 229;
-
-  --c-slate-50: 10 10 10;
-  --c-slate-100: 23 23 23;
-  --c-slate-200: 38 38 38;
-  --c-slate-300: 64 64 64;
-  --c-slate-400: 82 82 82;
-  --c-slate-500: 107 107 107;
-  --c-slate-600: 133 133 133;
-  --c-slate-700: 163 163 163;
-  --c-slate-800: 212 212 212;
-  --c-slate-900: 229 229 229;
-  --c-slate-950: 245 245 245;
-
-  --c-accent-100: 255 237 213;
-  --c-accent-200: 254 215 170;
-  --c-accent-300: 194 65 12;
-  --c-accent-400: 194 65 12;
-  --c-accent-500: 234 88 12;
-  --c-accent-600: 249 115 22;
-  --c-accent-700: 154 52 18;
-  --c-accent-800: 120 53 15;
-  --c-accent-ink: 11 13 16;
-
-  --c-paper: 10 10 10;
-
-  --c-sheet: 245 245 245;
-  --c-sheet-ink: 10 10 10;
-  --c-sheet-muted: 107 107 107;
-  --c-sheet-line: 10 10 10;
-  --c-sheet-mark: 10 10 10;
-  --c-sheet-mark-ink: 255 255 255;
-  --c-sheet-fill: 10 10 10;
-  --c-sheet-fill-ink: 255 255 255;
-  --c-sheet-fill-hover: 38 38 38;
-
-  --c-white: 10 10 10;
-  --c-steel-200: 38 38 38;
-  --c-steel-300: 64 64 64;
-  --c-steel-400: 82 82 82;
-  --c-steel-500: 107 107 107;
-  --c-steel-600: 133 133 133;
-  --c-sage-300: 64 64 64;
-  --c-sage-400: 82 82 82;
-  --c-sage-500: 107 107 107;
-  --c-warn-300: 64 64 64;
-  --c-warn-400: 82 82 82;
-  --c-warn-500: 107 107 107;
-  --c-danger-300: 64 64 64;
-  --c-danger-400: 82 82 82;
-  --c-danger-500: 107 107 107;
-  --c-danger-600: 133 133 133;
-
-  --btn-paper: 10 10 10;
-  --btn-paper-ink: 255 255 255;
-  --btn-paper-hover: 38 38 38;
-
-  --ground: #ffffff;
-  --panel: #f6f6f6;
-  --raised: #efefef;
-  --line: rgba(10, 10, 10, 0.14);
-  --line-strong: rgba(10, 10, 10, 0.28);
-  --ink: #0a0a0a;
-  --muted: #6b6b6b;
-  --accent: #ea580c;
-  --accent-ink: #0b0d10;
-  --steel: #525252;
-  --sage: #3f3f3f;
-  --amber: #525252;
-  --red: #3f3f3f;
-
-  --grid-line: rgba(10, 10, 10, 0.05);
-  --inset-highlight: rgba(10, 10, 10, 0.04);
-  --surface-inset: rgba(10, 10, 10, 0.03);
-  --wash: rgba(10, 10, 10, 0.03);
-  --wash-strong: rgba(10, 10, 10, 0.07);
-  --rule-soft: rgba(10, 10, 10, 0.1);
-  --tape-line: rgba(10, 10, 10, 0.18);
-  --tape-fill: rgba(10, 10, 10, 0.06);
-  --marker-halo: rgba(255, 255, 255, 0.85);
-  --rail-defence: rgba(10, 10, 10, 0.4);
-  --rail-attack: rgba(234, 88, 12, 0.85);
-  --scroll-thumb: #cccccc;
-
-  /* Monochrome light: white canvas, grey recessed wells, neutral ink shadows. */
-  --bg-canvas: var(--ground);
-  --bg-surface: var(--panel);
-  --bg-elevated: #ffffff;
-  --bg-recessed: #efefef;
-  --border-subtle: var(--line);
-  --highlight-top: rgba(255, 255, 255, 0.9);
-  --highlight-strong: #ffffff;
-  --shadow-s:
-    inset 0 1px 0 var(--highlight-top),
-    0 1px 2px rgba(10, 10, 10, 0.06),
-    0 1px 3px rgba(10, 10, 10, 0.05);
-  --shadow-m:
-    inset 0 1px 0 var(--highlight-top),
-    0 2px 4px rgba(10, 10, 10, 0.06),
-    0 10px 22px -8px rgba(10, 10, 10, 0.14);
-  --shadow-l:
-    inset 0 1px 0 var(--highlight-strong),
-    0 4px 8px rgba(10, 10, 10, 0.08),
-    0 24px 48px -12px rgba(10, 10, 10, 0.2);
-  --shadow-inset:
-    inset 0 2px 4px rgba(10, 10, 10, 0.1),
-    0 1px 0 rgba(255, 255, 255, 0.8);
-  --shadow-press:
-    inset 0 2px 5px rgba(10, 10, 10, 0.14),
-    inset 0 0 0 1px rgba(10, 10, 10, 0.08);
-}
-
-.landing-mono .war-board::before,
-.landing-mono .war-board::after {
-  display: none;
-}
-
-/* Match the overscroll gutter to the page so a phone does not flash the warm board colour. */
-body:has(.landing-mono) {
-  background-color: #000000;
-  background-image: none;
-}
-
-[data-theme='light'] body:has(.landing-mono) {
-  background-color: #ffffff;
-}
-
-.landing-mono .attack-pip {
-  border-color: rgba(255, 255, 255, 0.22);
-}
-
-[data-theme='light'] .landing-mono .attack-pip {
-  border-color: rgba(10, 10, 10, 0.22);
-}
-
-
-/* ---------------------------------------------------------------------------
    Split-flap countdown clock
 
    Component: components/rolling-clock.tsx. Six fixed 1ch slots; the tile colour
    comes from the theme tokens so it inverts automatically (white 6% on dark,
-   ink 6% on light) and the landing page's monochrome remap still applies.
+   ink 6% on light). Size steps: --sm/--md/--lg plus the compact chip variant.
    --------------------------------------------------------------------------- */
 .odo-clock {
   --odo-tile: rgb(var(--c-white) / 0.06);
@@ -1322,6 +967,22 @@ body:has(.landing-mono) {
   user-select: none;
 }
 
+.odo-clock--sm {
+  --odo-radius: 4px;
+  --odo-pad: 1px;
+  font-size: 15px;
+}
+
+.odo-clock--md {
+  --odo-radius: 5px;
+  --odo-pad: 2px;
+  font-size: clamp(1.5rem, 3vw, 2rem);
+}
+
+.odo-clock--lg {
+  font-size: clamp(2.1rem, 4.2vw, 3rem);
+}
+
 .odo-clock--compact {
   --odo-radius: 3px;
   --odo-pad: 1px;
@@ -1331,6 +992,12 @@ body:has(.landing-mono) {
 .odo-pair {
   display: inline-flex;
   gap: 3px;
+}
+
+/* On a Player Pass sheet the clock sits on white paper in both themes, so the
+   tile has to come from the sheet ink instead of --c-white. */
+.sheet .odo-clock {
+  --odo-tile: rgb(var(--c-sheet-line) / 0.08);
 }
 
 .odo-sep {
@@ -1459,7 +1126,7 @@ details > summary::-webkit-details-marker {
 
   --d2-surface: rgb(var(--c-ink-900));
   --d2-line: var(--rule-soft);
-  --d2-line-strong: rgba(241, 236, 224, 0.16);
+  --d2-line-strong: rgba(255, 255, 255, 0.16);
   --d2-ink: rgb(var(--c-slate-100));
   --d2-ink-2: rgb(var(--c-slate-400));
   --d2-ink-3: rgb(var(--c-slate-500));
@@ -1468,9 +1135,9 @@ details > summary::-webkit-details-marker {
   --d2-sage: rgb(var(--c-sage-500));
 
   /* the one inverted "hero" surface, per theme */
-  --d2-hero-bg: #f1ece0;
-  --d2-hero-ink: #0c0d0a;
-  --d2-hero-muted: rgba(12, 13, 10, 0.64);
+  --d2-hero-bg: #ffffff;
+  --d2-hero-ink: #0a0a0a;
+  --d2-hero-muted: rgba(10, 10, 10, 0.64);
   --d2-nav-active-bg: rgb(var(--c-slate-100));
   --d2-nav-active-ink: rgb(var(--c-ink-950));
 
@@ -1478,12 +1145,12 @@ details > summary::-webkit-details-marker {
 }
 
 [data-theme='light'] .dash2 {
-  --d2-hero-bg: #12130e;
-  --d2-hero-ink: #f1ece0;
-  --d2-hero-muted: rgba(241, 236, 224, 0.64);
+  --d2-hero-bg: #0a0a0a;
+  --d2-hero-ink: #fafafa;
+  --d2-hero-muted: rgba(250, 250, 250, 0.64);
   --d2-line-strong: rgba(12, 13, 10, 0.18);
-  --d2-nav-active-bg: #17180f;
-  --d2-nav-active-ink: #f1ece0;
+  --d2-nav-active-bg: #0a0a0a;
+  --d2-nav-active-ink: #fafafa;
 }
 
 /* ------------------------------------------------------------------ type */
@@ -1583,7 +1250,7 @@ details > summary::-webkit-details-marker {
 
 .d2-btn--primary {
   background: var(--d2-accent);
-  color: #1a0b03;
+  color: var(--accent-ink);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3), var(--shadow-s);
 }
 

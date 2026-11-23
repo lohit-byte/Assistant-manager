@@ -2,7 +2,8 @@ import type { ReactNode } from 'react'
 import { cn } from '@/lib/format'
 
 /**
- * The individual product is a schedule printed on a lit paper sheet, pinned to the same
+ * The individual product is a schedule printed on a sheet (white in the light theme,
+ * charcoal in the dark theme), pinned to the same
  * board the staff console uses. Everything here is server-safe (no hooks, no 'use client')
  * so both server pages and client components can share it.
  */

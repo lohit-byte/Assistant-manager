@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { sampleBoard } from '@/lib/marketing'
+import { RollingClock } from '@/components/rolling-clock'
 
 type Phase = 'defence' | 'attack'
 
@@ -12,14 +13,6 @@ const PHASE_MS = 24 * HOUR
 
 function pad(value: number) {
   return value.toString().padStart(2, '0')
-}
-
-function clockFromMs(ms: number) {
-  const safe = Math.max(0, ms)
-  const hours = Math.floor(safe / HOUR)
-  const minutes = Math.floor((safe % HOUR) / MINUTE)
-  const seconds = Math.floor((safe % MINUTE) / 1000)
-  return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`
 }
 
 function shortFromMs(ms: number) {
@@ -150,10 +143,14 @@ export function WarBoard() {
                 <span className="live-dot" aria-hidden />
                 {phase}
               </span>
-              <p className="board-clock mt-3">
-                {clockFromMs(model.phaseLeft)}
-                <small>left</small>
-              </p>
+              <div className="mt-3 flex items-baseline gap-2">
+                <RollingClock
+                  secondsLeft={Math.floor(model.phaseLeft / 1000)}
+                  size="lg"
+                  label={`the ${phase} phase`}
+                />
+                <span className="mono-label text-slate-500">left</span>
+              </div>
               <p className="mono-label mt-2 text-slate-500">
                 Phase ends {stampFromDate(model.phaseEnd)} / war clock {shortFromMs(model.warLeft)}{' '}
                 left

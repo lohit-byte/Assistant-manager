@@ -16,8 +16,8 @@ export const THEME_STORAGE_KEY = 'legends-theme'
 
 /** Kept here so the pre-paint script in app/layout.tsx and the Settings page agree. */
 export const THEME_COLORS: Record<ResolvedTheme, string> = {
-  dark: '#0c0d0a',
-  light: '#f5efe2',
+  dark: '#000000',
+  light: '#fafafa',
 }
 
 function systemTheme(): ResolvedTheme {

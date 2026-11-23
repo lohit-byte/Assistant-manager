@@ -149,7 +149,7 @@ export function buttonClass(
   const base =
     'btn-press inline-flex items-center justify-center gap-2 rounded-sm border font-medium tracking-normal transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-ink-950 disabled:cursor-not-allowed disabled:opacity-50'
   const variants: Record<ButtonVariant, string> = {
-    /* Dark theme: paper fill, ink text. Light theme: inverted ink, paper text. */
+    /* Dark theme: white fill, ink text. Light theme: solid ink, white text. */
     primary: 'btn-paper',
     /* Raised neutral surface, one step above the card; press sinks it. */
     secondary: 'btn-elevated',

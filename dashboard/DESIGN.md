@@ -66,20 +66,28 @@ clock as a live sample; do not fake a customer screenshot.
 
 ### Palette (roles)
 
-| Role | Hex | Use |
-|---|---|---|
-| ground | `#0c0d0a` | page and app background, matte board |
-| panel | `#12130e` | cards, sidebar, board face |
-| raised | `#181a13` | row hover, input wells |
-| line | `#2b2c23` | hairlines, rails, rules |
-| ink | `#f1ece0` | headlines and primary text (bone, not white) |
-| muted | `#a29c8e` | body and UI secondary text (7.1:1 on ground) |
-| accent | `#ff6b2c` | signal: primary CTA, active phase, live dot, focus |
-| steel | `#a9bccf` | defence phase and cool data |
-| sage / amber / red | `#93b48a` / `#d9a94e` / `#e2604a` | semantic states only |
+One palette for the whole product: the public page and every dashboard/player route read the
+same tokens (`app/globals.css`, mapped in `tailwind.config.ts`). **The warm cream/beige
+"paper" palette is deprecated (2026-11-23) and must not come back** on any route.
 
-Accent is used rarely and meaningfully: the live marker, the primary action, the active nav
-item, the phase switch. No purple or cyan gradients anywhere.
+| Role | Dark theme | Light theme | Use |
+|---|---|---|---|
+| ground | `#000000` | `#fafafa` | page canvas |
+| panel | `#0a0a0a` | `#ffffff` | cards, sidebar, board face |
+| raised | `#131313` | `#ffffff` | row hover, active tab, modals |
+| recessed | `#050505` | `#f4f4f5` | wells, inputs, tab tracks |
+| line | `rgba(255,255,255,.12)` | `#e4e4e7` | hairlines, rails, rules |
+| ink | `#ffffff` | `#0a0a0a` | headlines and primary text |
+| muted | `#a3a3a3` | `#71717a` | labels, metadata, secondary text |
+| accent | `#ea580c` | `#ea580c` | signal: primary CTA, active phase, live dot, focus |
+| steel | `#a9bccf` | `#46647a` | defence phase and cool data |
+| sage / amber / red | semantic | semantic | status pills only (`Badge`, `Alert`) |
+
+Cards are white with `1px` neutral borders; secondary buttons are white with a hairline border
+and black text; primary actions are solid black (`#111111`) in light mode and solid white in
+dark mode. Accent is used rarely and meaningfully: the live marker, the primary action, the
+active nav item, the phase switch, the inline `→`. No purple, cyan, gradient, glass or blur
+anywhere. Semantic steel/sage/amber/red survive only inside status pills and alerts.
 
 ### Type
 
@@ -103,10 +111,10 @@ item, the phase switch. No purple or cyan gradients anywhere.
 ### Shape and texture
 
 - One radius rule: 3 px on panels and inputs, 2 px on tags. Pills only for live status dots.
-- Hairline rules carry the structure; shadows are removed. A very light SVG grain (4% opacity)
-  sits over the board to kill the flat digital surface. No glass, no backdrop blur, no glow.
-- Tape marks on the board are drawn with flat, semi-transparent bone rectangles, never a literal
-  photo texture.
+- Hairline rules carry the structure; shadows are restrained. The canvas is flat: no page grain,
+  no glass, no backdrop blur, no glow, no reflections.
+- No tape marks, sticker strips, rotated cards or floating card stacks. A card is a rectangle on
+  the grid, separated by a hairline border and at most one elevation step.
 
 ### Motion language
 
@@ -140,7 +148,7 @@ APP SHELL
 ├── overlays       modal, confirm dialog, popover (portal + focus trap), tabs, segmented control
 ├── data           sortable/searchable table with bulk select, toolbar, bulk bar
 ├── charts         SVG bars/line/spark/breakdown with grid, value axis and a quick summary
-└── primitives     flat cards, bone text, hairline rules, orange primary actions
+└── primitives     flat white cards, neutral ink text, hairline rules, orange primary actions
 
 CONVERSION LAYER   (used on every pricing, trial and onboarding surface)
 ├── price anchor      one exact figure, struck baseline, printed per-month equivalent
@@ -161,7 +169,7 @@ job.
 If a generic model were asked for "a dashboard landing page for a Monster Legends bot", it would
 produce: near-black background, purple-blue glow, a centered gradient hero, a fake browser
 mockup made of divs, four equal feature cards, em dashes, "elevate your alliance". This design
-does none of that. It commits to a matte board, one warm signal colour, a working sample board
+does none of that. It commits to a neutral white/black board, one safety-orange signal colour, a working sample board
 with a real clock, ruled index rows, real Discord commands and a mono/stencil type system. The
 genericness check is the reason the hero is a live component instead of a mockup.
 
@@ -198,6 +206,23 @@ soft shadow below it; anything carved in goes a step darker with an inset top sh
   never heavy shadows on nested boxes; no pure-black borders (translucent hairline
   plus top highlight); one accent colour, used only for primary actions, active
   phase/dot, progress fill and focus.
-- **Light mode:** cards are near-white on a warm canvas, wells go below the canvas,
-  shadows are warm ink under 20% opacity. Landing stays monochrome via its own
-  `.landing-mono` remap of the same roles.
+- **Light mode:** white cards on a `#fafafa` canvas, wells a step below the canvas,
+  neutral (never warm) ink shadows under 20% opacity. There is no landing-only remap:
+  every route reads the same tokens, so `/` and `/choose` cannot drift apart.
+
+## Palette unification (2026-11-23)
+
+The warm cream/beige/parchment palette is **deprecated**. The public landing page's neutral
+white/black/zinc system was promoted from the scoped `.landing-mono` remap into the global
+tokens, so every route (`/choose`, `/dashboard/*`, `/player/*`, `/operator/*`, legal, error)
+inherits it without per-route overrides.
+
+- Dark theme: pure black canvas, neutral charcoal panels, white ink.
+- Light theme: `#fafafa` canvas, pure white cards, `#e4e4e7` hairlines, `#0a0a0a` ink,
+  `#3f3f46`/`#52525b` body text, `#71717a` metadata.
+- Accent: one safety orange, `#ea580c`, in both themes.
+- Removed with the cream palette: the SVG grain overlay, the rotated tape strips on the war
+  board, the pinned-tape sheet corners, and the `--c-sheet` cream paper (a sheet is now a neutral
+  surface: white paper in the light theme, raised charcoal in the dark theme). Only status pills (`warn`, `danger`, `sage`) keep saturated colour.
+- Clocks: every live countdown uses `RollingClock` (split-flap digit tiles, `size` prop
+  `sm|md|lg`, `compact` for nav chips) instead of a plain `HH:MM:SS` string.

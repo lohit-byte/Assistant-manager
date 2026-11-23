@@ -10,9 +10,10 @@ import { Fragment, useEffect, useRef } from 'react'
  * change keep rolling forward instead of spinning backwards, then the reel
  * silently rewinds to the same visible digit.
  *
- * Colours come from the app tokens, so the tiles invert with the theme; the
- * parent decides the font size and where it sits. prefers-reduced-motion turns
- * the roll off and the digits swap instantly.
+ * Colours come from the app tokens, so the tiles invert with the theme. Three
+ * size steps keep the same clock usable in a hero card, a board header and a
+ * compact status row without a second clock component. prefers-reduced-motion
+ * turns the roll off and the digits swap instantly.
  */
 
 const PAIRS = [
@@ -58,10 +59,13 @@ function spokenDuration(totalSeconds: number): string {
   return parts.join(' ')
 }
 
+export type RollingClockSize = 'sm' | 'md' | 'lg'
+
 export function RollingClock({
   secondsLeft,
   id,
   label,
+  size = 'lg',
   compact = false,
 }: {
   secondsLeft: number
@@ -69,7 +73,9 @@ export function RollingClock({
   id?: string
   /** What the countdown leads to, for the aria-label ("until the next alert"). */
   label?: string
-  /** Small status-chip variant (nav bar). */
+  /** `lg` hero/board clock (default), `md` panel card, `sm` inline row. */
+  size?: RollingClockSize
+  /** Small status-chip variant (nav bar); wins over `size`. */
   compact?: boolean
 }) {
   const rootRef = useRef<HTMLDivElement>(null)
@@ -120,7 +126,7 @@ export function RollingClock({
   return (
     <div
       ref={rootRef}
-      className={`odo-clock${compact ? ' odo-clock--compact' : ''}`}
+      className={`odo-clock odo-clock--${size}${compact ? ' odo-clock--compact' : ''}`}
       id={id}
       role="timer"
       aria-live="off"

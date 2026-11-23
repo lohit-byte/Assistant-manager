@@ -14,8 +14,8 @@ import { RollingClock } from '@/components/rolling-clock'
 
 /**
  * The public page. One hero, two product tabs, every price on the page, and a
- * monochrome palette (see `.landing-mono` in app/globals.css). All prices come
- * from the billing catalogues, never from this file.
+ * neutral palette used by every route (see the tokens in app/globals.css). All
+ * prices come from the billing catalogues, never from this file.
  */
 
 type Tab = 'players' | 'server'
@@ -284,7 +284,7 @@ export default function Landing() {
   }
 
   return (
-    <div className="landing-mono relative min-h-screen overflow-x-clip bg-ink-950 text-slate-200">
+    <div className="relative min-h-screen overflow-x-clip bg-ink-950 text-slate-200">
       <header className="sticky top-0 z-40 border-b border-white/[0.12] bg-ink-950">
         <div className="frame flex h-16 items-center justify-between gap-3">
           <Wordmark subtitle="War and maze alerts" />

@@ -4,20 +4,7 @@ import { useEffect, useState, type CSSProperties } from 'react'
 import Link from 'next/link'
 import { ArrowUpRight } from 'lucide-react'
 import { formatDateTime, formatDuration, warPhaseLabel, type WarWindow } from '@/lib/format'
-
-const HOUR = 3_600_000
-
-function pad(value: number) {
-  return value.toString().padStart(2, '0')
-}
-
-function clockFromMs(ms: number) {
-  const safe = Math.max(0, ms)
-  const hours = Math.floor(safe / HOUR)
-  const minutes = Math.floor((safe % HOUR) / 60_000)
-  const seconds = Math.floor((safe % 60_000) / 1000)
-  return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`
-}
+import { RollingClock } from '@/components/rolling-clock'
 
 /**
  * The war board, as the overview's spine. Same surface, rail and counters as the sample board on
@@ -83,10 +70,18 @@ export function WarSpine({
 
       <div className="grid gap-5 p-4 sm:p-5 lg:grid-cols-[1fr_auto] lg:items-center">
         <div className="min-w-0">
-          <p className="board-clock board-clock--page mt-3">
-            {phaseLeft !== null ? clockFromMs(phaseLeft) : '--:--:--'}
-            {active ? <small>left</small> : null}
-          </p>
+          <div className="mt-3 flex items-baseline gap-2">
+            {phaseLeft !== null ? (
+              <RollingClock
+                secondsLeft={Math.floor(phaseLeft / 1000)}
+                size="md"
+                label={active ? `the ${warPhaseLabel(war.phase)} phase` : 'the war'}
+              />
+            ) : (
+              <span className="data-mono text-2xl text-slate-500">--:--:--</span>
+            )}
+            {active ? <span className="mono-label text-slate-500">left</span> : null}
+          </div>
           <p className="mono-label mt-2 text-slate-500">
             {active && phaseEnd
               ? `Phase ends ${formatDateTime(phaseEnd)}`
