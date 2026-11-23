@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { IslandLadder, IslandStep } from './island.ts'
+import { normalizeLadderKind, type IslandLadder, type IslandStep } from './island.ts'
 import type { IslandPlan, PlanStep } from './island-plan.ts'
 import { MAZE_WINDOWS, type MazeWindow } from './constants.ts'
 import { buildMazeMoments, parseMazeWindows, type MazeMoment, type MazeType } from './maze.ts'
@@ -230,7 +230,9 @@ export async function saveIslandEvent(
     title: input.title.trim(),
     event_start: input.event_start,
     event_end: input.event_end,
-    ladder: input.ladder,
+    // The ladder carries its own kind + window; force both from the event kind so
+    // a Relics event can never be saved with the Cells 96 h window.
+    ladder: normalizeLadderKind(input.ladder, input.kind),
     is_fixture: input.is_fixture,
     published: input.published,
   }

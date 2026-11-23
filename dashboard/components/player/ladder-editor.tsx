@@ -5,10 +5,12 @@ import { Plus, Trash2, Wand2 } from 'lucide-react'
 import {
   DEFAULT_DROP,
   ISLAND_ITEMS,
+  ISLAND_KINDS,
   itemTotal,
   nodeNaturalMinutes,
   parseLadder,
   type IslandItem,
+  type IslandKind,
   type IslandLadder,
   type IslandLadderNode,
 } from '@/lib/island'
@@ -45,13 +47,20 @@ function nodeFromPaste(line: string): IslandLadderNode {
 
 export default function LadderEditor({
   ladder,
+  kind = ladder.event_kind,
   onChange,
 }: {
   ladder: IslandLadder
+  /** The event kind from the event form: the ladder columns follow it. */
+  kind?: IslandKind
   onChange: (ladder: IslandLadder) => void
 }) {
   const [pasted, setPasted] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const kindMeta = ISLAND_KINDS[kind]
+  // The ladder's first numeric field is the node's reward count. It reads "Cells"
+  // on a Cells event, "Relics" on a Relics event — the field itself is the same.
+  const rewardLabel = kindMeta.label
 
   const updateNode = (index: number, patch: Partial<IslandLadderNode>) => {
     const nodes = ladder.nodes.map((node, i) => (i === index ? { ...node, ...patch } : node))
@@ -92,9 +101,14 @@ export default function LadderEditor({
         </Alert>
       ) : null}
 
+      <p className="text-[11.5px] leading-4 text-slate-500">
+        {kindMeta.label} ladder · {kindMeta.duration_hours} h window. The second column is the{' '}
+        {rewardLabel.toLowerCase()} count this event awards at that node.
+      </p>
+
       <Field
         label="Paste import"
-        hint="One node per line: label,cells,gold,food,fight,breed,hatch,pvp,progress_total,price"
+        hint="One node per line: label,reward,gold,food,fight,breed,hatch,pvp,progress_total,price"
       >
         <TextArea
           value={pasted}
@@ -122,7 +136,7 @@ export default function LadderEditor({
           <thead className="text-[10px] uppercase tracking-wider text-slate-500">
             <tr>
               <th className="px-2 py-2">Label</th>
-              <th className="px-2 py-2">Cells</th>
+              <th className="px-2 py-2">{rewardLabel}</th>
               {ISLAND_ITEMS.map((item) => (
                 <th key={item} className="px-2 py-2">
                   {item}

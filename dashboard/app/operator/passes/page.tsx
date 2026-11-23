@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { ArrowLeft, Plus, RefreshCw, ShieldOff } from 'lucide-react'
-import AdminGuard from '@/components/player/admin-guard'
 import { createClient } from '@/lib/supabase/client'
 import {
   grantPass,
@@ -16,7 +15,7 @@ import { isTrialPass } from '@/lib/player-trial'
 import { formatDateTime, isSnowflake } from '@/lib/format'
 import { BulkBar, DataTable, DataToolbar, useDataTable, type Column } from '@/components/data-table'
 import { ConfirmDialog } from '@/components/overlays'
-import { ToastProvider, useToast } from '@/lib/toast'
+import { useToast } from '@/lib/toast'
 import {
   Alert,
   Badge,
@@ -36,18 +35,7 @@ import {
 type StatusFilter = 'all' | 'active' | 'inactive'
 
 export default function AdminPassesPage() {
-  return (
-    <ToastProvider>
-      <AdminGuard>
-        <main
-          id="main"
-          className="mx-auto w-full max-w-[1400px] px-4 pb-16 pt-8 sm:px-6 lg:px-8"
-        >
-          <PassesContent />
-        </main>
-      </AdminGuard>
-    </ToastProvider>
-  )
+  return <PassesContent />
 }
 
 function PassesContent() {

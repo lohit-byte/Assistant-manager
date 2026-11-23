@@ -12,11 +12,16 @@ import {
   RefreshCw,
   Trash2,
 } from 'lucide-react'
-import AdminGuard from '@/components/player/admin-guard'
 import LadderEditor from '@/components/player/ladder-editor'
 import { createClient } from '@/lib/supabase/client'
 import { FIXTURE_LADDER } from '@/lib/island-fixture'
-import { parseLadder, type IslandLadder } from '@/lib/island'
+import {
+  ISLAND_KINDS,
+  normalizeLadderKind,
+  parseLadder,
+  type IslandKind,
+  type IslandLadder,
+} from '@/lib/island'
 import { mazeWindowSpan } from '@/lib/maze'
 import type { MazeType } from '@/lib/maze'
 import { MAZE_WINDOWS, type MazeWindow } from '@/lib/constants'
@@ -38,7 +43,7 @@ import {
 import { formatDateTime, fromDateTimeLocal, toDateTimeLocal } from '@/lib/format'
 import { BulkBar, DataTable, DataToolbar, useDataTable, type Column } from '@/components/data-table'
 import { ConfirmDialog, Modal, Tabs } from '@/components/overlays'
-import { ToastProvider, useToast } from '@/lib/toast'
+import { useToast } from '@/lib/toast'
 import {
   Alert,
   Badge,
@@ -70,11 +75,41 @@ function slugify(value: string): string {
     .slice(0, 60)
 }
 
-const EMPTY_ISLAND_LADDER: IslandLadder = {
-  event_kind: 'cells',
-  duration_hours: 96,
-  nodes: [],
-  drop: { ...FIXTURE_LADDER.drop },
+/** A published event only reaches players while it is running; a live draft is a mistake. */
+function isIslandEventLive(
+  event: Pick<IslandEventRow, 'event_start' | 'event_end'>,
+): boolean {
+  const now = Date.now()
+  return (
+    new Date(event.event_start).getTime() <= now && new Date(event.event_end).getTime() >= now
+  )
+}
+
+function emptyIslandLadder(kind: IslandKind = 'cells'): IslandLadder {
+  return {
+    event_kind: kind,
+    duration_hours: ISLAND_KINDS[kind].duration_hours,
+    nodes: [],
+    drop: { ...FIXTURE_LADDER.drop },
+  }
+}
+
+/**
+ * A new island event is published by default: an operator creates it because the
+ * event is running, and a saved draft silently hides it from every player page.
+ * The Published switch in the form turns it back into a draft when needed.
+ */
+function emptyIslandDraft(kind: IslandKind = 'cells') {
+  return {
+    title: '',
+    slug: '',
+    kind,
+    event_start: '',
+    event_end: '',
+    published: true,
+    is_fixture: false,
+    ladder: emptyIslandLadder(kind),
+  }
 }
 
 /**
@@ -86,18 +121,7 @@ const EMPTY_ISLAND_LADDER: IslandLadder = {
  * needs a per-player schedule.
  */
 export default function PlayerAdminPage() {
-  return (
-    <ToastProvider>
-      <AdminGuard>
-        <main
-          id="main"
-          className="mx-auto w-full max-w-[1400px] px-4 pb-16 pt-8 sm:px-6 lg:px-8"
-        >
-          <AdminContent />
-        </main>
-      </AdminGuard>
-    </ToastProvider>
-  )
+  return <AdminContent />
 }
 
 function AdminContent() {
@@ -135,22 +159,13 @@ function AdminContent() {
     id?: number
     title: string
     slug: string
-    kind: 'cells' | 'vault' | 'relics'
+    kind: IslandKind
     event_start: string
     event_end: string
     published: boolean
     is_fixture: boolean
     ladder: IslandLadder
-  }>({
-    title: '',
-    slug: '',
-    kind: 'cells',
-    event_start: '',
-    event_end: '',
-    published: false,
-    is_fixture: false,
-    ladder: EMPTY_ISLAND_LADDER,
-  })
+  }>(() => emptyIslandDraft())
 
   const load = useCallback(async (options?: { silent?: boolean }) => {
     if (options?.silent) setReloading(true)
@@ -237,21 +252,22 @@ function AdminContent() {
 
   /* --------------------------------------------------------- islands */
 
-  const resetIslandDraft = () =>
-    setIslandDraft({
-      title: '',
-      slug: '',
-      kind: 'cells',
-      event_start: '',
-      event_end: '',
-      published: false,
-      is_fixture: false,
-      ladder: EMPTY_ISLAND_LADDER,
-    })
+  const resetIslandDraft = (kind: IslandKind = 'cells') => setIslandDraft(emptyIslandDraft(kind))
 
   const openNewIsland = () => {
-    resetIslandDraft()
+    // A new event starts on the kind the operator is already filtering by.
+    resetIslandDraft(kindFilter === 'all' ? 'cells' : kindFilter)
     setIslandModal(true)
+  }
+
+  const changeIslandKind = (kind: IslandKind) => {
+    // The ladder carries its own copy of the kind and window: keep them in step
+    // before the operator adds a single node.
+    setIslandDraft({
+      ...islandDraft,
+      kind,
+      ladder: normalizeLadderKind(islandDraft.ladder, kind),
+    })
   }
 
   const editIsland = (event: IslandEventRow) => {
@@ -264,7 +280,8 @@ function AdminContent() {
       event_end: toDateTimeLocal(event.event_end),
       published: event.published,
       is_fixture: event.is_fixture,
-      ladder: event.ladder,
+      // Repair older rows saved before the kind was normalised into the ladder.
+      ladder: normalizeLadderKind(event.ladder, event.kind),
     })
     setIslandModal(true)
   }
@@ -272,7 +289,8 @@ function AdminContent() {
   const saveIsland = async () => {
     setSaving(true)
     try {
-      parseLadder(islandDraft.ladder)
+      const ladder = normalizeLadderKind(islandDraft.ladder, islandDraft.kind)
+      parseLadder(ladder)
       if (!islandDraft.title.trim()) throw new Error('Give the island event a title')
       const start = fromDateTimeLocal(islandDraft.event_start)
       const end = fromDateTimeLocal(islandDraft.event_end)
@@ -287,7 +305,7 @@ function AdminContent() {
         title: islandDraft.title,
         event_start: start,
         event_end: end,
-        ladder: islandDraft.ladder,
+        ladder,
         is_fixture: islandDraft.is_fixture,
         published: islandDraft.published,
       })
@@ -446,6 +464,11 @@ function AdminContent() {
     [islandEvents, islandFilter, kindFilter],
   )
 
+  const liveIslandDrafts = useMemo(
+    () => islandEvents.filter((event) => !event.published && isIslandEventLive(event)),
+    [islandEvents],
+  )
+
   const mazeColumns = useMemo<Column<MazeEventRow>[]>(
     () => [
       {
@@ -592,13 +615,22 @@ function AdminContent() {
       {
         key: 'status',
         header: 'Status',
-        value: (event) => (event.published ? 'Published' : 'Draft'),
+        value: (event) => (event.published ? 'Published' : isIslandEventLive(event) ? 'Live, draft' : 'Draft'),
         sortable: true,
-        cell: (event) => (
-          <Badge tone={event.published ? 'green' : 'slate'} dot>
-            {event.published ? 'Published' : 'Draft'}
-          </Badge>
-        ),
+        cell: (event) =>
+          event.published ? (
+            <Badge tone="green" dot>
+              Published
+            </Badge>
+          ) : isIslandEventLive(event) ? (
+            <Badge tone="amber" dot>
+              Live, not published
+            </Badge>
+          ) : (
+            <Badge tone="slate" dot>
+              Draft
+            </Badge>
+          ),
       },
       {
         key: 'actions',
@@ -889,6 +921,14 @@ function AdminContent() {
             resultCount={islandTable.rows.length}
             totalCount={islandTable.totalCount}
           />
+          {liveIslandDrafts.length > 0 ? (
+            <div className="border-b border-white/[0.07] px-4 py-2.5 sm:px-5">
+              <Alert tone="amber" title={`${liveIslandDrafts.length} live event${liveIslandDrafts.length === 1 ? ' is' : 's are'} not published`}>
+                Players cannot see {liveIslandDrafts.length === 1 ? 'it' : 'them'} on /player/islands
+                while it stays a draft. Publish the row to make the event live for players.
+              </Alert>
+            </div>
+          ) : null}
           {islandSelection.size > 0 ? (
             <BulkBar count={islandSelection.size} onClear={islandTable.clearSelection}>
               <Button
@@ -1045,7 +1085,11 @@ function AdminContent() {
             <Button
               variant="ghost"
               onClick={() =>
-                setIslandDraft({ ...islandDraft, ladder: { ...FIXTURE_LADDER }, is_fixture: true })
+                setIslandDraft({
+                  ...islandDraft,
+                  ladder: normalizeLadderKind({ ...FIXTURE_LADDER }, islandDraft.kind),
+                  is_fixture: true,
+                })
               }
               disabled={saving}
               className="mr-auto"
@@ -1081,12 +1125,7 @@ function AdminContent() {
             <Field label="Kind">
               <Select
                 value={islandDraft.kind}
-                onChange={(change) =>
-                  setIslandDraft({
-                    ...islandDraft,
-                    kind: change.target.value as 'cells' | 'vault' | 'relics',
-                  })
-                }
+                onChange={(change) => changeIslandKind(change.target.value as IslandKind)}
               >
                 <option value="cells">Cells</option>
                 <option value="vault">Vault</option>
@@ -1145,6 +1184,7 @@ function AdminContent() {
 
           <LadderEditor
             ladder={islandDraft.ladder}
+            kind={islandDraft.kind}
             onChange={(ladder) => setIslandDraft({ ...islandDraft, ladder })}
           />
 

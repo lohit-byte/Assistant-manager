@@ -166,6 +166,22 @@ export function parseLadder(input: unknown): IslandLadder {
   }
 }
 
+/**
+ * Keep a ladder's own kind and window in step with the event it belongs to.
+ *
+ * The operator picks the event kind once, on the event form; the ladder JSON
+ * stores its own copy so the planner can read it without the event row. A
+ * ladder captured for a Cells event (96 h) must not be saved onto a Relics
+ * event (72 h), so every write goes through this.
+ */
+export function normalizeLadderKind(ladder: IslandLadder, kind: IslandKind): IslandLadder {
+  return {
+    ...ladder,
+    event_kind: kind,
+    duration_hours: ISLAND_KINDS[kind].duration_hours,
+  }
+}
+
 export function nodeNaturalMinutes(node: IslandLadderNode, drop: IslandDrop): number {
   let natural = 0
   for (const [item, count] of Object.entries(node.counts) as [IslandItem, number][]) {

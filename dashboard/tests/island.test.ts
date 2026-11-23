@@ -4,6 +4,7 @@ import {
   DEFAULT_DROP,
   generateSchedule,
   nodeNaturalMinutes,
+  normalizeLadderKind,
   parseLadder,
   pingTime,
   stepPingMinutes,
@@ -139,4 +140,18 @@ test('ping time is step time plus two minutes', () => {
     ).length,
     1,
   )
+})
+
+test('a ladder inherits the event kind and window it is saved against', () => {
+  const cells = ladder(node('a', 7))
+  assert.equal(cells.duration_hours, 96)
+
+  const relics = normalizeLadderKind(cells, 'relics')
+  assert.equal(relics.event_kind, 'relics')
+  assert.equal(relics.duration_hours, 72)
+  // The nodes themselves are preserved: only the kind and window change.
+  assert.deepEqual(relics.nodes, cells.nodes)
+  assert.equal(cells.event_kind, 'cells', 'the input ladder is not mutated')
+
+  assert.equal(normalizeLadderKind(cells, 'vault').duration_hours, 48)
 })
