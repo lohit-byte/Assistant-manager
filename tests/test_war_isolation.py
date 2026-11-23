@@ -16,7 +16,7 @@ import database
 from absence_logic import is_active
 from cogs.absence import AbsenceWatcher
 from cogs.war import get_war
-from fakes import FakeBot, FakeCtx, FakeGuild, FakeMember, FakeChannel, run
+from fakes import FakeBot, FakeCtx, FakeGuild, FakeMember, FakeChannel, FakeRole, run
 
 from test_bot import CHANNEL, GUILD, seed_alias, seed_war, war_cog
 
@@ -84,6 +84,52 @@ def test_absence_only_applies_to_the_players_own_team(clean_db):
     assert [entry.get("id") for entry in war_a["absent_list"]] == [500]
     assert war_b["absent_list"] == []
     assert war_b["missing_list"] == [{"name": "bob"}]
+
+
+def test_absence_applies_when_the_team_has_no_roster(clean_db):
+    """An unconfigured roster is not "the player is on no team".
+
+    The live setup can have team war channels and an active war before anyone
+    has run ``!team add``; the attendance sheet and the missing-list reconcile
+    both fall back to every alias then, so the absence must not be dropped with
+    a "no active war" reply.
+    """
+    db = clean_db
+    db.seed("teams", {"id": 1, "guild_id": GUILD, "name": "Alpha",
+                      "war_channel_id": CHANNEL})
+    seed_alias(db, 500, "sam")
+    _active_war(db, CHANNEL, missing_list=[{"name": "sam", "id": 500}])
+
+    result = run(AbsenceWatcher(FakeBot())._apply_post(
+        GUILD, "sam 23 Nov - 25 Nov", 1234))
+
+    war = db.one("wars", channel_id=CHANNEL)
+    assert [entry.get("id") for entry in war["absent_list"]] == [500]
+    assert war["missing_list"] == []
+    assert result["wars"] == 1
+
+
+def test_absence_uses_the_team_role_when_rosters_are_empty(clean_db):
+    """With no rosters configured, the team role still picks the right war."""
+    db = clean_db
+    db.seed("teams", {"id": 1, "guild_id": GUILD, "name": "Alpha",
+                      "war_channel_id": CHANNEL, "team_role_id": 900})
+    db.seed("teams", {"id": 2, "guild_id": GUILD, "name": "Bravo",
+                      "war_channel_id": CHANNEL + 1, "team_role_id": 901})
+    seed_alias(db, 500, "sam")
+    _active_war(db, CHANNEL)
+    _active_war(db, CHANNEL + 1)
+    guild = FakeGuild(GUILD, me=FakeMember(999, "Bot", administrator=False))
+    member = FakeMember(500, "Sam", administrator=False, guild=guild)
+    member.roles = [FakeRole(900)]
+    guild.members.append(member)
+
+    run(AbsenceWatcher(FakeBot())._apply_post(
+        GUILD, "sam 23 Nov - 25 Nov", 1234, guild=guild))
+
+    assert [entry.get("id")
+            for entry in db.one("wars", channel_id=CHANNEL)["absent_list"]] == [500]
+    assert db.one("wars", channel_id=CHANNEL + 1)["absent_list"] == []
 
 
 def test_absence_does_not_touch_a_manual_channel_of_the_same_guild(clean_db):

@@ -50,8 +50,8 @@ _TIME = r"(?:\s+(?:at\s+)?(?P<time>\d{1,2})(?::(?P<min>\d{2}))?\s*(?P<meridiem>a
 _DATE_PATTERNS = [
     # 2026-11-19
     re.compile(r"(?P<iso>\d{4}-\d{1,2}-\d{1,2})" + _TIME, re.I),
-    # 19/11/2026, 19.11.2026, 19/11
-    re.compile(r"(?P<num>\d{1,2}[/.]\d{1,2}(?:[/.]\d{2,4})?)" + _TIME, re.I),
+    # 19/11/2026, 19.11.2026, 19-11-2026, 19/11, 23-11
+    re.compile(r"(?P<num>\d{1,2}[/.\-]\d{1,2}(?:[/.\-]\d{2,4})?)" + _TIME, re.I),
     # 19 Nov 2026 / 19 November
     re.compile(r"(?P<day>\d{1,2})\s+(?P<month>" + _MONTH_RE + r")\.?(?:\s+(?P<year>\d{2,4})(?!:))?" + _TIME, re.I),
     # Nov 19, 2026 / November 19
@@ -100,7 +100,7 @@ def _parse_date_token(match, now: datetime) -> tuple[date, time | None]:
         year, month, day = (int(part) for part in groups["iso"].split("-"))
         return date(year, month, day), _parse_time(match)
     if groups.get("num"):
-        parts = re.split(r"[/.]", groups["num"])
+        parts = re.split(r"[/.\-]", groups["num"])
         first, second = int(parts[0]), int(parts[1])
         raw_year = parts[2] if len(parts) > 2 else None
         if first > 31:

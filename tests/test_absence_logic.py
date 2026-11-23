@@ -104,12 +104,21 @@ def test_range_separators_and_numeric_dates():
         "sam 19 Nov through 21 Nov",
         "sam 19.11.2026 - 21.11.2026",
         "sam 19/11/2026 - 21/11/2026",
+        "sam 19-11-2026 to 21-11-2026",
         "sam Nov 19, 2026 - Nov 21, 2026",
     ):
         entries, errors = parse(text)
         assert errors == [], text
         assert entries[0]["start"] == "2026-11-19T00:00:00+00:00", text
         assert entries[0]["end"] == "2026-11-21T23:59:59+00:00", text
+
+
+def test_hyphen_dates_without_a_year_are_read_as_day_month():
+    entries, errors = parse("sam 23-11 to 25-11")
+
+    assert errors == []
+    assert entries[0]["start"].startswith("2026-11-23")
+    assert entries[0]["end"].startswith("2026-11-25")
 
 
 # ------------------------------------------------------------ year inference

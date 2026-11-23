@@ -149,24 +149,26 @@ class AbsenceWatcher(commands.Cog):
             content = data.get("content")
             if isinstance(content, str) and content.strip():
                 await self._apply_post(
-                    payload.guild_id, content, payload.message_id)
+                    payload.guild_id, content, payload.message_id,
+                    guild=self.bot.get_guild(payload.guild_id))
 
     # ------------------------------------------------------------ parsing
     async def handle_post(self, message):
         """Parse one absence post, save it to the active wars, reply once."""
         async with self.locks[message.guild.id]:
             result = await self._apply_post(
-                message.guild.id, message.content, message.id)
+                message.guild.id, message.content, message.id,
+                guild=message.guild)
         await self._reply(message, result)
 
-    async def _apply_post(self, guild_id, content, message_id):
+    async def _apply_post(self, guild_id, content, message_id, guild=None):
         aliases = await self._aliases(guild_id)
         entries, errors = parse_absence_message(content, aliases)
         for entry in entries:
             entry["message_id"] = message_id
         wars, failed = 0, False
         if entries:
-            wars, failed = await self._write_entries(guild_id, entries)
+            wars, failed = await self._write_entries(guild_id, entries, guild=guild)
         return {
             "entries": entries,
             "errors": errors,
@@ -198,12 +200,18 @@ class AbsenceWatcher(commands.Cog):
             return []
 
     async def _war_scopes(self, guild_id, wars):
-        """Map each active war channel to its team's roster ids.
+        """Resolve how each active war can be scoped to one team.
 
-        ``None`` means a legacy guild with no teams at all: the war is unscoped
-        and keeps the old behaviour. An empty set means a multi-team guild whose
-        war channel is not linked to a team (a manual channel): absences are not
-        auto-applied there.
+        Returns ``(scopes, has_teams)`` where each scope is a dict with:
+
+        - ``linked``: the war channel belongs to a team. A channel of a
+          multi-team guild that is not linked to one is manual: absences are
+          never auto-applied there.
+        - ``roster``: that team's configured roster (a set of Discord ids).
+        - ``role``: that team's Discord role id, when one is set.
+
+        A legacy guild with no teams at all (``has_teams`` false) is unscoped and
+        keeps the old behaviour: an absence applies to its war.
         """
         try:
             res = await asyncio.to_thread(
@@ -217,28 +225,89 @@ class AbsenceWatcher(commands.Cog):
         for war in wars:
             channel_id = war.get("channel_id")
             if not has_teams:
-                scopes[channel_id] = None
+                scopes[channel_id] = {"linked": False, "roster": set(), "role": None}
                 continue
             team = await asyncio.to_thread(
                 get_team_by_channel, guild_id, channel_id)
             if not team:
-                scopes[channel_id] = set()
+                scopes[channel_id] = {"linked": False, "roster": set(), "role": None}
                 continue
             roster = await asyncio.to_thread(
                 get_team_players, guild_id, team.get("id"))
-            scopes[channel_id] = {str(i) for i in roster}
-        return scopes
+            # An empty roster means "not configured" (`!team add` never ran),
+            # not "nobody is on this team": the attendance sheet and the
+            # missing-list reconcile both fall back to every alias then. The
+            # team role is the next-best signal, so an absence is never dropped
+            # from a war that is clearly running.
+            role = team.get("team_role_id")
+            scopes[channel_id] = {
+                "linked": True,
+                "roster": {str(i) for i in roster},
+                "role": str(role) if role is not None else None,
+            }
+        return scopes, has_teams
 
-    async def _write_entries(self, guild_id, entries):
+    @staticmethod
+    def _member_role_ids(guild, discord_id):
+        """The Discord role ids of one player, when the guild cache has them."""
+        if guild is None or discord_id is None:
+            return set()
+        try:
+            member = guild.get_member(int(discord_id))
+        except (TypeError, ValueError):
+            return set()
+        if member is None:
+            return set()
+        return {str(role.id) for role in getattr(member, "roles", []) or []}
+
+    def _entry_channels(self, entry, wars, scopes, has_teams, guild):
+        """Which active war channels should receive one player's absence.
+
+        Roster membership wins; then the team role (for a team whose roster was
+        never configured); then the wars that cannot be scoped at all, so the
+        absence is still recorded instead of silently lost. A manual channel of
+        a multi-team guild never receives one.
+        """
+        discord_id = entry.get("id")
+        wanted = str(discord_id) if discord_id is not None else None
+        roster_hits, role_scoped, fallback = [], [], []
+        for war in wars:
+            channel_id = war.get("channel_id")
+            scope = scopes.get(channel_id) or {}
+            if not scope.get("linked"):
+                if not has_teams:
+                    fallback.append(channel_id)  # legacy guild: old behaviour
+                continue
+            roster = scope.get("roster") or set()
+            if roster:
+                if wanted is not None and wanted in roster:
+                    roster_hits.append(channel_id)
+                continue
+            if scope.get("role"):
+                role_scoped.append(channel_id)
+            else:
+                fallback.append(channel_id)
+        if roster_hits:
+            return roster_hits
+        roles = self._member_role_ids(guild, discord_id)
+        role_hits = [channel_id for channel_id in role_scoped
+                     if scopes[channel_id].get("role") in roles]
+        if role_hits:
+            return role_hits
+        return fallback + role_scoped
+
+    async def _write_entries(self, guild_id, entries, guild=None):
         """Save the dated entries to the active war of the player's own team."""
         written, failed = 0, False
         wars = await self._active_wars(guild_id)
-        scopes = await self._war_scopes(guild_id, wars)
+        scopes, has_teams = await self._war_scopes(guild_id, wars)
+        targets = defaultdict(list)
+        for entry in entries:
+            for channel_id in self._entry_channels(
+                    entry, wars, scopes, has_teams, guild):
+                targets[channel_id].append(entry)
         for war in wars:
-            roster = scopes.get(war.get("channel_id"))
-            mine = (entries if roster is None
-                    else [e for e in entries
-                          if e.get("id") is not None and str(e.get("id")) in roster])
+            mine = targets.get(war.get("channel_id"))
             if not mine:
                 continue
             absent = prune_ended(_normalise(war.get("absent_list")))
@@ -296,9 +365,9 @@ class AbsenceWatcher(commands.Cog):
                         f"🏖️ Excused **{name}**: {format_period(entry)}")
             else:
                 lines.append(
-                    "ℹ️ No active war for your team right now, so this absence "
-                    "was saved to the post but not applied yet. It applies once "
-                    "your team's war is active; edit the post to retry.")
+                    "ℹ️ No active war for your team right now (or you're not on "
+                    "its roster), so this absence wasn't applied yet. It applies "
+                    "once your team's war is active; edit the post to retry.")
         if result["failed"]:
             lines.append(
                 "❌ Some active wars couldn't be updated — post again or check "
