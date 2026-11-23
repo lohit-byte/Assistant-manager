@@ -189,7 +189,7 @@ function secondsUntilSampleWindow(): number {
   return Math.max(0, Math.round((target.getTime() - now.getTime()) / 1000))
 }
 
-export default function Landing() {
+export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
   const [pending, setPending] = useState<SignInMode | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -313,14 +313,20 @@ export default function Landing() {
                 <Moon className="h-4 w-4" aria-hidden />
               )}
             </button>
-            <button
-              type="button"
-              onClick={() => signIn('server')}
-              disabled={busy}
-              className={`${PRIMARY_BUTTON} px-4 text-[13px]`}
-            >
-              Sign in
-            </button>
+            {signedIn ? (
+              <Link href="/choose" className={`${PRIMARY_BUTTON} px-4 text-[13px]`}>
+                Open app
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() => signIn('server')}
+                disabled={busy}
+                className={`${PRIMARY_BUTTON} px-4 text-[13px]`}
+              >
+                Sign in
+              </button>
+            )}
             <button
               ref={menuButtonRef}
               type="button"
@@ -356,14 +362,23 @@ export default function Landing() {
                   </li>
                 ))}
                 <li className="sm:ml-auto">
-                  <button
-                    type="button"
-                    onClick={() => signIn('server')}
-                    disabled={busy}
-                    className="flex min-h-11 w-full items-center text-[15px] font-medium text-slate-50 sm:w-auto sm:text-[13.5px]"
-                  >
-                    Sign in
-                  </button>
+                  {signedIn ? (
+                    <Link
+                      href="/choose"
+                      className="flex min-h-11 w-full items-center text-[15px] font-medium text-slate-50 sm:w-auto sm:text-[13.5px]"
+                    >
+                      Open app
+                    </Link>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => signIn('server')}
+                      disabled={busy}
+                      className="flex min-h-11 w-full items-center text-[15px] font-medium text-slate-50 sm:w-auto sm:text-[13.5px]"
+                    >
+                      Sign in
+                    </button>
+                  )}
                 </li>
               </ul>
             </nav>
@@ -702,14 +717,20 @@ export default function Landing() {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => signIn('server')}
-                disabled={busy}
-                className={PRIMARY_BUTTON}
-              >
-                Sign in
-              </button>
+              {signedIn ? (
+                <Link href="/choose" className={PRIMARY_BUTTON}>
+                  Open app
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => signIn('server')}
+                  disabled={busy}
+                  className={PRIMARY_BUTTON}
+                >
+                  Sign in
+                </button>
+              )}
             </div>
           </div>
         </section>
