@@ -3447,6 +3447,61 @@ def test_attack_button_reply_is_private_and_shows_logged_count(clean_db):
     assert all(ephemeral is True for ephemeral in interaction.response.ephemeral)
 
 
+def test_long_reminder_roll_is_split_so_no_player_is_dropped(clean_db):
+    """A 120-player roll must continue in follow-up messages, not "...and N more".
+
+    The reminder roll is clipped to a character limit when it is built; the
+    split runs on that already-clipped text if the build limit is left at the
+    display default, so the extra players were silently never pinged.
+    """
+    db = clean_db
+    now = datetime.now(timezone.utc)
+    start = now - timedelta(hours=42)
+    _bot, guild, channel = _maze_bot()
+    missing = []
+    for index in range(120):
+        discord_id = 5000 + index
+        name = f"player{index:03d}"
+        seed_alias(db, discord_id, name)
+        guild.members.append(FakeMember(discord_id, name, guild=guild))
+        missing.append({"name": name, "id": discord_id})
+    war = seed_war(db, war_start=start.isoformat(), missing_list=missing)
+
+    run(war_cog().send_reminder(channel, war, start, "hours_6", "6h warning"))
+
+    texts = [content for content, _embed in channel.messages if content]
+    joined = "\n".join(texts)
+    assert "…and" not in joined
+    for item in missing:
+        assert item["name"] in joined, item["name"]
+    assert len(texts) > 1
+
+
+def test_long_attack_announcement_is_split_so_no_player_is_dropped(clean_db):
+    """The phase-start roll (late restart, window already open) is split too."""
+    db = clean_db
+    now = datetime.now(timezone.utc)
+    start = now - timedelta(hours=42)
+    _bot, guild, channel = _maze_bot()
+    missing = []
+    for index in range(200):
+        discord_id = 6000 + index
+        name = f"late{index:03d}"
+        seed_alias(db, discord_id, name)
+        guild.members.append(FakeMember(discord_id, name, guild=guild))
+        missing.append({"name": name, "id": discord_id})
+    war = seed_war(db, war_start=start.isoformat(), missing_list=missing)
+
+    run(war_cog().announce_attack(channel, start, war))
+
+    texts = [content for content, _embed in channel.messages if content]
+    joined = "\n".join(texts)
+    assert "…and" not in joined
+    for item in missing:
+        assert item["name"] in joined, item["name"]
+    assert len(texts) > 1
+
+
 def test_later_attack_reminders_mention_missing_aliases(clean_db):
     db = clean_db
     now = datetime.now(timezone.utc)

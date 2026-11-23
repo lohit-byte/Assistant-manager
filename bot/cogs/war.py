@@ -1823,19 +1823,24 @@ class WarTracker(commands.Cog):
         # announcement never carries a "Still to attack" roll: an empty (or
         # stale) list here would only confuse the team.
         now = datetime.now(timezone.utc)
+        rest = []
         if missing_window_open(start, now):
             guild_id = war.get("guild_id") or getattr(
                 getattr(channel, "guild", None), "id", None)
             cfg = await get_settings(guild_id, getattr(channel, "id", None))
             missing = await self._owing_entries(war, cfg["attacks_required"])
             war = {**war, "missing_list": missing}
+            # Full roll, then split: see send_reminder. This branch runs when the
+            # bot restarts mid-war with the last-12h window already open, so it
+            # can carry a long list.
             roll, _tagged = await self._missing_roll(
                 war, getattr(channel, "guild", None), war.get("team_roster") or None,
-                mention=False, limit=900, entries=missing)
+                mention=False, limit=20000, entries=missing)
             if roll:
+                head, *rest = split_lines(roll) or [""]
                 content += (f"\n**Still to attack ({_players_text(missing)}):**\n"
-                            f"{roll}")
-        return await self._send_ping(
+                            f"{head}")
+        sent = await self._send_ping(
             channel,
             content,
             self.build_embed(war, channel=channel, title_prefix="⚔️ **Attack phase started!**"),
@@ -1846,6 +1851,12 @@ class WarTracker(commands.Cog):
             # finish an attack right away; the reaction handler accepts it.
             reaction="✅",
         )
+        for part in rest:
+            try:
+                await channel.send(part)
+            except (discord.HTTPException, AttributeError, TypeError) as e:
+                print(f"War announcement overflow failed: {e}")
+        return sent
 
     async def _owing_entries(self, war, required):
         """Missing entries whose player is genuinely still short of attacks.
@@ -1971,9 +1982,12 @@ class WarTracker(commands.Cog):
             cfg = await get_settings(guild_id, channel_id)
             missing = await self._owing_entries(war, cfg["attacks_required"])
             war = {**war, "missing_list": missing}
+            # Build the full roll (no display clipping) and split it below: a
+            # clipped roll ends in "...and N more" and those players never get
+            # pinged, which is worse than a long message.
             roll, tagged = await self._missing_roll(
                 war, getattr(channel, "guild", None), war.get("team_roster") or None,
-                entries=missing)
+                entries=missing, limit=20000)
             attack_view = reaction = None
             rest = []
             if roll:
