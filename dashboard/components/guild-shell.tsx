@@ -578,6 +578,36 @@ export default function GuildShell({
     [canManageChannel, captainTeamIds, guild, guildId, isStaff, locked, readOnly, refresh, teams],
   )
 
+  // Hooks must run on every render, so the palette entries are built before the
+  // early loading/error returns. A useMemo below them crashed every dashboard load
+  // with "Rendered more hooks than during the previous render".
+  const paletteActions = useMemo(
+    () => [
+      {
+        name: 'Switch server',
+        hint: 'Pick another server you manage',
+        group: 'Account',
+        href: '/dashboard',
+        icon: Server,
+      },
+      {
+        name: 'Player Hub',
+        hint: 'Your individual plan and pings',
+        group: 'Account',
+        href: '/player/hub',
+        icon: Sparkles,
+      },
+      {
+        name: 'Billing',
+        hint: 'Trial, plan and payments',
+        group: 'Account',
+        href: `/dashboard/${guildId}/billing`,
+        icon: CreditCard,
+      },
+    ],
+    [guildId],
+  )
+
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-ink-950">
@@ -621,33 +651,6 @@ export default function GuildShell({
       group: group.label,
       href: `/dashboard/${guildId}${item.segment}`,
     })),
-  )
-
-  const paletteActions = useMemo(
-    () => [
-      {
-        name: 'Switch server',
-        hint: 'Pick another server you manage',
-        group: 'Account',
-        href: '/dashboard',
-        icon: Server,
-      },
-      {
-        name: 'Player Hub',
-        hint: 'Your individual plan and pings',
-        group: 'Account',
-        href: '/player/hub',
-        icon: Sparkles,
-      },
-      {
-        name: 'Billing',
-        hint: 'Trial, plan and payments',
-        group: 'Account',
-        href: `/dashboard/${guildId}/billing`,
-        icon: CreditCard,
-      },
-    ],
-    [guildId],
   )
 
   return (
@@ -970,7 +973,7 @@ export default function GuildShell({
                     <Moon className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden />
                   )}
                   <span className={cn(collapsed && 'lg:hidden')}>
-                    {resolved === 'dark' ? 'Paper theme' : 'Board theme'}
+                    {resolved === 'dark' ? 'Light theme' : 'Dark theme'}
                   </span>
                 </button>
                 <Link
