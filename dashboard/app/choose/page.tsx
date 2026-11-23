@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { ArrowRight, LogIn, Moon, RefreshCw, Server } from 'lucide-react'
 import { Wordmark } from '@/components/brand'
-import { Alert, EffortBadge, Reassurance, Spinner, buttonClass } from '@/components/ui'
+import { Alert, Spinner, buttonClass } from '@/components/ui'
 import { beginDiscordSignIn } from '@/lib/auth-actions'
 import { canManageGuild, DiscordApiError, fetchDiscordGuilds } from '@/lib/discord'
 import { createClient } from '@/lib/supabase/client'
@@ -21,8 +21,6 @@ const DOORS = [
     label: 'For alliance staff',
     title: 'Server dashboard',
     body: 'The alliance war board: war calls, attendance, teams, aliases and the server plan.',
-    effort: '2 taps: this door, then your server',
-    next: ['Pick the server the bot is already in.', 'The war board opens with the current war.'],
     icon: Server,
     cta: 'Open my dashboard',
   },
@@ -32,11 +30,6 @@ const DOORS = [
     label: 'For players',
     title: 'Player Hub',
     body: 'Maze discount DMs and Progressive Islands skip-time pings. Your first 7 days are free.',
-    effort: '1 tap: this door',
-    next: [
-      'The hub opens with your trial already running.',
-      'Maze alerts are on by default; island pings follow your schedule.',
-    ],
     icon: Moon,
     cta: 'Open my hub',
   },
@@ -135,108 +128,86 @@ export default function ChoosePage() {
   }
 
   return (
-    <main id="main" className="frame min-h-screen py-10">
-      <div className="mb-8 flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.09] pb-4">
+    <main id="main" className="frame flex min-h-screen flex-col">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.09] py-4">
         <Wordmark subtitle="Pick a door" />
         <Link href="/" className={buttonClass('ghost', 'sm')}>
           Back to site
         </Link>
-      </div>
+      </header>
 
-      <div className="mx-auto max-w-3xl">
-        <p className="mono-label text-accent-400">Two doors, one assistant</p>
-        <h1 className="display mt-3 text-[clamp(1.9rem,4vw,2.6rem)] text-slate-50">
-          Where do you want to go
-        </h1>
-        <p className="mt-3 max-w-xl text-[13px] leading-5 text-slate-400">
-          Your Discord account manages at least one server with the bot. Open the staff
-          dashboard for that server, or take your Player Pass alerts. Both use the same
-          Discord sign-in you just made.
-        </p>
+      <div className="flex flex-1 flex-col justify-center py-10 sm:py-14">
+        <div className="mx-auto w-full max-w-3xl">
+          <p className="mono-label text-accent-400">Two doors, one assistant</p>
+          <h1 className="display mt-3 text-[clamp(1.9rem,4vw,2.6rem)] text-slate-50">
+            Where do you want to go
+          </h1>
+          <p className="mt-3 max-w-xl text-[13px] leading-5 text-slate-400">
+            Choose where to go — both doors use the Discord sign-in you just made.
+          </p>
 
-        {check === 'unknown' ? (
-          <Alert tone="amber" className="mt-6" title="Could not check your Discord roles">
-            <div className="flex flex-wrap items-center gap-3">
-              <span>
-                The Discord session may have expired. Both doors still work; sign in again to
-                confirm your server permissions.
-              </span>
-              <button
-                type="button"
-                className={buttonClass('secondary', 'sm')}
-                onClick={() => void beginDiscordSignIn('server')}
-              >
-                <RefreshCw className="h-4 w-4" aria-hidden />
-                Sign in again
-              </button>
-            </div>
-          </Alert>
-        ) : null}
-
-        {/* Strict two-panel grid: same surface, same padding, same structure, same weight. */}
-        <div className="mt-8 grid gap-4 sm:grid-cols-2">
-          {DOORS.map((door) => {
-            const Icon = door.icon
-            return (
-              <Link
-                key={door.id}
-                href={door.href}
-                className="surface surface-lift group flex h-full flex-col p-5 focus:outline-none sm:p-6"
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <span className="well inline-flex h-9 w-9 items-center justify-center rounded-sm">
-                    <Icon className="h-4 w-4 text-slate-300" aria-hidden />
-                  </span>
-                  <span className="mono-label text-slate-500">{door.label}</span>
-                </div>
-
-                <h2 className="display mt-4 text-xl text-slate-50">{door.title}</h2>
-                <p className="mt-2 text-[13px] leading-5 text-slate-400">{door.body}</p>
-
-                <div className="mt-4">
-                  <EffortBadge text={door.effort} />
-                </div>
-
-                <div className="mt-4 border-t border-white/[0.07] pt-3">
-                  <p className="mono-label text-slate-600">What happens next</p>
-                  <ol className="mt-1.5 list-none space-y-1">
-                    {door.next.map((step) => (
-                      <li
-                        key={step}
-                        className="flex items-start gap-2 text-[12px] leading-4 text-slate-400"
-                      >
-                        <span
-                          className="mt-[6px] h-1 w-1 shrink-0 rounded-full bg-white/[0.28]"
-                          aria-hidden
-                        />
-                        {step}
-                      </li>
-                    ))}
-                  </ol>
-                </div>
-
-                <span className="mt-5 inline-flex items-center gap-1 border-t border-white/[0.07] pt-3 text-[13px] font-medium text-slate-200 group-hover:text-white">
-                  {door.cta}
-                  <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden />
+          {check === 'unknown' ? (
+            <Alert tone="amber" className="mt-6" title="Could not check your Discord roles">
+              <div className="flex flex-wrap items-center gap-3">
+                <span>
+                  The Discord session may have expired. Both doors still work; sign in again to
+                  confirm your server permissions.
                 </span>
-              </Link>
-            )
-          })}
+                <button
+                  type="button"
+                  className={buttonClass('secondary', 'sm')}
+                  onClick={() => void beginDiscordSignIn('server')}
+                >
+                  <RefreshCw className="h-4 w-4" aria-hidden />
+                  Sign in again
+                </button>
+              </div>
+            </Alert>
+          ) : null}
+
+          {/* Strict two-panel grid: same surface, same padding, same structure, same weight. */}
+          <div className="mt-8 grid gap-4 sm:grid-cols-2">
+            {DOORS.map((door, index) => {
+              const Icon = door.icon
+              return (
+                <Link
+                  key={door.id}
+                  href={door.href}
+                  className="surface surface-lift group flex h-full flex-col p-5 focus:outline-none sm:p-6"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-baseline gap-2.5">
+                      <span className="data-mono text-[11px] leading-none text-slate-500">
+                        {String(index + 1).padStart(2, '0')}
+                      </span>
+                      <span className="h-3 w-px self-center bg-white/[0.14]" aria-hidden />
+                      <span className="mono-label text-slate-400">{door.label}</span>
+                    </div>
+                    <Icon className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-hidden />
+                  </div>
+
+                  <h2 className="display mt-5 text-xl text-slate-50">{door.title}</h2>
+                  <p className="mt-2 text-[13px] leading-5 text-slate-400">{door.body}</p>
+
+                  <div className="mt-auto pt-6">
+                    <span className="btn-paper btn-press inline-flex w-full items-center justify-between gap-3 rounded-sm border px-4 py-2.5 text-[13px] font-medium transition-colors">
+                      {door.cta}
+                      <ArrowRight
+                        className="h-4 w-4 shrink-0 opacity-60 transition-all duration-150 group-hover:translate-x-0.5 group-hover:text-accent-500 group-hover:opacity-100"
+                        aria-hidden
+                      />
+                    </span>
+                  </div>
+                </Link>
+              )
+            })}
+          </div>
+
+          <p className="mt-5 flex items-center gap-2 text-[11.5px] leading-4 text-slate-500">
+            <LogIn className="h-3.5 w-3.5" aria-hidden />
+            Signed in with Discord. Roles are read once when this page opens.
+          </p>
         </div>
-
-        <Reassurance
-          className="mt-6"
-          items={[
-            'Staff door: manage a server the bot is already in',
-            'Player door: just the maze and island DMs',
-            '7-day trial on both, no card',
-          ]}
-        />
-
-        <p className="mt-4 flex items-center gap-2 text-[11.5px] leading-4 text-slate-500">
-          <LogIn className="h-3.5 w-3.5" aria-hidden />
-          Signed in with Discord. Roles are read once when this page opens.
-        </p>
       </div>
     </main>
   )
