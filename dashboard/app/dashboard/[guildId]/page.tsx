@@ -18,7 +18,7 @@ import {
   Card,
 } from '@/components/overview-v2'
 import { activeAbsences, computeAttendance } from '@/lib/attendance'
-import { attackProgress, buildRibbonRows } from '@/lib/overview'
+import { attackProgress } from '@/lib/overview'
 import { getGuildSummary, type GuildSummary } from '@/lib/data'
 import { buildSetupSummary } from '@/lib/setup'
 import { createClient } from '@/lib/supabase/client'
@@ -117,18 +117,6 @@ export default function OverviewPage() {
     [attendance, required],
   )
 
-  const ribbons = useMemo(
-    () =>
-      buildRibbonRows(
-        attendance.rows,
-        summary?.warLogs ?? [],
-        warStartMs ?? NaN,
-        required,
-        war?.absent_list,
-      ),
-    [attendance.rows, summary?.warLogs, warStartMs, required, war?.absent_list],
-  )
-
   const maze = summary?.maze
   const mazeEvent = summary?.mazeEvent
   const mazeStart = toDate(mazeEvent?.event_start)
@@ -140,14 +128,6 @@ export default function OverviewPage() {
   )
   const liveMoment = currentMazeMoment(moments)
   const nextMoment = liveMoment ?? nextMazeMoment(moments)
-  const laterMoments = useMemo(
-    () =>
-      moments
-        .filter((moment) => !moment.past && moment.start.getTime() > (nextMoment?.start.getTime() ?? 0))
-        .slice(0, 2),
-    [moments, nextMoment],
-  )
-
   const setup = buildSetupSummary({
     teamCount: teams.length,
     maxTeams: effectiveTeamLimit(guild),
@@ -282,7 +262,6 @@ export default function OverviewPage() {
             required={required}
             progress={progress}
             attendance={attendance}
-            ribbons={ribbons}
             phase={warWindow.phase}
             warStartMs={warStartMs}
             warEndMs={warEndMs}
@@ -290,8 +269,6 @@ export default function OverviewPage() {
             warnings={summary?.warnings ?? []}
             totalWarnings={summary?.warningCount ?? 0}
             nextMoment={nextMoment}
-            laterMoments={laterMoments}
-            warLogs={summary?.warLogs ?? []}
           />
 
           <div className="mt-3.5 grid grid-cols-1 gap-3.5 lg:grid-cols-2">

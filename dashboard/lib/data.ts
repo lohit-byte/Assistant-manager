@@ -1352,8 +1352,6 @@ export interface GuildSummary {
   aliases: Alias[]
   /** The warning list, pending first, for the Overview's warning card. */
   warnings: Warning[]
-  /** This war's audit rows: the per-player report timeline and the recent-reports table. */
-  warLogs: WarLog[]
 }
 
 export async function getGuildSummary(
@@ -1390,7 +1388,6 @@ export async function getGuildSummary(
     warnings,
     warningCount,
     settings,
-    warLogs,
   ] = await Promise.allSettled([
       getMazeSchedule(supabase, guildId),
       getActiveMazeEvent(supabase),
@@ -1400,9 +1397,6 @@ export async function getGuildSummary(
       listWarnings(supabase, guildId),
       supabase.from('warnings').select('id', { count: 'exact', head: true }).eq('guild_id', guildId),
       getWarSettings(supabase, guildId),
-      war && war.channel_id !== null && war.channel_id !== undefined
-        ? listWarLogs(supabase, String(war.channel_id), war.war_start ?? null, 60)
-        : Promise.resolve([] as WarLog[]),
     ])
 
   return {
@@ -1424,6 +1418,5 @@ export async function getGuildSummary(
         : { guild_id: guildId, attacks_required: DEFAULT_ATTACKS_REQUIRED, exempt_absent: true },
     aliases: aliasRows.status === 'fulfilled' ? aliasRows.value : [],
     warnings: warnings.status === 'fulfilled' ? warnings.value : [],
-    warLogs: warLogs.status === 'fulfilled' ? warLogs.value : [],
   }
 }
