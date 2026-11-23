@@ -2,22 +2,26 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import {
   ArrowLeft,
   CalendarClock,
   CreditCard,
   LayoutDashboard,
+  LifeBuoy,
   Map,
   Menu,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  Search,
   Sparkles,
   Sun,
   X,
 } from 'lucide-react'
 import { BrandMark, Wordmark } from '@/components/brand'
+import CommandPalette from '@/components/command-palette'
+import { SUPPORT_EMAIL } from '@/lib/constants'
 import { Badge } from '@/components/ui'
 import { useTheme } from '@/lib/theme'
 import { cn } from '@/lib/format'
@@ -61,8 +65,10 @@ const NAV_GROUPS = [
  */
 export default function OperatorShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
+  const router = useRouter()
   const { resolved, setTheme } = useTheme()
   const [menuOpen, setMenuOpen] = useState(false)
+  const [paletteOpen, setPaletteOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   const [isDesktop, setIsDesktop] = useState(false)
   const asideRef = useRef<HTMLElement>(null)
@@ -142,6 +148,39 @@ export default function OperatorShell({ children }: { children: React.ReactNode 
       previous?.focus?.()
     }
   }, [menuOpen])
+
+  // ⌘K / Ctrl-K opens the same search palette the server dashboard has.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        setPaletteOpen((open) => !open)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  const navLinks = NAV_GROUPS.flatMap((group) =>
+    group.items.map((item) => ({ ...item, group: group.label })),
+  )
+
+  const paletteActions = [
+    {
+      name: 'Player Hub',
+      hint: 'Your own pass, plans and pings',
+      group: 'Account',
+      href: '/player/hub',
+      icon: LayoutDashboard,
+    },
+    {
+      name: 'Team dashboard',
+      hint: 'The server pass console',
+      group: 'Account',
+      href: '/dashboard',
+      icon: LayoutDashboard,
+    },
+  ]
 
   const railWidth = collapsed ? 'lg:w-[64px]' : 'lg:w-[248px]'
   const contentPad = collapsed ? 'lg:pl-[64px]' : 'lg:pl-[248px]'
@@ -313,6 +352,28 @@ export default function OperatorShell({ children }: { children: React.ReactNode 
               {resolved === 'dark' ? 'Paper theme' : 'Board theme'}
             </span>
           </button>
+          <a
+            href={`mailto:${SUPPORT_EMAIL}`}
+            className={cn(
+              'flex items-center gap-2.5 rounded-sm px-2 py-1.5 text-[12px] text-slate-400 transition-colors hover:bg-white/[0.03] hover:text-slate-100',
+              collapsed && 'lg:justify-center lg:px-0',
+            )}
+            title="Email support"
+          >
+            <LifeBuoy className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden />
+            <span className={cn(collapsed && 'lg:hidden')}>Support</span>
+          </a>
+          <Link
+            href="/dashboard"
+            className={cn(
+              'flex items-center gap-2.5 rounded-sm px-2 py-1.5 text-[12px] text-slate-400 transition-colors hover:bg-white/[0.03] hover:text-slate-100',
+              collapsed && 'lg:justify-center lg:px-0',
+            )}
+            title="Open the server dashboard"
+          >
+            <LayoutDashboard className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden />
+            <span className={cn(collapsed && 'lg:hidden')}>Server dashboard</span>
+          </Link>
           <Link
             href="/player"
             className={cn(
@@ -343,6 +404,23 @@ export default function OperatorShell({ children }: { children: React.ReactNode 
               <Badge tone="amber" dot>
                 Operator
               </Badge>
+              <button
+                type="button"
+                onClick={() => setPaletteOpen(true)}
+                className="btn-elevated btn-press inline-flex items-center gap-1.5 rounded-sm border px-2 py-1 text-[11.5px] text-slate-500 transition-colors hover:text-slate-200"
+                aria-label="Search pages and actions"
+              >
+                <Search className="h-3.5 w-3.5" aria-hidden />
+                Search
+                <span className="data-mono ml-1 text-[10px] text-slate-600">⌘K</span>
+              </button>
+              <a
+                href={`mailto:${SUPPORT_EMAIL}`}
+                className="inline-flex items-center gap-1.5 text-[12px] text-slate-500 transition-colors hover:text-slate-200"
+              >
+                <LifeBuoy className="h-3.5 w-3.5" aria-hidden />
+                Support
+              </a>
               <Link
                 href="/player"
                 className="inline-flex items-center gap-1.5 text-[12px] text-slate-500 transition-colors hover:text-slate-200"
@@ -367,6 +445,14 @@ export default function OperatorShell({ children }: { children: React.ReactNode 
             <p className="truncate text-[12.5px] font-medium leading-4 text-slate-100">Operator</p>
             <p className="truncate text-[10.5px] leading-3 text-slate-500">{activeItem.name}</p>
           </div>
+          <button
+            type="button"
+            onClick={() => setPaletteOpen(true)}
+            className="rounded-sm p-2 text-slate-400 transition-colors hover:bg-white/[0.06] hover:text-slate-100"
+            aria-label="Search pages and actions"
+          >
+            <Search className="h-4 w-4" />
+          </button>
           <Link
             href="/player"
             className="inline-flex items-center gap-1.5 text-[11.5px] text-slate-500 transition-colors hover:text-slate-200"
@@ -380,6 +466,17 @@ export default function OperatorShell({ children }: { children: React.ReactNode 
           <div className="rise-in">{children}</div>
         </main>
       </div>
+
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        links={navLinks}
+        actions={paletteActions}
+        onNavigate={(href) => {
+          setPaletteOpen(false)
+          router.push(href)
+        }}
+      />
     </div>
   )
 }
