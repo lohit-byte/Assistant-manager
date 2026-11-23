@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   IslandPlanError,
   estimateGems,
+  furthestZeroGemTarget,
   planIsland,
 } from '../lib/island-plan.ts'
 import {
@@ -390,4 +391,40 @@ test('tight multi-node plans stay inside the budget; unpriced nodes are the floo
   assert.ok(floor.total_minutes > floor.budget_minutes)
   assert.equal(floor.steps[0].gems, null)
   assert.equal(floor.total_gems, null)
+})
+
+test('furthestZeroGemTarget finds the highest node whose wait still fits, and skips priced ones', () => {
+  // 10 minutes per gold unit. Node waits: 100, 200, 300 minutes.
+  // A 250-minute window reaches node 2 for free but node 3 needs 300.
+  const three = ladder([
+    node('a', 10, 50),
+    node('b', 10, 50),
+    node('c', 10, 50),
+  ], FAST_DROP)
+
+  assert.equal(
+    furthestZeroGemTarget({ ladder: three, windowMinutes: 250 }),
+    2,
+  )
+  // A generous window reaches the top of the ladder without a gem.
+  assert.equal(
+    furthestZeroGemTarget({ ladder: three, windowMinutes: 300 }),
+    3,
+  )
+  // Every node needs a paid claim: nothing is free.
+  const paid = ladder([node('a', 10, 50)], FAST_DROP)
+  assert.equal(
+    furthestZeroGemTarget({ ladder: paid, windowMinutes: 0 }),
+    null,
+  )
+})
+
+test('furthestZeroGemTarget respects the current node and ignored rows', () => {
+  const ignored = node('skip-me', 10, null, { ignored: true })
+  const three = ladder([node('a', 10, 50), ignored, node('c', 10, 50)], FAST_DROP)
+
+  assert.equal(
+    furthestZeroGemTarget({ ladder: three, windowMinutes: 500, currentIndex: 2 }),
+    2,
+  )
 })

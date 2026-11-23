@@ -13,6 +13,7 @@ import {
   type IslandLadderNode,
 } from '@/lib/island'
 import {
+  furthestZeroGemTarget,
   IslandPlanError,
   planIsland,
   type IslandPlan,
@@ -185,6 +186,22 @@ export default function IslandPlanner({
   }, [ladder, targetIndex, windowMinutes, bufferHours, currentIndex, currentCollected])
 
   const plan = preview.plan
+
+  // "I have no gems" is the most common question on a tight ladder: find the best
+  // node that is still reachable for free so the page can offer it in one tap.
+  const freeTarget = useMemo(
+    () =>
+      plan && (plan.total_gems ?? 0) > 0
+        ? furthestZeroGemTarget({
+            ladder,
+            windowMinutes,
+            bufferMinutes: bufferHours * 60,
+            currentIndex,
+            collected: currentCollected,
+          })
+        : null,
+    [bufferHours, currentCollected, currentIndex, ladder, plan, windowMinutes],
+  )
   const savedFirstPing = saved?.steps?.[0]
     ? new Date(
         new Date(saved.plan_started_at).getTime() +
@@ -319,11 +336,13 @@ export default function IslandPlanner({
                     Step 1 · Set your target node
                   </h2>
                   <p className="mt-0.5 text-[11.5px] leading-4 text-sheet-muted">
-                    Everything below is computed to reach this reward at the lowest gem cost.
+                    {nodes.length > 1
+                      ? 'Tap a node to change the target; the whole plan below recomputes.'
+                      : 'This event currently lists a single reward node, so it is the target.'}
                   </p>
                 </div>
               }
-              right={`${nodes.length} nodes`}
+              right={`${nodes.length} ${nodes.length === 1 ? 'node' : 'nodes'}`}
             />
             <div className="grid gap-2 px-4 py-4 sm:grid-cols-2 sm:px-5">
               {nodes.map((node, index) => {
@@ -333,6 +352,7 @@ export default function IslandPlanner({
                     key={`${node.label}-${index}`}
                     type="button"
                     aria-pressed={selected}
+                    aria-label={`Target node ${index + 1}: ${node.label}`}
                     onClick={() => {
                       setTargetIndex(index + 1)
                       setCurrentIndex((value) => Math.min(value, index + 1))
@@ -603,6 +623,27 @@ export default function IslandPlanner({
                 <p className="mt-3 border-t border-sheet-line/15 pt-3 text-[11.5px] leading-4 text-sheet-muted">
                   {preview.error}
                 </p>
+              ) : null}
+
+              {plan && (plan.total_gems ?? 0) > 0 ? (
+                <div className="mt-3 border-t border-sheet-line/15 pt-3">
+                  <p className="text-[11.5px] leading-4 text-sheet-muted">
+                    No gems to spend? Collect steps are free — only a paid claim costs gems, and
+                    entering what you have collected below rebuilds the plan around it.
+                    {freeTarget !== null
+                      ? ` Node ${freeTarget} (${nodes[freeTarget - 1]?.label ?? '—'}) is still reachable for free.`
+                      : ' No target still fits the remaining window without gems.'}
+                  </p>
+                  {freeTarget !== null && freeTarget !== targetIndex ? (
+                    <button
+                      type="button"
+                      onClick={() => setTargetIndex(freeTarget)}
+                      className="mt-1.5 inline-flex items-center gap-1.5 text-[11.5px] font-medium leading-4 text-sheet-mark-ink hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/70"
+                    >
+                      Target node {freeTarget} instead · free
+                    </button>
+                  ) : null}
+                </div>
               ) : null}
 
               <button

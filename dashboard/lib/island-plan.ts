@@ -464,3 +464,37 @@ function allocate(candidateSets: Candidate[][], budget: number): number[] {
 
   return chosen
 }
+
+/**
+ * The furthest node a player can still reach without spending a single gem in the
+ * remaining window, or null when even the current node needs gems.
+ *
+ * The planner always schedules the cheapest gem path; this answers the other
+ * question a player asks when their gem purse is empty: "what can I still get for
+ * free?" It scans from the top of the ladder down so the answer is the best free
+ * target, and it never throws: a target that cannot be planned is simply skipped.
+ */
+export function furthestZeroGemTarget(
+  input: {
+    ladder: IslandLadder
+    windowMinutes: number
+    bufferMinutes?: number
+    currentIndex?: number
+    collected?: Partial<Record<IslandItem, number>>
+  },
+): number | null {
+  const active = (input.ladder.nodes ?? []).filter((node) => !node.ignored)
+  const floor = Math.max(1, input.currentIndex ?? 1)
+  for (let target = active.length; target >= floor; target -= 1) {
+    try {
+      const plan = planIsland({ ...input, targetIndex: target })
+      if (plan.steps.length === 0) continue
+      if (plan.zero_gem_minutes > Math.max(0, plan.budget_minutes)) continue
+      if ((plan.total_gems ?? null) !== 0) continue
+      return target
+    } catch {
+      // Unplannable target (window already too short): keep looking lower.
+    }
+  }
+  return null
+}

@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Plus, Trash2, Wand2 } from 'lucide-react'
+import { Copy, Plus, Trash2, Wand2 } from 'lucide-react'
 import {
   DEFAULT_DROP,
   ISLAND_ITEMS,
@@ -25,9 +25,9 @@ const EMPTY_NODE: IslandLadderNode = {
   ignored: false,
 }
 
-function nodeFromPaste(line: string): IslandLadderNode {
+function nodeFromPaste(line: string, rewardLabel: string): IslandLadderNode {
   const parts = line.split(',').map((part) => part.trim())
-  if (parts.length < 2) throw new Error('Expected at least label,cells')
+  if (parts.length < 2) throw new Error(`Expected at least label,${rewardLabel.toLowerCase()}`)
   const counts: Partial<Record<IslandItem, number>> = {}
   parts.slice(2, 2 + ISLAND_ITEMS.length).forEach((value, index) => {
     if (value !== '') counts[ISLAND_ITEMS[index]] = Number(value)
@@ -81,7 +81,7 @@ export default function LadderEditor({
         .split('\n')
         .map((line) => line.trim())
         .filter(Boolean)
-        .map(nodeFromPaste)
+        .map((line) => nodeFromPaste(line, rewardLabel))
       if (nodes.length === 0) throw new Error('Nothing to import')
       const next = { ...ladder, nodes }
       parseLadder(next)
@@ -108,7 +108,7 @@ export default function LadderEditor({
 
       <Field
         label="Paste import"
-        hint="One node per line: label,reward,gold,food,fight,breed,hatch,pvp,progress_total,price"
+        hint={`One node per line: label,${rewardLabel.toLowerCase()},gold,food,fight,breed,hatch,pvp,progress_total,price`}
       >
         <TextArea
           value={pasted}
@@ -117,7 +117,7 @@ export default function LadderEditor({
           placeholder={'x20,20,25,14,,,4,,43,\nx50,50,52,28,3,,7,10,100,'}
         />
       </Field>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button variant="secondary" onClick={importPaste} disabled={!pasted.trim()}>
           <Wand2 className="h-4 w-4" />
           Import nodes
@@ -129,7 +129,33 @@ export default function LadderEditor({
           <Plus className="h-4 w-4" />
           Add node
         </Button>
+        <Button
+          variant="ghost"
+          onClick={() => {
+            const last = ladder.nodes[ladder.nodes.length - 1]
+            if (!last) return
+            onChange({
+              ...ladder,
+              nodes: [...ladder.nodes, { ...last, counts: { ...last.counts } }],
+            })
+          }}
+          disabled={ladder.nodes.length === 0}
+          title="Copy the last row so a long ladder is quick to capture"
+        >
+          <Copy className="h-4 w-4" />
+          Duplicate last
+        </Button>
+        <span className="ml-auto text-[11.5px] leading-4 text-slate-500">
+          {ladder.nodes.length} {ladder.nodes.length === 1 ? 'node' : 'nodes'} captured
+        </span>
       </div>
+
+      {ladder.nodes.length === 0 ? (
+        <p className="text-[11.5px] leading-4 text-slate-500">
+          No nodes yet. Add one row per reward step, or paste the whole ladder above; the player
+          can only target the nodes captured here.
+        </p>
+      ) : null}
 
       <div className="overflow-x-auto">
         <table className="w-full min-w-[760px] text-left text-xs">
