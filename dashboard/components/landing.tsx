@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
+import gsap from 'gsap'
+import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import { ArrowRight, ArrowUpRight, Menu, Moon, Sun, X } from 'lucide-react'
 import { beginDiscordSignIn, type SignInMode } from '@/lib/auth-actions'
 import { useTheme } from '@/lib/theme'
@@ -199,6 +201,40 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
   const { resolved, setTheme } = useTheme()
   const menuRef = useRef<HTMLDivElement>(null)
   const menuButtonRef = useRef<HTMLButtonElement>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+
+  // Landing-only motion: one hero entrance, one reveal per below-the-fold block.
+  // In-app routes never import GSAP. matchMedia keeps reduced-motion users static.
+  useEffect(() => {
+    const root = rootRef.current
+    if (!root) return
+    gsap.registerPlugin(ScrollTrigger)
+    const mm = gsap.matchMedia()
+    const ctx = gsap.context(() => {
+      mm.add('(prefers-reduced-motion: no-preference)', () => {
+        gsap.from('[data-hero]', {
+          y: 14,
+          opacity: 0,
+          duration: 0.65,
+          stagger: 0.08,
+          ease: 'power3.out',
+        })
+        gsap.utils.toArray<HTMLElement>('[data-reveal]').forEach((el) => {
+          gsap.from(el, {
+            y: 20,
+            opacity: 0,
+            duration: 0.7,
+            ease: 'power3.out',
+            scrollTrigger: { trigger: el, start: 'top 85%', once: true },
+          })
+        })
+      })
+    }, root)
+    return () => {
+      mm.revert()
+      ctx.revert()
+    }
+  }, [])
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -284,7 +320,7 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
   }
 
   return (
-    <div className="relative min-h-screen overflow-x-clip bg-ink-950 text-slate-200">
+    <div ref={rootRef} className="relative min-h-screen overflow-x-clip bg-ink-950 text-slate-200">
       <header className="sticky top-0 z-40 border-b border-white/[0.12] bg-ink-950">
         <div className="frame flex h-16 items-center justify-between gap-3">
           <Wordmark subtitle="War and maze alerts" />
@@ -398,14 +434,22 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
 
       <main id="main">
         {/* Hero: copy on the left, a live sample alert on the right */}
-        <section className="frame pb-12 pt-12 sm:pt-16 lg:pb-16">
+        <section className="frame pb-20 pt-16 sm:pt-24 lg:pb-28 lg:pt-28">
           <div className="grid items-center gap-10 lg:grid-cols-2 lg:gap-12">
             <div>
-              <p className="mono-label text-slate-400">Legends Assistant bot</p>
-              <h1 className="display mt-4 max-w-[20ch] text-[clamp(2.3rem,5vw,4rem)] text-slate-50">
+              <p data-hero className="mono-label text-slate-400">
+                Legends Assistant bot
+              </p>
+              <h1
+                data-hero
+                className="display display-tight mt-4 max-w-[22ch] text-[clamp(2.3rem,5vw,4rem)] text-slate-50"
+              >
                 Track Team Wars and maze alerts in Discord
               </h1>
-              <p className="mt-5 max-w-[52ch] text-[15px] leading-6 text-slate-400 sm:text-[16px]">
+              <p
+                data-hero
+                className="mt-5 max-w-[52ch] text-[15px] leading-6 text-slate-400 sm:text-[16px]"
+              >
                 The bot runs the 48-hour war board, tracks missing attacks, and DMs maze discount
                 and island skip alerts.
               </p>
@@ -419,7 +463,7 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
               ) : null}
             </div>
 
-            <aside className="surface p-5 sm:p-6">
+            <aside data-hero className="border border-white/[0.14] bg-ink-900 p-6 sm:p-8">
               <div className="flex items-center justify-between gap-3">
                 <p className="mono-label text-slate-500">Next alert</p>
                 <p className="mono-label text-accent-400">Sample</p>
@@ -445,9 +489,9 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
         {/* Two products, one panel at a time */}
         <section
           id="features"
-          className="frame scroll-mt-20 border-t border-white/[0.12] pb-16 pt-10 lg:pb-20"
+          className="frame scroll-mt-20 border-t border-white/[0.12] py-20 lg:py-28"
         >
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div data-reveal className="flex flex-wrap items-center justify-between gap-3">
             <div role="tablist" aria-label="Who it is for" className="flex gap-2">
               {tabs.map((entry) => (
                 <button
@@ -594,9 +638,9 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
         {/* Pricing: one billing toggle, one row of equal cards */}
         <section
           id="pricing"
-          className="frame scroll-mt-20 border-t border-white/[0.12] py-14 lg:py-16"
+          className="frame scroll-mt-20 border-t border-white/[0.12] py-20 lg:py-28"
         >
-          <div className="flex flex-wrap items-end justify-between gap-4">
+          <div data-reveal className="flex flex-wrap items-end justify-between gap-4">
             <div>
               <h2 className="display text-[clamp(2rem,4vw,3.2rem)] text-slate-50">Pricing</h2>
               <p className="mt-3 max-w-[52ch] text-[15px] leading-6 text-slate-400">
@@ -634,6 +678,7 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
           </div>
 
           <div
+            data-reveal
             className={`mt-5 grid gap-4 sm:grid-cols-2 ${
               cadence === 'month' ? 'lg:grid-cols-3' : 'lg:grid-cols-2'
             }`}
@@ -682,10 +727,12 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
         {/* Questions */}
         <section
           id="questions"
-          className="frame scroll-mt-20 border-t border-white/[0.12] py-14 lg:py-16"
+          className="frame scroll-mt-20 border-t border-white/[0.12] py-20 lg:py-28"
         >
-          <h2 className="display text-[clamp(2rem,4vw,3.2rem)] text-slate-50">Questions</h2>
-          <div className="mt-8 border-t border-white/[0.14]">
+          <h2 data-reveal className="display text-[clamp(2rem,4vw,3.2rem)] text-slate-50">
+            Questions
+          </h2>
+          <div data-reveal className="mt-8 border-t border-white/[0.14]">
             {FAQ.map((item) => (
               <details key={item.q} className="group border-b border-white/[0.08] py-4">
                 <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-[15px] font-medium text-slate-100">
@@ -706,8 +753,11 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
         </section>
 
         {/* Final call to action */}
-        <section className="frame border-t border-white/[0.12] py-14">
-          <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+        <section className="frame border-t border-white/[0.12] py-20 lg:py-28">
+          <div
+            data-reveal
+            className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between"
+          >
             <div>
               <h2 className="display text-[clamp(2rem,4vw,3.2rem)] text-slate-50">
                 Start tracking your team

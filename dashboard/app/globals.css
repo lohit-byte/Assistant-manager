@@ -487,6 +487,13 @@
     letter-spacing: -0.02em;
   }
 
+  /* Hero-scale headline: tighter than body-display, so the big sizes stay engineered
+     instead of airy. Only the public landing hero opts in. */
+  .display-tight {
+    letter-spacing: -0.03em;
+    line-height: 0.98;
+  }
+
   .rule {
     border-top: 1px solid var(--line);
   }
