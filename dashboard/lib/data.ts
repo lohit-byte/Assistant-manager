@@ -1346,6 +1346,14 @@ export interface GuildSummary {
   mazeWindows: MazeWindow[] | null
   aliasCount: number
   warningCount: number
+  /** Attack cap + excused policy, needed by the Overview's attendance maths. */
+  settings: WarSettings
+  /** Full alias rows so the Overview can fold name-only war entries into real players. */
+  aliases: Alias[]
+  /** The warning list, pending first, for the Overview's warning card. */
+  warnings: Warning[]
+  /** This war's audit rows: the per-player report timeline and the recent-reports table. */
+  warLogs: WarLog[]
 }
 
 export async function getGuildSummary(
@@ -1368,22 +1376,54 @@ export async function getGuildSummary(
         .maybeSingle()
         .then(res => res.data as War);
 
-  const [war, maze, mazeEvent, mazeSettings, aliases, warnings] = await Promise.allSettled([
-    warPromise,
-    getMazeSchedule(supabase, guildId),
-    getActiveMazeEvent(supabase),
-    getMazeSettings(supabase),
-    supabase.from('aliases').select('id', { count: 'exact', head: true }).eq('guild_id', guildId),
-    supabase.from('warnings').select('id', { count: 'exact', head: true }).eq('guild_id', guildId),
-  ])
+  // The war row decides which audit log to read, so it is resolved before the rest.
+  const war = await Promise.resolve(warPromise)
+    .then((value) => value ?? null)
+    .catch(() => null)
+
+  const [
+    maze,
+    mazeEvent,
+    mazeSettings,
+    aliasRows,
+    aliases,
+    warnings,
+    warningCount,
+    settings,
+    warLogs,
+  ] = await Promise.allSettled([
+      getMazeSchedule(supabase, guildId),
+      getActiveMazeEvent(supabase),
+      getMazeSettings(supabase),
+      listAliases(supabase, guildId),
+      supabase.from('aliases').select('id', { count: 'exact', head: true }).eq('guild_id', guildId),
+      listWarnings(supabase, guildId),
+      supabase.from('warnings').select('id', { count: 'exact', head: true }).eq('guild_id', guildId),
+      getWarSettings(supabase, guildId),
+      war && war.channel_id !== null && war.channel_id !== undefined
+        ? listWarLogs(supabase, String(war.channel_id), war.war_start ?? null, 60)
+        : Promise.resolve([] as WarLog[]),
+    ])
 
   return {
-    war: war.status === 'fulfilled' ? war.value : null,
+    war,
     maze: maze.status === 'fulfilled' ? maze.value : null,
     mazeEvent: mazeEvent.status === 'fulfilled' ? mazeEvent.value : null,
     mazeWindows:
       mazeSettings.status === 'fulfilled' ? mazeSettings.value.windows ?? null : null,
     aliasCount: aliases.status === 'fulfilled' ? aliases.value.count ?? 0 : 0,
-    warningCount: warnings.status === 'fulfilled' ? warnings.value.count ?? 0 : 0,
+    warningCount:
+      warningCount.status === 'fulfilled'
+        ? warningCount.value.count ?? 0
+        : warnings.status === 'fulfilled'
+          ? warnings.value.length
+          : 0,
+    settings:
+      settings.status === 'fulfilled'
+        ? settings.value
+        : { guild_id: guildId, attacks_required: DEFAULT_ATTACKS_REQUIRED, exempt_absent: true },
+    aliases: aliasRows.status === 'fulfilled' ? aliasRows.value : [],
+    warnings: warnings.status === 'fulfilled' ? warnings.value : [],
+    warLogs: warLogs.status === 'fulfilled' ? warLogs.value : [],
   }
 }
