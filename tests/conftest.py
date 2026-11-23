@@ -65,6 +65,12 @@ def clean_db():
         import database
         database._role_cache.clear()
         database._team_cache.clear()
+        database._roster_cache.clear()
+    except Exception:
+        pass
+    try:
+        import cogs.war as war_module
+        war_module.clear_ttl_cache()
     except Exception:
         pass
     yield DB

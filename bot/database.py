@@ -199,15 +199,12 @@ def get_team_by_channel(guild_id: int, channel_id: int):
     if channel_id is None:
         return None
     try:
-        res = supabase.table("teams").select("*").eq("guild_id", guild_id).execute()
+        res = (supabase.table("teams").select("*").eq("guild_id", guild_id)
+               .eq("war_channel_id", channel_id).limit(1).execute())
     except Exception as e:
         print(f"Team channel lookup failed: {e}")
         return None
-    for team in res.data or []:
-        war_channel = team.get("war_channel_id")
-        if war_channel is not None and str(channel_id) == str(war_channel):
-            return team
-    return None
+    return res.data[0] if res.data else None
 
 
 def get_team_by_name(guild_id: int, name: str):
@@ -302,7 +299,8 @@ def scrub_war_player(guild_id: int, channel_id, discord_id: int, names=None) -> 
     try:
         res = supabase.table("wars").select(
             "channel_id, missing_list, absent_list").eq(
-            "channel_id", channel_id).eq("is_active", True).execute()
+            "channel_id", channel_id).eq("guild_id", guild_id).eq(
+            "is_active", True).execute()
     except Exception as e:
         print(f"Team leave war cleanup lookup failed: {e}")
         return
@@ -322,7 +320,7 @@ def scrub_war_player(guild_id: int, channel_id, discord_id: int, names=None) -> 
             continue
         supabase.table("wars").update({
             "missing_list": missing, "absent_list": absent,
-        }).eq("channel_id", war["channel_id"]).execute()
+        }).eq("channel_id", war["channel_id"]).eq("guild_id", guild_id).execute()
 
 
 def set_team_player(guild_id: int, team_id, discord_id: int) -> list:
@@ -435,7 +433,7 @@ def get_team_role_id(guild_id: int, channel_id: int):
     try:
         res = supabase.table("teams").select(
             "war_channel_id, team_role_id"
-        ).eq("guild_id", guild_id).execute()
+        ).eq("guild_id", guild_id).eq("war_channel_id", channel_id).execute()
         for team in res.data or []:
             if str(team.get("war_channel_id")) == str(channel_id):
                 role_id = team.get("team_role_id")
@@ -492,7 +490,7 @@ def _migrate_war_names(guild_id: int, old: str, new: str) -> None:
                 "missing_list": missing,
                 "absent_list": absent,
                 "missing_excluded": excluded,
-            }).eq("channel_id", war["channel_id"]).execute()
+            }).eq("channel_id", war["channel_id"]).eq("guild_id", guild_id).execute()
         except Exception as e:
             print(f"Alias war-data migration failed for channel {war.get('channel_id')}: {e}")
 
@@ -544,7 +542,7 @@ def prune_departed_aliases(guild_id: int, present_ids) -> list:
             continue
         supabase.table("wars").update({
             "missing_list": missing, "absent_list": absent,
-        }).eq("channel_id", war["channel_id"]).execute()
+        }).eq("channel_id", war["channel_id"]).eq("guild_id", guild_id).execute()
     return sorted(gone_names)
 
 

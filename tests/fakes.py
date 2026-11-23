@@ -113,7 +113,7 @@ class _Query:
 
     def upsert(self, payload, on_conflict=None, ignore_duplicates=False):
         self.op = "upsert"
-        self.payload = dict(payload)
+        self.payload = list(payload) if isinstance(payload, list) else dict(payload)
         self.on_conflict = on_conflict
         self.ignore_duplicates = ignore_duplicates
         return self
@@ -170,6 +170,23 @@ class _Query:
                         f'FK violation: {table}.{col}={row[col]} missing in {parent}'
                     )
 
+    def _upsert_one(self, rows, payload):
+        conflict = [c.strip() for c in (self.on_conflict or "").split(",") if c.strip()]
+        existing = None
+        if conflict and all(c in payload for c in conflict):
+            for row in rows:
+                if all(str(row.get(c)) == str(payload.get(c)) for c in conflict):
+                    existing = row
+                    break
+        if existing is not None:
+            if self.ignore_duplicates:
+                return _Resp([])
+            existing.update(payload)
+            return _Resp([dict(existing)])
+        self._check_fk(payload)
+        rows.append(dict(payload))
+        return _Resp([dict(payload)])
+
     def execute(self):
         rows = self.db.rows(self.name)
         self.db.calls.append((self.name, self.op, self.payload))
@@ -194,6 +211,14 @@ class _Query:
             return _Resp([dict(r) for r in res])
 
         if self.op == "insert":
+            if isinstance(self.payload, list):
+                out = []
+                for item in self.payload:
+                    self._check_fk(item)
+                    row = dict(item)
+                    rows.append(row)
+                    out.append(dict(row))
+                return _Resp(out)
             self._check_fk(self.payload)
             row = dict(self.payload)
             rows.append(row)
@@ -205,22 +230,12 @@ class _Query:
             return _Resp([dict(r) for r in matched])
 
         if self.op == "upsert":
-            conflict = [c.strip() for c in (self.on_conflict or "").split(",") if c.strip()]
-            existing = None
-            if conflict and all(c in self.payload for c in conflict):
-                for row in rows:
-                    if all(str(row.get(c)) == str(self.payload.get(c)) for c in conflict):
-                        existing = row
-                        break
-            if existing is not None:
-                if self.ignore_duplicates:
-                    return _Resp([])
-                existing.update(self.payload)
-                return _Resp([dict(existing)])
-            self._check_fk(self.payload)
-            row = dict(self.payload)
-            rows.append(row)
-            return _Resp([dict(row)])
+            if isinstance(self.payload, list):
+                out = []
+                for item in self.payload:
+                    out.extend(self._upsert_one(rows, dict(item)).data)
+                return _Resp(out)
+            return self._upsert_one(rows, dict(self.payload))
 
         if self.op == "delete":
             for row in list(matched):
@@ -363,6 +378,7 @@ class FakeGuild:
         self.system_channel = None
         self.member_count = 1
         self.roles = []
+        self.chunked = True  # member cache complete, like a chunked real guild
         self.default_role = FakeRole(0, "@everyone")
         self._channels = {}
 

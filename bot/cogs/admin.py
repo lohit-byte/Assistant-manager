@@ -97,6 +97,12 @@ class Admin(commands.Cog):
             return await ctx.send(embed=embed)
 
         if action in ("prune", "clean"):
+            # An incomplete member cache would look like "everyone left" and
+            # delete valid aliases: refuse instead.
+            if not getattr(ctx.guild, "chunked", False):
+                return await ctx.send(
+                    "❌ This server's member list isn't loaded yet, so I can't tell "
+                    "who left. Try `!alias prune` again in a moment.")
             present = {member.id for member in ctx.guild.members}
             try:
                 removed = await asyncio.to_thread(

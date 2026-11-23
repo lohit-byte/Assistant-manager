@@ -1846,13 +1846,21 @@ def test_custom_attack_count_sets_exact_total(clean_db):
     assert any("4/6" in text for text in interaction.texts)
 
 
-def test_custom_attack_count_is_capped_and_can_correct_down(clean_db):
+def test_custom_attack_count_above_the_war_maximum_is_rejected(clean_db):
+    # A count past a war's maximum is a typo, not a report: reject it instead of
+    # silently crediting a full set of 6.
     db = clean_db
     interaction = _button_setup(db, {})
     run(war_cog()._handle_attack_press(interaction, count=99))
-    assert db.one("wars", channel_id=CHANNEL)["attack_counts"] == {"sam": 6}
-    assert db.one("wars", channel_id=CHANNEL)["missing_list"] == []
 
+    war = db.one("wars", channel_id=CHANNEL)
+    assert war["attack_counts"] == {}
+    assert db.rows("war_logs") == []
+    assert any("only allows 6" in text for text in interaction.texts)
+
+
+def test_custom_attack_count_can_correct_down(clean_db):
+    db = clean_db
     interaction = _button_setup(db, {"sam": 6}, missing=False)
     run(war_cog()._handle_attack_press(interaction, count=2))
     war = db.one("wars", channel_id=CHANNEL)

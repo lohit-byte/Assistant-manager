@@ -32,7 +32,12 @@ from absence_logic import (
     parse_absence_message,
     prune_ended,
 )
-from database import check_premium_status, supabase
+from database import (
+    check_premium_status,
+    get_team_by_channel,
+    get_team_players,
+    supabase,
+)
 
 # How long the configured absence channel id is cached per guild. Watching a
 # busy server must not run a database read for every message it sees.
@@ -192,13 +197,53 @@ class AbsenceWatcher(commands.Cog):
             print(f"Active war lookup failed for guild {guild_id}: {e}")
             return []
 
+    async def _war_scopes(self, guild_id, wars):
+        """Map each active war channel to its team's roster ids.
+
+        ``None`` means a legacy guild with no teams at all: the war is unscoped
+        and keeps the old behaviour. An empty set means a multi-team guild whose
+        war channel is not linked to a team (a manual channel): absences are not
+        auto-applied there.
+        """
+        try:
+            res = await asyncio.to_thread(
+                lambda: supabase.table("teams").select("id")
+                .eq("guild_id", guild_id).limit(1).execute())
+            has_teams = bool(res.data)
+        except Exception as e:
+            print(f"Team lookup failed for guild {guild_id}: {e}")
+            has_teams = True  # fail closed: never spray across teams
+        scopes = {}
+        for war in wars:
+            channel_id = war.get("channel_id")
+            if not has_teams:
+                scopes[channel_id] = None
+                continue
+            team = await asyncio.to_thread(
+                get_team_by_channel, guild_id, channel_id)
+            if not team:
+                scopes[channel_id] = set()
+                continue
+            roster = await asyncio.to_thread(
+                get_team_players, guild_id, team.get("id"))
+            scopes[channel_id] = {str(i) for i in roster}
+        return scopes
+
     async def _write_entries(self, guild_id, entries):
-        """Save the dated entries to every active war: ``(war_count, failed)``."""
+        """Save the dated entries to the active war of the player's own team."""
         written, failed = 0, False
-        for war in await self._active_wars(guild_id):
+        wars = await self._active_wars(guild_id)
+        scopes = await self._war_scopes(guild_id, wars)
+        for war in wars:
+            roster = scopes.get(war.get("channel_id"))
+            mine = (entries if roster is None
+                    else [e for e in entries
+                          if e.get("id") is not None and str(e.get("id")) in roster])
+            if not mine:
+                continue
             absent = prune_ended(_normalise(war.get("absent_list")))
             missing = _normalise(war.get("missing_list"))
-            for entry in entries:
+            for entry in mine:
                 absent = merge_absence(absent, entry)
                 # Only a period that is running excuses the player right now: a
                 # future-dated post must not clear them from the current list
@@ -251,8 +296,9 @@ class AbsenceWatcher(commands.Cog):
                         f"🏖️ Excused **{name}**: {format_period(entry)}")
             else:
                 lines.append(
-                    "ℹ️ No active war right now, so this absence wasn't saved. "
-                    "Post it again once a war starts.")
+                    "ℹ️ No active war for your team right now, so this absence "
+                    "was saved to the post but not applied yet. It applies once "
+                    "your team's war is active; edit the post to retry.")
         if result["failed"]:
             lines.append(
                 "❌ Some active wars couldn't be updated — post again or check "

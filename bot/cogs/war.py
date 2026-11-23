@@ -93,6 +93,9 @@ ATTACK_STARTED_MARK = "Attack phase started"
 # An ML war gives a player at most 6 attacks, so a requirement above 6 can never
 # be met and would put the whole roster on the missing list forever.
 MAX_REQUIRED_ATTACKS = 6
+# Whole numbers only: str.isdigit() accepts characters int() rejects ("²"), and
+# a count past a war's maximum is a typo, not a report.
+DIGITS_RE = re.compile(r"[0-9]{1,3}")
 # The war-end timestamp a reminder's embed carries; used to spot old reminders.
 WAR_END_TS_RE = re.compile(r"War ends:[*\s]*<t:(\d+):R>")
 
@@ -276,6 +279,21 @@ def _without_exclusion(war, *names):
             if _entry_name(item) not in wanted]
 
 
+def drop_foreign_entries(entries, roster_ids):
+    """Drop list entries whose Discord id is not on this team's roster.
+
+    Absences used to be written into every active war of a guild; this is the
+    clean-up for rows already polluted. Entries without an id (legacy manual
+    entries) are kept because they cannot be attributed.
+    """
+    if not roster_ids:
+        return list(entries or [])
+    roster = {str(i) for i in roster_ids}
+    return [entry for entry in entries or []
+            if not (isinstance(entry, dict) and entry.get("id") is not None
+                    and str(entry.get("id")) not in roster)]
+
+
 def join_names(items, limit=1000):
     """Sorted, de-duplicated, comma-separated display list (clipped to ``limit``)."""
     text = ", ".join(_entry_label(i) for i in _sort_entries(items))
@@ -294,7 +312,8 @@ def format_alias_lines(entries, limit=1000, display=None):
     total = len(ordered)
     lines, shown = [], 0
     for entry in ordered:
-        label = (display or {}).get(_entry_name(entry)) or _entry_label(entry)
+        label = ((display or {}).get(_entry_name(entry))
+                 or discord.utils.escape_mentions(_entry_label(entry)))
         candidate = "\n".join(lines + [f"• {label}"])
         if len(candidate) > limit:
             break
@@ -310,6 +329,24 @@ def format_alias_lines(entries, limit=1000, display=None):
             return "\n".join(lines + [footer]), shown
         return footer[:limit], shown
     return "\n".join(lines), shown
+
+
+def split_lines(text, limit=1500):
+    """Split a bullet list into messages that each fit ``limit`` characters.
+
+    Pure: every chunk is within ``limit`` and ``split_lines(text) `` rejoins to
+    the original. A single over-long line is kept whole (never truncated).
+    """
+    chunks, current = [], ""
+    for line in (text or "").split("\n"):
+        if current and len(current) + 1 + len(line) > limit:
+            chunks.append(current)
+            current = line
+        else:
+            current = f"{current}\n{line}" if current else line
+    if current:
+        chunks.append(current)
+    return chunks
 
 
 def reconcile_missing(war, aliases, roster_ids=(), required=6, exempt_absent=True,
@@ -586,9 +623,20 @@ def fmt_td(td):
     minutes, _ = divmod(remainder, 60)
     return f"{hours}h {minutes}m"
 
-async def get_war(channel_id):
+async def get_war(channel_id, guild_id=None):
+    """The war row for a channel; a row owned by another guild counts as absent.
+
+    The bot uses the service role, which bypasses RLS, so tenant isolation is
+    enforced by these filters alone. ``wars.channel_id`` is globally unique but
+    ``teams.war_channel_id`` is editable, so a channel id from another server can
+    reach this lookup.
+    """
     res = await asyncio.to_thread(supabase.table("wars").select("*").eq("channel_id", channel_id).limit(1).execute)
     war = res.data[0] if res.data else None
+    if (war and guild_id is not None and war.get("guild_id") is not None
+            and str(war["guild_id"]) != str(guild_id)):
+        print(f"Ignoring war {channel_id}: belongs to guild {war['guild_id']}, not {guild_id}")
+        return None
     if war:
         # Rows written by older versions store plain alias strings in these
         # lists; every command below assumes the {"name": ...} shape.
@@ -597,8 +645,96 @@ async def get_war(channel_id):
         war["missing_excluded"] = _normalise_entries(war.get("missing_excluded"))
     return war
 
+
+async def update_war(channel_id, guild_id, patch, only_active=False):
+    """Write a ``wars`` row only when BOTH channel and guild match.
+
+    Every ``wars`` write goes through here: a channel id alone is not proof the
+    row belongs to the guild that asked for the change. ``only_active`` adds the
+    ``is_active = true`` compare-and-set used to claim a war close.
+
+    A legacy row created before guild scoping can have ``guild_id`` NULL. Such a
+    row matches only itself: the write is retried and backfills the guild, so a
+    live war is not frozen by the new filter and can never be touched by a
+    different server.
+    """
+    query = supabase.table("wars").update(patch).eq("channel_id", channel_id)
+    if guild_id is not None:
+        query = query.eq("guild_id", guild_id)
+    if only_active:
+        query = query.eq("is_active", True)
+    res = await asyncio.to_thread(query.execute)
+    if res.data or guild_id is None:
+        return res
+    try:
+        check = await asyncio.to_thread(
+            supabase.table("wars").select("guild_id")
+            .eq("channel_id", channel_id).limit(1).execute)
+        if not check.data or check.data[0].get("guild_id") is not None:
+            return res  # belongs to another guild: never touch it
+        legacy = supabase.table("wars").update(
+            {**patch, "guild_id": guild_id}).eq("channel_id", channel_id)
+        if only_active:
+            legacy = legacy.eq("is_active", True)
+        return await asyncio.to_thread(legacy.execute)
+    except Exception as e:
+        print(f"Legacy war backfill failed for channel {channel_id}: {e}")
+        return res
+
+# Short-lived process caches for values every 20s updater tick reads. Keys always
+# include the guild (and channel for team-level settings) so tenants never mix.
+_ttl_cache = {}
+
+
+def clear_ttl_cache(*keys):
+    """Drop cached premium/settings values (all of them when called bare)."""
+    if not keys:
+        _ttl_cache.clear()
+        return
+    for key in keys:
+        _ttl_cache.pop(key, None)
+
+
+async def _fetch_all(builder, step=1000):
+    """Read every row of a guild-scoped query; PostgREST stops at 1000 rows."""
+    rows, start = [], 0
+    while True:
+        query = builder()
+        has_range = hasattr(query, "range")
+        if has_range:
+            query = query.range(start, start + step - 1)
+        res = await asyncio.to_thread(query.execute)
+        data = list(res.data or [])
+        rows.extend(data)
+        if not has_range or len(data) < step:
+            return rows
+        start += step
+
+
+async def _cached(key, ttl, fetch):
+    hit = _ttl_cache.get(key)
+    now = time.monotonic()
+    if hit is not None and now - hit[0] < ttl:
+        return hit[1]
+    value = await fetch()
+    _ttl_cache[key] = (now, value)
+    return value
+
+
+async def premium_ok(guild_id):
+    """``check_premium_status`` cached for one updater tick's worth of calls."""
+    return await _cached(("premium", guild_id), 60,
+                         lambda: asyncio.to_thread(check_premium_status, guild_id))
+
+
 async def get_settings(guild_id, channel_id=None):
     """War rules for a channel: the team's settings win over the server defaults."""
+    return await _cached(
+        ("settings", guild_id, channel_id), 15,
+        lambda: _fetch_settings(guild_id, channel_id))
+
+
+async def _fetch_settings(guild_id, channel_id=None):
     res = await asyncio.to_thread(supabase.table("war_settings").select("*").eq("guild_id", guild_id).limit(1).execute)
     settings = {"attacks_required": 6, "exempt_absent": True, "team": None}
     if res.data:
@@ -634,38 +770,77 @@ async def check_team_limit(guild_id):
     return len(active.data) < max_teams, plan, max_teams
 
 
-def apply_attack(war, alias, delta, required, player_names=None):
-    """Apply one attack report to a war row.
+def set_player_total(war, alias, discord_id, names, new_total, required,
+                     window_open):
+    """Set one player's attack total; the single write path for every report.
 
-    Pure: returns ``(attack_counts, missing_list)``. The total is capped at
-    ``required`` and floored at 0, and the alias is dropped from the missing
-    list once it reaches the requirement. Missing entries are never re-added
-    here (that is the staff undo path); adding twice therefore removes once.
+    Pure: returns ``(attack_counts, missing_list, old_total)``. The player's
+    other count keys (second aliases, or a label left over from a rename made
+    directly in Supabase) are folded into the canonical alias so one player
+    keeps one total. Entries are matched by Discord id as well as name, so a
+    list row that still carries an old alias label is removed too.
 
-    ``player_names`` lists the player's other count keys (other aliases, or a
-    label left over from a rename made in Supabase): they are folded into the
-    reported alias so one player keeps one canonical count.
+    The missing list is taken off when the total reaches the requirement. A
+    lower total puts the player back on it only while ``window_open`` (the staff
+    undo path passes ``False``), never while they are excused.
     """
-    name = (alias or "").strip().lower()
-    counts = dict(war.get("attack_counts") or {})
-    missing = [dict(m) if isinstance(m, dict) else m for m in (war.get("missing_list") or [])]
-    if not name:
-        return counts, missing
+    key = (alias or "").strip().lower()
+    mine_names = {(str(name).strip().lower()) for name in (names or ()) if str(name).strip()}
+    mine_names.add(key)
+    counts = {str(k).strip().lower(): int(v or 0)
+              for k, v in (war.get("attack_counts") or {}).items()}
+    old_total = sum(counts.get(name, 0) for name in mine_names)
+    for name in mine_names:
+        counts.pop(name, None)
     try:
         cap = max(0, int(required or 0))
     except (TypeError, ValueError):
         cap = 0
-    folded = 0
-    for other in {str(item).strip().lower() for item in player_names or ()} - {name}:
-        if other:
-            folded += int(counts.pop(other, 0) or 0)
-    current = int(counts.get(name) or 0) + folded
-    new_total = max(0, current + int(delta))
+    try:
+        target = max(0, int(new_total))
+    except (TypeError, ValueError):
+        target = 0
     if cap:
-        new_total = min(new_total, cap)
-    counts[name] = new_total
-    if cap and new_total >= cap:
-        missing = [entry for entry in missing if _entry_name(entry) != name]
+        target = min(target, cap)
+    counts[key] = target
+
+    def mine(entry):
+        return (_entry_name(entry) in mine_names or (
+            discord_id is not None and isinstance(entry, dict)
+            and entry.get("id") is not None
+            and str(entry.get("id")) == str(discord_id)))
+
+    missing = [dict(entry) if isinstance(entry, dict) else entry
+               for entry in _normalise_entries(war.get("missing_list"))]
+    excused = any(mine(entry) for entry in _normalise_entries(war.get("absent_list"))
+                  if is_active(entry))
+    if cap and target >= cap:
+        missing = [entry for entry in missing if not mine(entry)]
+    elif cap and window_open and not excused and not any(mine(entry) for entry in missing):
+        row = {"name": key}
+        if discord_id is not None:
+            row["id"] = discord_id
+        missing.append(row)
+    return counts, _sort_entries(missing), old_total
+
+
+def apply_attack(war, alias, delta, required, player_names=None):
+    """Apply one attack delta to a war row (pure, legacy-compatible wrapper).
+
+    Returns ``(attack_counts, missing_list)``. Missing entries are never
+    re-added here: the button and text paths pass ``window_open`` explicitly.
+    """
+    name = (alias or "").strip().lower()
+    if not name:
+        return (dict(war.get("attack_counts") or {}),
+                [dict(entry) if isinstance(entry, dict) else entry
+                 for entry in (war.get("missing_list") or [])])
+    names = {name} | {str(item).strip().lower() for item in player_names or () if str(item).strip()}
+    existing = {str(k).strip().lower(): int(v or 0)
+                for k, v in (war.get("attack_counts") or {}).items()}
+    old_total = sum(existing.get(n, 0) for n in names)
+    counts, missing, _old = set_player_total(
+        war, alias, None, player_names, old_total + int(delta), required, False)
     return counts, missing
 
 
@@ -717,7 +892,7 @@ class CustomAttackModal(discord.ui.Modal, title="How many attacks?"):
 
     async def on_submit(self, interaction):
         raw = (self.amount.value or "").strip()
-        if not raw.isdigit():
+        if not DIGITS_RE.fullmatch(raw):
             if self.cog is not None:
                 await self.cog._reply_ephemeral(
                     interaction, "❌ Enter a whole number, e.g. `4`.")
@@ -826,6 +1001,13 @@ class WarTracker(commands.Cog):
         self.done_replies = {}  
         self.locks = defaultdict(asyncio.Lock)
         self.board_locks = defaultdict(asyncio.Lock)
+        # Serializes start_timer only: it calls _sync_missing (which takes the
+        # channel lock), so it must not use the same non-reentrant lock.
+        self.start_locks = defaultdict(asyncio.Lock)
+        # (channel_id, user_id) -> last "how many attacks?" prompt message.
+        self.pending_prompts = {}
+        # (channel_id, ping_key) -> failed reminder attempts (capped).
+        self.ping_failures = {}
         self.board_updated = {}
         self._warning_ping_task = None
         # Last time each war channel's missing list was reconciled with its roster.
@@ -848,7 +1030,7 @@ class WarTracker(commands.Cog):
 
     async def cog_load(self):
         self.register_persistent_views()
-        self.bot.loop.create_task(self.restore_events())
+        self._restore_task = asyncio.create_task(self.restore_events())
         self._warning_ping_task = asyncio.create_task(self._warning_ping_loop())
 
     def cog_unload(self):
@@ -861,28 +1043,42 @@ class WarTracker(commands.Cog):
     async def restore_events(self):
         await self.bot.wait_until_ready()
         try:
-            res = await asyncio.to_thread(supabase.table("wars").select("*").eq("is_active", True).execute)
-            now = datetime.now(timezone.utc)
-            for war in res.data:
+            res = await asyncio.to_thread(
+                supabase.table("wars").select("*").eq("is_active", True).execute)
+        except Exception as e:
+            print(f"Error restoring wars: {e}")
+            return
+        now = datetime.now(timezone.utc)
+        for war in res.data or []:
+            channel_id = war.get("channel_id")
+            try:
                 start = to_utc(war.get("war_start"))
-                channel = self.bot.get_channel(war.get("channel_id"))
-                if not start or not channel:
+                if not start:
+                    continue
+                channel = self.bot.get_channel(channel_id)
+                if channel is None:
+                    channel = await self.bot.fetch_channel(channel_id)
+                # A war row must belong to the guild that owns the channel: a
+                # stale row from another server must never be resumed here.
+                channel_guild_id = getattr(getattr(channel, "guild", None), "id", None)
+                if war.get("guild_id") is not None and str(war["guild_id"]) != str(channel_guild_id):
+                    print(f"Skipping war {channel_id}: guild mismatch")
                     continue
 
                 current = phase_at(start, now)
                 if current == "ended":
-                    await self.finish_war(war["channel_id"], channel)
-                    continue
-
+                    # finish_war returns False on a transient failure: keep the
+                    # war active and let the updater retry every 60s.
+                    if await self.finish_war(channel_id, channel):
+                        continue
                 # Do not advance the stored phase here: status_updater detects the
                 # defence -> attack switch, records it and announces it, so the
                 # announcement is not lost when the bot was offline at the switch.
-
-                self.status_tasks[war["channel_id"]] = asyncio.create_task(
-                    self.status_updater(war["channel_id"], channel)
+                self.status_tasks[channel_id] = asyncio.create_task(
+                    self.status_updater(channel_id, channel)
                 )
-        except Exception as e:
-            print(f"Error restoring wars: {e}")
+            except Exception as e:
+                print(f"Could not restore war in {channel_id}: {e}")
 
     @commands.command(name="war")
     @commands.guild_only()
@@ -928,6 +1124,7 @@ class WarTracker(commands.Cog):
                     await asyncio.to_thread(
                         supabase.table("teams").update({"attacks_required": value})
                         .eq("id", team["id"]).execute)
+                    clear_ttl_cache(("settings", ctx.guild.id, ctx.channel.id))
                     return await ctx.send(
                         f"✅ Required attacks for **{team.get('name')}** updated to **{value}**.")
                 if not await is_staff_member(ctx.author):
@@ -936,6 +1133,8 @@ class WarTracker(commands.Cog):
                     supabase.table("war_settings").upsert(
                         {"guild_id": ctx.guild.id, "attacks_required": value},
                         on_conflict="guild_id").execute)
+                clear_ttl_cache(("settings", ctx.guild.id, ctx.channel.id),
+                                ("settings", ctx.guild.id, None))
                 return await ctx.send(
                     f"✅ Server default required attacks updated to **{value}**.")
             if subaction in ("exempt", "absence", "absent"):
@@ -949,6 +1148,7 @@ class WarTracker(commands.Cog):
                     await asyncio.to_thread(
                         supabase.table("teams").update({"exempt_absent": enabled})
                         .eq("id", team["id"]).execute)
+                    clear_ttl_cache(("settings", ctx.guild.id, ctx.channel.id))
                     state = "exempt" if enabled else "counted as missing"
                     return await ctx.send(
                         f"✅ Absent players for **{team.get('name')}** are now **{state}**.")
@@ -958,6 +1158,8 @@ class WarTracker(commands.Cog):
                     supabase.table("war_settings").upsert(
                         {"guild_id": ctx.guild.id, "exempt_absent": enabled},
                         on_conflict="guild_id").execute)
+                clear_ttl_cache(("settings", ctx.guild.id, ctx.channel.id),
+                                ("settings", ctx.guild.id, None))
                 state = "exempt" if enabled else "counted as missing"
                 return await ctx.send(
                     f"✅ Server default: absent players are now **{state}**.")
@@ -1002,26 +1204,40 @@ class WarTracker(commands.Cog):
             return [], set(), None, 0, False
 
         try:
-            res = await asyncio.to_thread(
+            alias_rows_raw = await _fetch_all(
                 lambda: supabase.table("aliases")
                 .select("alias_name, discord_id")
-                .eq("guild_id", guild_id).execute())
+                .eq("guild_id", guild_id))
             aliases_ok = True
         except Exception as e:
             print(f"Alias lookup failed for channel {channel_id}: {e}")
-            res = None
+            alias_rows_raw = []
             aliases_ok = False
+        roster_str = {str(i) for i in roster}
         alias_rows = [
-            row for row in (res.data if res else []) or []
-            if not roster or str(row.get("discord_id")) in {str(i) for i in roster}
+            row for row in alias_rows_raw
+            if not roster or str(row.get("discord_id")) in roster_str
         ]
         owners = {str(row.get("discord_id")) for row in alias_rows
                   if row.get("discord_id") is not None}
         skipped = len({str(i) for i in roster} - owners)
         return alias_rows, roster, team, skipped, aliases_ok
 
-    async def _sync_missing(self, guild_id, channel_id, war=None, required=None,
-                            exempt_absent=None, persist=True, force=False):
+    async def _sync_missing(self, guild_id, channel_id, war=None, **kwargs):
+        """Reconcile under the channel lock (reports may be writing meanwhile).
+
+        Button and text reports hold the same lock; the 60s sync used to run
+        unlocked and could persist a list computed before a just-finished report,
+        wiping it. No caller holds the lock today, and ``asyncio.Lock`` is not
+        reentrant, so keep it that way.
+        """
+        async with self.locks[channel_id]:
+            fresh = await get_war(channel_id, guild_id)
+            return await self._sync_missing_locked(
+                guild_id, channel_id, fresh or war, **kwargs)
+
+    async def _sync_missing_locked(self, guild_id, channel_id, war=None, required=None,
+                                   exempt_absent=None, persist=True, force=False):
         """Reconcile the war's missing list with who still owes attacks.
 
         The list is silent until the last :data:`MISSING_WINDOW` of the war:
@@ -1035,7 +1251,7 @@ class WarTracker(commands.Cog):
         absence is over. Returns ``(entries, skipped, team)``.
         """
         if war is None:
-            war = await get_war(channel_id)
+            war = await get_war(channel_id, guild_id)
         if not war:
             return [], 0, None
         now = datetime.now(timezone.utc)
@@ -1047,9 +1263,7 @@ class WarTracker(commands.Cog):
 
         async def _persist(update):
             try:
-                await asyncio.to_thread(
-                    supabase.table("wars").update(update)
-                    .eq("channel_id", channel_id).execute)
+                await update_war(channel_id, guild_id, update)
                 war.update(update)
                 return True
             except Exception as e:
@@ -1079,6 +1293,14 @@ class WarTracker(commands.Cog):
 
         alias_rows, roster, team, skipped, aliases_ok = await self._missing_universe(
             guild_id, channel_id)
+        if roster and aliases_ok:
+            # Absences written before team scoping can belong to another team:
+            # a row on this board whose id is not on this roster is pollution.
+            kept_absent = drop_foreign_entries(absent_kept, roster)
+            if kept_absent != absent_kept:
+                absent_kept = kept_absent
+                absent_changed = True
+                war = {**war, "absent_list": absent_kept}
         if not aliases_ok:
             # Never rewrite a war on a failed/unscoped alias read: that would
             # strip ids from the stored list (and duplicate them on recovery).
@@ -1111,139 +1333,154 @@ class WarTracker(commands.Cog):
                 "of the war.")
 
     async def start_timer(self, ctx, phase, time_str):
-        td = parse_time(time_str)
-        if not td: return await ctx.send("❌ Invalid time. Use `20h` or `1h30m`.")
-        if td > PHASE: return await ctx.send("❌ Time left in a phase cannot exceed 24 hours.")
+        async with self.start_locks[ctx.channel.id]:
+            td = parse_time(time_str)
+            if not td: return await ctx.send("❌ Invalid time. Use `20h` or `1h30m`.")
+            if td > PHASE: return await ctx.send("❌ Time left in a phase cannot exceed 24 hours.")
 
-        now = datetime.now(timezone.utc)
-        existing_war = await get_war(ctx.channel.id)
+            now = datetime.now(timezone.utc)
+            existing_war = await get_war(ctx.channel.id, ctx.guild.id)
+            # A row can exist for this channel under another guild when a staff member
+            # pointed a team at another server's channel id. Never upsert over it.
+            try:
+                raw = await asyncio.to_thread(
+                    supabase.table("wars").select("guild_id")
+                    .eq("channel_id", ctx.channel.id).limit(1).execute)
+                owner = raw.data[0].get("guild_id") if raw.data else None
+                if owner is not None and str(owner) != str(ctx.guild.id):
+                    return await ctx.send(
+                        "❌ This channel is registered to another server. Contact support.")
+            except Exception as e:
+                print(f"War owner lookup failed for channel {ctx.channel.id}: {e}")
 
-        # A war row can still be is_active=True when its 48h timeline already
-        # ended (the bot was offline at the end). Finish that war first so its
-        # final missing list is announced/persisted, then start a fresh war
-        # instead of re-basing the finished one's clock and lists.
-        if (existing_war and existing_war.get("is_active")
-                and phase_at(to_utc(existing_war.get("war_start")), now) == "ended"):
-            if not await self.finish_war(ctx.channel.id, ctx.channel):
-                return await ctx.send(
-                    "❌ Could not close the previous war (database error), so no new "
-                    "war was started. Try again in a moment.")
-            existing_war = await get_war(ctx.channel.id)
+            # A war row can still be is_active=True when its 48h timeline already
+            # ended (the bot was offline at the end). Finish that war first so its
+            # final missing list is announced/persisted, then start a fresh war
+            # instead of re-basing the finished one's clock and lists.
+            if (existing_war and existing_war.get("is_active")
+                    and phase_at(to_utc(existing_war.get("war_start")), now) == "ended"):
+                if not await self.finish_war(ctx.channel.id, ctx.channel):
+                    return await ctx.send(
+                        "❌ Could not close the previous war (database error), so no new "
+                        "war was started. Try again in a moment.")
+                existing_war = await get_war(ctx.channel.id, ctx.guild.id)
 
-        if not existing_war or not existing_war.get("is_active"):
-            allowed, plan, max_teams = await check_team_limit(ctx.guild.id)
-            if not allowed:
-                plan_name = PLAN_NAMES.get(plan, "current")
-                return await ctx.send(
-                    f"❌ **Team limit reached!** Your **{plan_name}** plan allows "
-                    f"**{max_teams}** active team(s). Upgrade on the dashboard to add more.")
+            if not existing_war or not existing_war.get("is_active"):
+                allowed, plan, max_teams = await check_team_limit(ctx.guild.id)
+                if not allowed:
+                    plan_name = PLAN_NAMES.get(plan, "current")
+                    return await ctx.send(
+                        f"❌ **Team limit reached!** Your **{plan_name}** plan allows "
+                        f"**{max_teams}** active team(s). Upgrade on the dashboard to add more.")
 
-        # The war timeline is fixed: defence 24h -> attack 24h. The command argument
-        # is the time left in the phase the staff member names, so the war start is
-        # back-dated accordingly (works even if tracking begins mid-war).
-        if phase in DEFENCE:
-            war_start = now + td - PHASE
-        else:
-            war_start = now + td - WAR
-
-        current_phase = phase_at(war_start, now)
-        war_end = war_start + WAR
-
-        try:
-            war_data = {
-                "guild_id": ctx.guild.id,
-                "channel_id": ctx.channel.id,
-                "war_start": war_start.isoformat(),
-                "phase": current_phase,
-                "is_active": True,
-            }
-            fresh_war = not existing_war or not existing_war.get("is_active")
-            if fresh_war:
-                # The missing list stays silent until the last 12h of the war:
-                # a fresh war never seeds the roster. If tracking starts inside
-                # that window, the sync below fills it straight away.
-                war_data["missing_list"] = []
-                war_data["missing_excluded"] = []
-                war_data["absent_list"] = []
-                war_data["attack_counts"] = {}
-                war_data["status_message_id"] = None
-                # A team's channel keeps its role across wars: the staff member
-                # configured it once for this channel, not for one war. An
-                # existing wars.team_role_id still wins; a fresh channel falls
-                # back to the team settings (configured from the dashboard).
-                team_role_id = existing_war.get("team_role_id") if existing_war else None
-                if not team_role_id:
-                    team_role_id = await asyncio.to_thread(
-                        get_team_role_id, ctx.guild.id, ctx.channel.id)
-                war_data["team_role_id"] = team_role_id
-                # Starting mid-war: don't fire reminders whose window already
-                # passed by more than the grace period.
-                initial = _initial_sent(war_end, now)
-                if current_phase == "attack" and "attack_started" not in initial:
-                    initial.append("attack_started")
-                war_data["sent_pings"] = initial
+            # The war timeline is fixed: defence 24h -> attack 24h. The command argument
+            # is the time left in the phase the staff member names, so the war start is
+            # back-dated accordingly (works even if tracking begins mid-war).
+            if phase in DEFENCE:
+                war_start = now + td - PHASE
             else:
-                # The war start (and therefore every reminder time) is being
-                # re-based, so the old sent_pings no longer apply. Recompute from
-                # the new timeline instead of muting reminders that belong to it.
-                initial = _initial_sent(war_end, now)
-                if current_phase == "attack" and "attack_started" not in initial:
-                    initial.append("attack_started")
-                war_data["sent_pings"] = initial
-                war_data["status_message_id"] = existing_war.get("status_message_id")
-                war_data["team_role_id"] = existing_war.get("team_role_id")
+                war_start = now + td - WAR
 
-            await asyncio.to_thread(supabase.table("wars").upsert(war_data, on_conflict="channel_id").execute)
+            current_phase = phase_at(war_start, now)
+            war_end = war_start + WAR
 
-            war = await get_war(ctx.channel.id)
-            if war and fresh_war and missing_window_open(war_start, now):
-                # Tracking started inside the last 12h: the list opens at once.
-                await self._sync_missing(ctx.guild.id, ctx.channel.id, war)
+            try:
+                war_data = {
+                    "guild_id": ctx.guild.id,
+                    "channel_id": ctx.channel.id,
+                    "war_start": war_start.isoformat(),
+                    "phase": current_phase,
+                    "is_active": True,
+                }
+                fresh_war = not existing_war or not existing_war.get("is_active")
+                if fresh_war:
+                    # The missing list stays silent until the last 12h of the war:
+                    # a fresh war never seeds the roster. If tracking starts inside
+                    # that window, the sync below fills it straight away.
+                    war_data["missing_list"] = []
+                    war_data["missing_excluded"] = []
+                    war_data["absent_list"] = []
+                    war_data["attack_counts"] = {}
+                    war_data["status_message_id"] = None
+                    # A team's channel keeps its role across wars: the staff member
+                    # configured it once for this channel, not for one war. An
+                    # existing wars.team_role_id still wins; a fresh channel falls
+                    # back to the team settings (configured from the dashboard).
+                    team_role_id = existing_war.get("team_role_id") if existing_war else None
+                    if not team_role_id:
+                        team_role_id = await asyncio.to_thread(
+                            get_team_role_id, ctx.guild.id, ctx.channel.id)
+                    war_data["team_role_id"] = team_role_id
+                    # Starting mid-war: don't fire reminders whose window already
+                    # passed by more than the grace period.
+                    initial = _initial_sent(war_end, now)
+                    if current_phase == "attack" and "attack_started" not in initial:
+                        initial.append("attack_started")
+                    war_data["sent_pings"] = initial
+                else:
+                    # The war start (and therefore every reminder time) is being
+                    # re-based, so the old sent_pings no longer apply. Recompute from
+                    # the new timeline instead of muting reminders that belong to it.
+                    initial = _initial_sent(war_end, now)
+                    if current_phase == "attack" and "attack_started" not in initial:
+                        initial.append("attack_started")
+                    war_data["sent_pings"] = initial
+                    war_data["status_message_id"] = existing_war.get("status_message_id")
+                    war_data["team_role_id"] = existing_war.get("team_role_id")
 
-            if ctx.channel.id in self.status_tasks: self.status_tasks[ctx.channel.id].cancel()
-            self.board_updated.pop(ctx.channel.id, None)
-            self.status_tasks[ctx.channel.id] = asyncio.create_task(
-                self.status_updater(ctx.channel.id, ctx.channel)
-            )
+                await asyncio.to_thread(supabase.table("wars").upsert(war_data, on_conflict="channel_id").execute)
 
-            phase_end = war_start + PHASE if current_phase == "defence" else war_end
-            embed = discord.Embed(title="✅ War tracking started", color=discord.Color.blue())
-            embed.add_field(name="War clock", value=f"{fmt_td(war_end - now)} left (48h → 0h)", inline=True)
-            embed.add_field(name=current_phase.title(), value=f"{fmt_td(phase_end - now)} left", inline=True)
-            embed.add_field(name="Phase ends", value=f"<t:{int(phase_end.timestamp())}:R>", inline=True)
-            embed.add_field(name="War ends", value=f"<t:{int(war_end.timestamp())}:R>", inline=True)
-            if fresh_war:
-                embed.add_field(name="Missing list",
-                                value=self._missing_window_note(war_start, now),
-                                inline=False)
-            else:
-                embed.add_field(
-                    name="Same war re-based",
-                    value=("The current war's timer was updated and every report and "
-                           "missing entry was kept. To start a brand-new war instead, "
-                           "run `!war cancel` first."),
-                    inline=False)
-            embed.set_footer(text="Defence = 48h → 24h left · Attack = 24h → 0h left. Live board updates every minute.")
-            await ctx.send(embed=embed)
-            war = await get_war(ctx.channel.id)
-            if war:
-                await self.upsert_board(ctx.channel.id, ctx.channel, war)
-                self.board_updated[ctx.channel.id] = time.monotonic()
-        except Exception as e:
-            await ctx.send(f"❌ Error: {e}")
+                war = await get_war(ctx.channel.id, ctx.guild.id)
+                if war and fresh_war and missing_window_open(war_start, now):
+                    # Tracking started inside the last 12h: the list opens at once.
+                    await self._sync_missing(ctx.guild.id, ctx.channel.id, war)
+
+                if ctx.channel.id in self.status_tasks: self.status_tasks[ctx.channel.id].cancel()
+                self.board_updated.pop(ctx.channel.id, None)
+                self.status_tasks[ctx.channel.id] = asyncio.create_task(
+                    self.status_updater(ctx.channel.id, ctx.channel)
+                )
+
+                phase_end = war_start + PHASE if current_phase == "defence" else war_end
+                embed = discord.Embed(title="✅ War tracking started", color=discord.Color.blue())
+                embed.add_field(name="War clock", value=f"{fmt_td(war_end - now)} left (48h → 0h)", inline=True)
+                embed.add_field(name=current_phase.title(), value=f"{fmt_td(phase_end - now)} left", inline=True)
+                embed.add_field(name="Phase ends", value=f"<t:{int(phase_end.timestamp())}:R>", inline=True)
+                embed.add_field(name="War ends", value=f"<t:{int(war_end.timestamp())}:R>", inline=True)
+                if fresh_war:
+                    embed.add_field(name="Missing list",
+                                    value=self._missing_window_note(war_start, now),
+                                    inline=False)
+                else:
+                    embed.add_field(
+                        name="Same war re-based",
+                        value=("The current war's timer was updated and every report and "
+                               "missing entry was kept. To start a brand-new war instead, "
+                               "run `!war cancel` first."),
+                        inline=False)
+                embed.set_footer(text="Defence = 48h → 24h left · Attack = 24h → 0h left. Live board updates every minute.")
+                await ctx.send(embed=embed)
+                war = await get_war(ctx.channel.id, ctx.guild.id)
+                if war:
+                    await self.upsert_board(ctx.channel.id, ctx.channel, war)
+                    self.board_updated[ctx.channel.id] = time.monotonic()
+            except Exception as e:
+                print(f"War start failed in {getattr(ctx.channel, 'id', '?')}: {e}")
+                await ctx.send(
+                    "❌ Could not start war tracking (database error). "
+                    "Nothing was changed — try again in a moment.")
+
 
     async def war_board(self, ctx, subaction):
         """Create/refresh the live board, or stop it with `!war board stop`."""
         if not await is_team_staff(ctx.author, ctx.channel.id):
             return await ctx.send("❌ Staff only.")
         sub = (subaction or "").lower()
-        war = await get_war(ctx.channel.id)
+        war = await get_war(ctx.channel.id, ctx.guild.id)
         if sub in ("stop", "off", "remove", "delete"):
             if war:
-                await asyncio.to_thread(
-                    supabase.table("wars").update({"status_message_id": -1})
-                    .eq("channel_id", ctx.channel.id).execute
-                )
+                await update_war(
+                    ctx.channel.id, ctx.guild.id, {"status_message_id": -1})
                 message_id = war.get("status_message_id")
                 if message_id:
                     try:
@@ -1260,10 +1497,8 @@ class WarTracker(commands.Cog):
         if not war or not war.get("is_active"):
             return await ctx.send("ℹ️ No active war here. Start one with `!war defence ends <time>`.")
         # Force a fresh board (the old one keeps its last state).
-        await asyncio.to_thread(
-            supabase.table("wars").update({"status_message_id": None})
-            .eq("channel_id", ctx.channel.id).execute
-        )
+        await update_war(
+            ctx.channel.id, ctx.guild.id, {"status_message_id": None})
         war["status_message_id"] = None
         await self.upsert_board(ctx.channel.id, ctx.channel, war)
         self.board_updated[ctx.channel.id] = time.monotonic()
@@ -1361,18 +1596,24 @@ class WarTracker(commands.Cog):
             print(f"War warning ping queue lookup failed: {e}")
             return
         for row in res.data or []:
-            try:
-                await self._send_warning_ping(row)
-            except Exception as e:
-                print(f"War warning ping failed: {e}")
             ping_id = row.get("id")
+            # Claim the row before sending: two workers (deploy overlap or
+            # failover) must not both post the same ping, and a crash mid-send
+            # must not leave it queued to be sent again.
             try:
-                await asyncio.to_thread(
+                claimed = await asyncio.to_thread(
                     lambda ping_id=ping_id: supabase.table("war_pings")
                     .delete().eq("id", ping_id).execute()
                 )
             except Exception as e:
-                print(f"War warning ping cleanup failed: {e}")
+                print(f"War warning ping claim failed: {e}")
+                continue
+            if not claimed.data:
+                continue
+            try:
+                await self._send_warning_ping(row)
+            except Exception as e:
+                print(f"War warning ping failed: {e}")
 
     async def _send_warning_ping(self, row):
         """Post one queued warning in its war channel; False when skipped.
@@ -1414,7 +1655,7 @@ class WarTracker(commands.Cog):
         if not await asyncio.to_thread(check_premium_status, guild_id):
             print(f"War warning ping skipped: server {guild_id} has no active plan")
             return False
-        war = await get_war(channel_id)
+        war = await get_war(channel_id, guild_id)
         if not war:
             print(f"War warning ping skipped: no war in channel {channel_id}")
             return False
@@ -1445,13 +1686,11 @@ class WarTracker(commands.Cog):
                 return await ctx.send("Usage: `!war set role @Role`, `!war set role <role_id>` or `!war set role none`.")
             if ctx.guild.get_role(role_id) is None:
                 return await ctx.send("❌ That role doesn't exist in this server.")
-        war = await get_war(ctx.channel.id)
+        war = await get_war(ctx.channel.id, ctx.guild.id)
         if not war:
             return await ctx.send("ℹ️ No war in this channel yet. Start tracking first with `!war defence ends <time>`.")
-        await asyncio.to_thread(
-            supabase.table("wars").update({"team_role_id": role_id})
-            .eq("channel_id", ctx.channel.id).execute
-        )
+        await update_war(
+            ctx.channel.id, ctx.guild.id, {"team_role_id": role_id})
         # teams.team_role_id is the Setup value and the fresh-war fallback, so
         # this action must write both rows or the two drift apart (and one
         # action could silently clear/restore the ping role). No team row for
@@ -1466,19 +1705,31 @@ class WarTracker(commands.Cog):
             print(f"Team role sync failed for channel {ctx.channel.id}: {e}")
         if role_id:
             role = ctx.guild.get_role(role_id)
+            note = ""
+            try:
+                me = ctx.guild.me
+                if (role is not None and not role.mentionable
+                        and not ctx.channel.permissions_for(me).mention_everyone):
+                    note = ("\n⚠️ This role isn't mentionable and I can't mention "
+                            "everyone, so reminders will look pinged but notify "
+                            "nobody. Make the role mentionable or grant me "
+                            "**Mention @everyone**.")
+            except (AttributeError, TypeError):
+                pass
             # Deliberately name the role instead of mentioning it: a live
             # mention here would ping the whole team from a command reply.
-            return await ctx.send(f"✅ War announcements in this channel will ping **{role.name}**.")
+            return await ctx.send(
+                f"✅ War announcements in this channel will ping **{role.name}**.{note}")
         await ctx.send("✅ Team role cleared — announcements fall back to `@here` (or no mention if the bot lacks permission).")
 
     async def status_updater(self, channel_id, channel):
         """Watches one war: phase switches, scheduled reminders and the live board."""
         while True:
             try:
-                war = await get_war(channel_id)
+                channel_guild_id = getattr(getattr(channel, "guild", None), "id", None)
+                war = await get_war(channel_id, channel_guild_id)
                 if not war or not war.get("is_active"):
                     return
-                await self._attach_roster(war, getattr(channel, "guild", None) and channel.guild.id, channel_id)
 
                 start = to_utc(war.get("war_start"))
                 if not start:
@@ -1494,10 +1745,14 @@ class WarTracker(commands.Cog):
 
                 # Unpaid servers get no scheduled announcements or board edits.
                 # Nothing is marked as sent, so reminders resume once they upgrade.
-                guild_id = war.get("guild_id") or getattr(getattr(channel, "guild", None), "id", None)
-                if guild_id and not await asyncio.to_thread(check_premium_status, guild_id):
+                guild_id = war.get("guild_id") or channel_guild_id
+                if guild_id and not await premium_ok(guild_id):
                     await asyncio.sleep(60)
                     continue
+
+                # The roster is only needed from here on (sync, reminders, board):
+                # skipping it on the ended/unpaid paths saves a query per tick.
+                await self._attach_roster(war, channel_guild_id, channel_id)
 
                 # Reporting is compulsory for the whole war: keep the missing list
                 # reconciled with the roster before any reminder or board edit, so
@@ -1516,19 +1771,24 @@ class WarTracker(commands.Cog):
 
                 stored = (war.get("phase") or "").lower()
                 if current == "attack" and stored in DEFENCE:
-                    await asyncio.to_thread(
-                        supabase.table("wars").update({"phase": "attack"})
-                        .eq("channel_id", channel_id).execute
-                    )
+                    await update_war(channel_id, guild_id, {"phase": "attack"})
                     if await self.announce_attack(channel, start, war):
                         if "attack_started" not in sent:
                             sent.add("attack_started")
                             changed = True
 
                 for key, label, _due_at in _due_pings(war_end, sent, now):
+                    failures = self.ping_failures.get((channel_id, key), 0)
+                    if failures >= 10:
+                        # A reminder that keeps failing must not be retried every
+                        # 20s for an hour: the expired-ping sweep marks it later.
+                        continue
                     if await self.send_reminder(channel, war, start, key, label):
                         sent.add(key)
                         changed = True
+                        self.ping_failures.pop((channel_id, key), None)
+                    else:
+                        self.ping_failures[(channel_id, key)] = failures + 1
 
                 # A reminder missed by more than the grace window is never sent;
                 # still mark it so the board's "pings sent" counter can complete.
@@ -1537,10 +1797,7 @@ class WarTracker(commands.Cog):
                     changed = True
 
                 if changed:
-                    await asyncio.to_thread(
-                        supabase.table("wars").update({"sent_pings": sorted(sent)})
-                        .eq("channel_id", channel_id).execute
-                    )
+                    await update_war(channel_id, guild_id, {"sent_pings": sorted(sent)})
                     war["sent_pings"] = sorted(sent)
 
                 # The embed uses Discord relative timestamps so countdowns tick
@@ -1614,12 +1871,12 @@ class WarTracker(commands.Cog):
         aliases_ok = False
         if war.get("guild_id"):
             try:
-                res = await asyncio.to_thread(
+                rows = await _fetch_all(
                     lambda: supabase.table("aliases")
                     .select("alias_name, discord_id")
-                    .eq("guild_id", war["guild_id"]).execute())
+                    .eq("guild_id", war["guild_id"]))
                 aliases_ok = True
-                for row in res.data or []:
+                for row in rows:
                     names_by_id.setdefault(str(row.get("discord_id")), []).append(
                         (row.get("alias_name") or "").strip().lower())
             except Exception as e:
@@ -1683,7 +1940,8 @@ class WarTracker(commands.Cog):
             if mention and discord_id:
                 if not _present(discord_id):
                     continue
-                display[name] = f"{label} (<@{int(discord_id)}>)"
+                display[name] = (f"{discord.utils.escape_mentions(label)} "
+                                 f"(<@{int(discord_id)}>)")
                 tagged = True
             shown_entries.append(entry)
 
@@ -1717,9 +1975,11 @@ class WarTracker(commands.Cog):
                 war, getattr(channel, "guild", None), war.get("team_roster") or None,
                 entries=missing)
             attack_view = reaction = None
+            rest = []
             if roll:
+                head, *rest = split_lines(roll) or [""]
                 content = (f"⏱️ **{title}!** {_players_text(missing)} still to attack:\n"
-                           f"{roll}\n"
+                           f"{head}\n"
                            "Use `attacks done` or the **✅ I attacked** button after you attack.")
                 # The button/reaction only make sense while somebody still owes.
                 attack_view, reaction = self.attack_view, "✅"
@@ -1740,11 +2000,20 @@ class WarTracker(commands.Cog):
                 ),
                 color=discord.Color.orange(),
             )
-            return await self._send_ping(
+            sent = await self._send_ping(
                 channel, content, embed, war=war,
                 allow_users=tagged, channel_ping=False, role_ping=False,
                 view=attack_view, reaction=reaction,
             )
+            for part in rest:
+                # Long rosters used to be cut at the "...and N more" footer, so
+                # those players were never pinged: post the remainder instead.
+                try:
+                    await channel.send(part, allowed_mentions=discord.AllowedMentions(
+                        users=tagged, roles=False, everyone=False))
+                except (discord.HTTPException, AttributeError, TypeError) as e:
+                    print(f"War reminder overflow failed: {e}")
+            return sent
 
         missing = _sort_entries(war.get("missing_list") or [])
         embed = self.build_embed(war, channel=channel)
@@ -1913,9 +2182,11 @@ class WarTracker(commands.Cog):
         # Another caller may have posted the board while we waited for the lock;
         # trust the stored id over the (possibly stale) war row we were given.
         try:
-            res = await asyncio.to_thread(
-                supabase.table("wars").select("status_message_id")
-                .eq("channel_id", channel_id).execute)
+            query = supabase.table("wars").select("status_message_id").eq(
+                "channel_id", channel_id)
+            if war.get("guild_id") is not None:
+                query = query.eq("guild_id", war["guild_id"])
+            res = await asyncio.to_thread(query.execute)
             if res.data:
                 stored = res.data[0].get("status_message_id")
                 if stored == -1:
@@ -1930,23 +2201,25 @@ class WarTracker(commands.Cog):
                 message = await channel.fetch_message(int(message_id))
                 await message.edit(embed=embed)
                 return
-            except (discord.NotFound, discord.Forbidden, discord.HTTPException,
-                    AttributeError, TypeError):
-                pass  # message deleted or bot lacks access -> post a fresh one
+            except (discord.NotFound, AttributeError, TypeError):
+                pass  # message deleted -> post a fresh one
+            except discord.HTTPException as e:
+                # A 429 or a Discord 5xx is transient: posting a second board
+                # would leave a stale duplicate forever.
+                print(f"Board edit failed in {channel_id}, retrying next tick: {e}")
+                return
 
         try:
             message = await channel.send(embed=embed)
         except (discord.HTTPException, AttributeError, TypeError) as e:
             print(f"War board could not be posted in {channel_id}: {e}")
             return
-        await asyncio.to_thread(
-            supabase.table("wars").update({"status_message_id": message.id})
-            .eq("channel_id", channel_id).execute
-        )
+        await update_war(channel_id, war.get("guild_id"),
+                         {"status_message_id": message.id})
 
     async def finish_war(self, channel_id, channel):
         try:
-            war = await get_war(channel_id)
+            war = await get_war(channel_id, getattr(getattr(channel, "guild", None), "id", None))
             war = await self._attach_roster(
                 war, getattr(getattr(channel, "guild", None), "id", None), channel_id)
         except Exception as e:
@@ -1979,19 +2252,19 @@ class WarTracker(commands.Cog):
                     {**war, "missing_list": entries}, cfg["attacks_required"])
                 war["missing_list"] = missing
                 if not _entries_equal(missing, entries):
-                    await asyncio.to_thread(
-                        supabase.table("wars").update({"missing_list": missing})
-                        .eq("channel_id", channel_id).execute)
+                    await update_war(
+                        channel_id, guild_id, {"missing_list": missing})
             except Exception as e:
                 print(f"Final missing-list sync failed in {channel_id}: {e}")
         sent = _sent_keys(war)
         sent.add(WAR_END_KEY)
         try:
-            res = await asyncio.to_thread(
-                supabase.table("wars").update({
-                    "is_active": False, "phase": "ended", "sent_pings": sorted(sent),
-                }).eq("channel_id", channel_id).execute
-            )
+            # The close is a claim: only the worker that flips is_active wins, so
+            # a deploy overlap cannot post two "War Has Ended" pings (or write the
+            # warning rows twice). The loser falls into the branch below.
+            res = await update_war(channel_id, guild_id, {
+                "is_active": False, "phase": "ended", "sent_pings": sorted(sent),
+            }, only_active=True)
             if not res.data:
                 # The row changed under us (e.g. a new war started): stop this
                 # updater instead of retrying forever.
@@ -2009,10 +2282,14 @@ class WarTracker(commands.Cog):
             task.cancel()
         self.board_updated.pop(channel_id, None)
         self.missing_synced.pop(channel_id, None)
+        self.locks.pop(channel_id, None)
+        self.board_locks.pop(channel_id, None)
+        for key in [key for key in self.ping_failures if key[0] == channel_id]:
+            self.ping_failures.pop(key, None)
         war.update({"is_active": False, "phase": "ended", "sent_pings": sorted(sent)})
         try:
             message_id = war.get("status_message_id")
-            if message_id:
+            if message_id and str(message_id) != "-1":
                 try:
                     message = await channel.fetch_message(int(message_id))
                     await message.edit(embed=self.build_embed(war, channel=channel))
@@ -2113,6 +2390,7 @@ class WarTracker(commands.Cog):
             if discord_id is not None and _entry_name(entry):
                 prior_names.setdefault(str(discord_id), set()).add(_entry_name(entry))
         forwarded = 0
+        rows = []
         for entry in entries:
             name = _entry_name(entry)
             discord_id = entry.get("id") if isinstance(entry, dict) else None
@@ -2144,16 +2422,25 @@ class WarTracker(commands.Cog):
                 "source": "war_end",
                 "warned_at": None,
             }
-            try:
-                await asyncio.to_thread(ensure_user, discord_id)
-                await asyncio.to_thread(
-                    lambda row=row: supabase.table("warnings").upsert(
-                        row,
-                        on_conflict="guild_id,channel_id,war_start,discord_id",
-                    ).execute())
-                forwarded += 1
-            except Exception as e:
-                print(f"Warning-list forward failed in {channel_id}: {e}")
+            rows.append(row)
+        if not rows:
+            return 0
+        try:
+            # Two writes for the whole list instead of two per player: the users
+            # rows satisfy warnings' foreign key, so they must exist first.
+            await asyncio.to_thread(
+                lambda: supabase.table("users").upsert(
+                    [{"discord_id": int(row["discord_id"])} for row in rows],
+                    on_conflict="discord_id", ignore_duplicates=True,
+                ).execute())
+            await asyncio.to_thread(
+                lambda: supabase.table("warnings").upsert(
+                    rows,
+                    on_conflict="guild_id,channel_id,war_start,discord_id",
+                ).execute())
+            forwarded = len(rows)
+        except Exception as e:
+            print(f"Warning-list forward failed in {channel_id}: {e}")
         return forwarded
 
     async def _send_staff_ping(self, channel, embed, war=None):
@@ -2193,7 +2480,7 @@ class WarTracker(commands.Cog):
         should be able to read the war at a glance without the channel lighting
         up. The live board and the reminders keep the detailed lists.
         """
-        war = await get_war(ctx.channel.id)
+        war = await get_war(ctx.channel.id, ctx.guild.id)
         if not war:
             return await ctx.send(
                 "ℹ️ No war in this channel. Staff start one with "
@@ -2231,7 +2518,12 @@ class WarTracker(commands.Cog):
         else:
             # Manual/unlinked channel: the stored list is the only truth.
             short = _normalise_entries(war.get("missing_list") or [])
-        excused = sum(1 for entry in war.get("absent_list") or [] if is_active(entry))
+        roster_str = {str(i) for i in roster}
+        excused = sum(
+            1 for entry in war.get("absent_list") or []
+            if is_active(entry) and (not roster_str
+                                     or entry.get("id") is None
+                                     or str(entry.get("id")) in roster_str))
         sent = _sent_keys(war)
         total_pings = len(PING_SCHEDULE) + 1
         sent_count = sum(1 for key, _offset, _label in PING_SCHEDULE if key in sent)
@@ -2269,7 +2561,7 @@ class WarTracker(commands.Cog):
         """
         if not await is_team_staff(ctx.author, ctx.channel.id):
             return await ctx.send("❌ Staff only.")
-        war = await get_war(ctx.channel.id)
+        war = await get_war(ctx.channel.id, ctx.guild.id)
         if not war:
             return await ctx.send("ℹ️ No war data in this channel.")
         channel_id = ctx.channel.id
@@ -2281,6 +2573,10 @@ class WarTracker(commands.Cog):
             task.cancel()
         self.board_updated.pop(channel_id, None)
         self.missing_synced.pop(channel_id, None)
+        self.locks.pop(channel_id, None)
+        self.board_locks.pop(channel_id, None)
+        for key in [key for key in self.ping_failures if key[0] == channel_id]:
+            self.ping_failures.pop(key, None)
         for message_id, entry in list(self.done_replies.items()):
             stored = entry if isinstance(entry, dict) else {"name": entry}
             if war_start is None or stored.get("war_start") == war_start:
@@ -2299,7 +2595,8 @@ class WarTracker(commands.Cog):
         try:
             await asyncio.to_thread(
                 supabase.table("wars").delete()
-                .eq("channel_id", channel_id).execute)
+                .eq("channel_id", channel_id)
+                .eq("guild_id", ctx.guild.id).execute)
         except Exception as e:
             return await ctx.send(f"❌ Could not clear the war data: {e}")
         # Reminder/warning pings queued for this channel should not fire later.
@@ -2315,7 +2612,7 @@ class WarTracker(commands.Cog):
             "`!war defence ends <time>`.")
 
     async def war_report(self, ctx):
-        war = await get_war(ctx.channel.id)
+        war = await get_war(ctx.channel.id, ctx.guild.id)
         if not war: return await ctx.send("ℹ️ No war data found.")
         war = await self._attach_roster(war, ctx.guild.id, ctx.channel.id)
         missing, absent = war.get("missing_list") or [], war.get("absent_list") or []
@@ -2355,12 +2652,9 @@ class WarTracker(commands.Cog):
         """
         res = await asyncio.to_thread(
             supabase.table("aliases").select("alias_name, discord_id")
-            .eq("guild_id", guild_id).execute
+            .eq("guild_id", guild_id).eq("discord_id", user_id).execute
         )
-        mine = [
-            row for row in res.data
-            if str(row.get("discord_id")) == str(user_id)
-        ]
+        mine = list(res.data or [])
         if not mine:
             return None
         missing_names = {_entry_name(entry) for entry in missing or []}
@@ -2453,77 +2747,70 @@ class WarTracker(commands.Cog):
                 channel_id = getattr(getattr(interaction, "channel", None), "id", None)
             if guild is None or user is None or channel_id is None or getattr(user, "bot", False):
                 return
+            if count is not None and int(count) > MAX_REQUIRED_ATTACKS:
+                return await self._reply_ephemeral(
+                    interaction,
+                    f"❌ A war only allows {MAX_REQUIRED_ATTACKS} attacks per player.")
             if not await asyncio.to_thread(check_premium_status, guild.id):
                 return await self._reply_ephemeral(
                     interaction,
                     "🔒 This server's free trial has ended, so attack logging is locked. "
                     f"Upgrade to unlock it: {upgrade_text(guild.id)}")
 
+            # Premium, settings, team and alias checks are reads: do them before
+            # taking the channel lock so a slow query never blocks other players'
+            # reports for the whole (about eight query) write critical section.
+            war = await get_war(channel_id, guild.id)
+            if not war or not war.get("is_active"):
+                return await self._reply_ephemeral(interaction, "ℹ️ No active war here.")
+            start = to_utc(war.get("war_start"))
+            if phase_at(start, datetime.now(timezone.utc)) != "attack":
+                return await self._reply_ephemeral(
+                    interaction,
+                    "🛡️ Attacks can only be reported during the attack phase.")
+
+            cfg = await get_settings(guild.id, channel_id)
+            required = cfg["attacks_required"]
+            blocked = await self._team_report_block(
+                guild, channel_id, user, war)
+            if blocked:
+                return await self._reply_ephemeral(interaction, blocked)
+            my_alias = await self._pick_alias(
+                guild.id, user.id, war.get("missing_list") or [],
+                war.get("attack_counts") or {})
+            if not my_alias:
+                return await self._reply_ephemeral(
+                    interaction,
+                    "❌ You don't have an alias yet — ask staff to add you with "
+                    "`!alias add @user <alias>` so your attacks can be tracked.",
+                )
+            key = my_alias.lower()
+            names = await self._player_attack_names(
+                guild.id, user.id, war, my_alias)
+
             async with self.locks[channel_id]:
-                war = await get_war(channel_id)
+                # Fresh read under the lock: a report may have landed meanwhile.
+                war = await get_war(channel_id, guild.id)
                 if not war or not war.get("is_active"):
                     return await self._reply_ephemeral(interaction, "ℹ️ No active war here.")
-                start = to_utc(war.get("war_start"))
-                if phase_at(start, datetime.now(timezone.utc)) != "attack":
-                    return await self._reply_ephemeral(
-                        interaction,
-                        "🛡️ Attacks can only be reported during the attack phase.")
-
-                cfg = await get_settings(guild.id, channel_id)
-                required = cfg["attacks_required"]
-                blocked = await self._team_report_block(
-                    guild, channel_id, user, war)
-                if blocked:
-                    return await self._reply_ephemeral(interaction, blocked)
-                my_alias = await self._pick_alias(
-                    guild.id, user.id, war.get("missing_list") or [],
-                    war.get("attack_counts") or {})
-                if not my_alias:
-                    return await self._reply_ephemeral(
-                        interaction,
-                        "❌ You don't have an alias yet — ask staff to add you with "
-                        "`!alias add @user <alias>` so your attacks can be tracked.",
-                    )
-                key = my_alias.lower()
-                names = await self._player_attack_names(
-                    guild.id, user.id, war, my_alias)
                 old_total = self._player_attack_total(war, names)
                 if count is None:
-                    delta = max(required - old_total, 0)
+                    target = required
+                    window_open = False  # legacy one-tap: never re-add
                 else:
-                    delta = min(int(count), required) - old_total
-                counts, missing = apply_attack(
-                    war, my_alias, delta, required, player_names=names)
+                    target = min(int(count), required) if required else int(count)
+                    window_open = missing_window_open(to_utc(war.get("war_start")))
+                counts, missing, _old = set_player_total(
+                    war, my_alias, user.id, names, target, required, window_open)
                 new_total = int(counts.get(key) or 0)
-                if required and new_total >= required:
-                    # The list entry may still carry an older label: drop the
-                    # whole player, not just the chosen alias name.
-                    missing = [
-                        entry for entry in missing
-                        if str(entry.get("id") if isinstance(entry, dict) else "") != str(user.id)
-                    ]
-                elif (count is not None and required
-                      and missing_window_open(to_utc(war.get("war_start")))):
-                    excused = {_entry_name(a) for a in war.get("absent_list") or []
-                               if is_active(a)}
-                    already = any(
-                        _entry_name(entry) == key
-                        or (isinstance(entry, dict)
-                            and str(entry.get("id")) == str(user.id))
-                        for entry in missing)
-                    if key not in excused and not already:
-                        missing = list(missing) + [{"name": my_alias, "id": user.id}]
-                await asyncio.to_thread(
-                    supabase.table("wars").update({
-                        "attack_counts": counts,
-                        "missing_list": missing,
-                        # A player who reports again is chased again, even if
-                        # staff had removed them from the missing list earlier.
-                        "missing_excluded": _without_exclusion(
-                            war, my_alias, *sorted(names)),
-                    })
-                    .eq("channel_id", channel_id).execute
-                )
+                await update_war(channel_id, guild.id, {
+                    "attack_counts": counts,
+                    "missing_list": missing,
+                    # A player who reports again is chased again, even if
+                    # staff had removed them from the missing list earlier.
+                    "missing_excluded": _without_exclusion(
+                        war, my_alias, *sorted(names)),
+                })
                 if new_total > old_total:
                     await _log_attack_safely(
                         guild.id, channel_id, war.get("war_start"),
@@ -2608,7 +2895,7 @@ class WarTracker(commands.Cog):
         if sub != "list" and not await is_team_staff(ctx.author, ctx.channel.id):
             return await ctx.send("❌ Staff only.")
         async with self.locks[ctx.channel.id]:
-            war = await get_war(ctx.channel.id)
+            war = await get_war(ctx.channel.id, ctx.guild.id)
             if not war:
                 return await ctx.send("ℹ️ No war data found.")
             war = await self._attach_roster(war, ctx.guild.id, ctx.channel.id)
@@ -2645,11 +2932,9 @@ class WarTracker(commands.Cog):
                         if not any(_entry_name(item) == name for item in excluded):
                             excluded.append({"name": name})
                     excluded = _sort_entries(excluded)
-                    await asyncio.to_thread(
-                        supabase.table("wars").update({
-                            "missing_list": missing, "missing_excluded": excluded,
-                        }).eq("channel_id", ctx.channel.id).execute
-                    )
+                    await update_war(ctx.channel.id, ctx.guild.id, {
+                        "missing_list": missing, "missing_excluded": excluded,
+                    })
                     notes.insert(0, f"✅ Removed {_players_text(removed)} from missing: "
                                     f"{_name_list(removed)}.")
                 return await ctx.send(_reply_lines(notes))
@@ -2684,12 +2969,10 @@ class WarTracker(commands.Cog):
                 kept_exclusions = [item for item in excluded
                                    if _entry_name(item) not in set(added)]
                 missing = _sort_entries(missing)
-                await asyncio.to_thread(
-                    supabase.table("wars").update({
-                        "missing_list": missing,
-                        "missing_excluded": kept_exclusions,
-                    }).eq("channel_id", ctx.channel.id).execute
-                )
+                await update_war(ctx.channel.id, ctx.guild.id, {
+                    "missing_list": missing,
+                    "missing_excluded": kept_exclusions,
+                })
                 notes.insert(0, f"✅ Added {_players_text(added)} to missing: "
                                 f"{_name_list(added)}. War announcements will ping them.")
             return await ctx.send(_reply_lines(notes))
@@ -2701,7 +2984,7 @@ class WarTracker(commands.Cog):
         if sub != "list" and not await is_team_staff(ctx.author, ctx.channel.id):
             return await ctx.send("❌ Staff only.")
         async with self.locks[ctx.channel.id]:
-            war = await get_war(ctx.channel.id)
+            war = await get_war(ctx.channel.id, ctx.guild.id)
             if not war:
                 return await ctx.send("ℹ️ No war data found.")
             war = await self._attach_roster(war, ctx.guild.id, ctx.channel.id)
@@ -2726,10 +3009,8 @@ class WarTracker(commands.Cog):
                     else:
                         notes.append(f"❌ `{name or target}` is not on the excused list.")
                 if removed:
-                    await asyncio.to_thread(
-                        supabase.table("wars").update({"absent_list": absent})
-                        .eq("channel_id", ctx.channel.id).execute
-                    )
+                    await update_war(
+                        ctx.channel.id, ctx.guild.id, {"absent_list": absent})
                     notes.insert(0, f"✅ Removed {_players_text(removed)} from excused: "
                                     f"{_name_list(removed)}.")
                 return await ctx.send(_reply_lines(notes))
@@ -2750,10 +3031,8 @@ class WarTracker(commands.Cog):
                     missing = [item for item in missing if _entry_name(item) != name]
                     added.append(name)
             if added:
-                await asyncio.to_thread(
-                    supabase.table("wars").update({"absent_list": absent, "missing_list": missing})
-                    .eq("channel_id", ctx.channel.id).execute
-                )
+                await update_war(ctx.channel.id, ctx.guild.id, {
+                    "absent_list": absent, "missing_list": missing})
                 notes.insert(0, f"🏖️ Added {_players_text(added)} to excused: "
                                 f"{_name_list(added)}.")
             return await ctx.send(_reply_lines(notes))
@@ -2772,51 +3051,37 @@ class WarTracker(commands.Cog):
             if len(parts) != 2:
                 return await ctx.send("Usage: `!war attacks <alias> <count>` (or `alias | count`)")
             raw_name, count = parts[0].strip(), parts[1].strip()
-        if not count.isdigit():
+        if not DIGITS_RE.fullmatch(count):
             return await ctx.send("❌ Count must be a number.")
 
-        row, error = await self._alias_target(ctx, raw_name)
-        if error:
-            return await ctx.send(error)
+        # Roster-checked lookup: a captain must not write counts for another
+        # team's player into this team's war.
+        rows, errors = await self._resolve_targets(ctx, raw_name)
+        if errors or not rows:
+            return await ctx.send(_reply_lines(errors) or "❌ Unknown player.")
+        row = rows[0]
         name = (row.get("alias_name") or "").lower()
         discord_id = row.get("discord_id")
 
         cfg = await get_settings(ctx.guild.id, ctx.channel.id)
         required = cfg["attacks_required"]
         async with self.locks[ctx.channel.id]:
-            war = await get_war(ctx.channel.id)
+            war = await get_war(ctx.channel.id, ctx.guild.id)
             if not war:
                 return await ctx.send("ℹ️ No war data found.")
             if not war.get("is_active"):
                 return await ctx.send("ℹ️ No active war here.")
-            counts = dict(war.get("attack_counts") or {})
-            missing = list(war.get("missing_list") or [])
+            new_count = min(int(count), required) if required else int(count)
             names = await self._player_attack_names(
                 ctx.guild.id, discord_id, war, name)
-            old_count = self._player_attack_total(war, names)
-            new_count = min(int(count), required)
-            # Exact staff correction: clear the player's other alias keys so the
-            # dashboard total cannot read old + corrected.
-            for alias_key in names:
-                counts.pop(alias_key, None)
-            counts[name] = new_count
-            if new_count >= required:
-                missing = [m for m in missing if (m.get("name") or "").lower() != name]
-            elif missing_window_open(to_utc(war.get("war_start"))):
-                absent = {(a.get("name") or "").lower()
-                          for a in war.get("absent_list") or [] if is_active(a)}
-                if name not in absent and not any((m.get("name") or "").lower() == name for m in missing):
-                    entry = {"name": name}
-                    if discord_id is not None:
-                        entry["id"] = discord_id
-                    missing.append(entry)
-            await asyncio.to_thread(
-                supabase.table("wars").update({
-                    "attack_counts": counts,
-                    "missing_list": missing,
-                    "missing_excluded": _without_exclusion(war, name),
-                }).eq("channel_id", ctx.channel.id).execute
-            )
+            counts, missing, old_count = set_player_total(
+                war, name, discord_id, names, new_count, required,
+                missing_window_open(to_utc(war.get("war_start"))))
+            await update_war(ctx.channel.id, ctx.guild.id, {
+                "attack_counts": counts,
+                "missing_list": missing,
+                "missing_excluded": _without_exclusion(war, name, *sorted(names)),
+            })
             if new_count != old_count:
                 # war_logs.source='staff': audit trail for manual corrections.
                 await _log_attack_safely(
@@ -2828,21 +3093,51 @@ class WarTracker(commands.Cog):
     async def war_check(self, ctx):
         if not await is_team_staff(ctx.author, ctx.channel.id):
             return await ctx.send("❌ Staff only.")
-        war = await get_war(ctx.channel.id)
-        if not war: return await ctx.send("ℹ️ No war data found.")
+        war = await get_war(ctx.channel.id, ctx.guild.id)
+        if not war:
+            return await ctx.send("ℹ️ No war data found.")
+        war = await self._attach_roster(war, ctx.guild.id, ctx.channel.id)
         cfg = await get_settings(ctx.guild.id, ctx.channel.id)
         required = cfg["attacks_required"]
-        counts = {k.lower(): int(v or 0) for k, v in (war.get("attack_counts") or {}).items()}
-        absent = {_entry_name(a) for a in war.get("absent_list") or []
-                  if is_active(a)}
-        missing = {_entry_name(m) for m in war.get("missing_list") or []}
-        names = set(counts) | missing
-        if not cfg["exempt_absent"]:
-            names |= absent
-        short = sorted(((n, counts.get(n, 0)) for n in names if not (cfg["exempt_absent"] and n in absent) and counts.get(n, 0) < required), key=lambda x: (x[1], x[0]))
-        embed = discord.Embed(title=f"📋 Below {required} attacks", color=discord.Color.orange())
-        if short: embed.description = "\n".join(f"• {n} — {c}/{required}" for n, c in short)
-        else: embed.description = "✅ Everyone met the requirement."
+        # Reconcile against the roster instead of reading the stored missing
+        # list: before the last 12h that list is empty, which used to make every
+        # player who has not reported invisible here.
+        alias_rows, roster, _team, _skipped, aliases_ok = await self._missing_universe(
+            ctx.guild.id, ctx.channel.id)
+        counts = {str(name).strip().lower(): int(total or 0)
+                  for name, total in (war.get("attack_counts") or {}).items()}
+        names_by_id = {}
+        for row in alias_rows:
+            discord_id = row.get("discord_id")
+            if discord_id is None:
+                continue
+            name = (row.get("alias_name") or "").strip().lower()
+            if name:
+                names_by_id.setdefault(str(discord_id), set()).add(name)
+        if aliases_ok and alias_rows:
+            short = reconcile_missing(
+                war, alias_rows, roster_ids=roster, required=required,
+                exempt_absent=cfg["exempt_absent"],
+                now=datetime.now(timezone.utc))
+        else:
+            # Manual/unlinked channel: the stored list is the only truth, plus
+            # the excused players when absences are not exempt.
+            short = _normalise_entries(war.get("missing_list") or [])
+            if not cfg["exempt_absent"]:
+                short = _sort_entries(short + [
+                    entry for entry in _normalise_entries(war.get("absent_list"))
+                    if is_active(entry)])
+        rows = sorted(
+            ((_entry_label(entry), _entry_attack_total(entry, counts, names_by_id))
+             for entry in short),
+            key=lambda row: (row[1], row[0].casefold()))
+        embed = discord.Embed(title=f"📋 Below {required} attacks",
+                              color=discord.Color.orange())
+        if rows:
+            embed.description = "\n".join(
+                f"• {name} — {total}/{required}" for name, total in rows)
+        else:
+            embed.description = "✅ Everyone met the requirement."
         await ctx.send(embed=embed)
 
     async def _resolve_member(self, ctx, raw):
@@ -2952,7 +3247,8 @@ class WarTracker(commands.Cog):
                     embed.add_field(name=f"ID {w['id']}", value=_short(w.get("reason"), 500), inline=False)
                 await ctx.send(embed=embed)
         except Exception as e:
-            await ctx.send(f"❌ Error: {e}")
+            print(f"Warning command failed in {getattr(ctx.channel, 'id', '?')}: {e}")
+            await ctx.send("❌ Could not complete that warning action (database error).")
 
     @commands.command(name="warning")
     @commands.guild_only()
@@ -3063,7 +3359,7 @@ class WarTracker(commands.Cog):
             return False, (
                 "🔒 This server's free trial has ended, so attack logging is "
                 f"locked. Upgrade to unlock it: {upgrade_text(guild.id)}"), None
-        war = await get_war(channel_id)
+        war = await get_war(channel_id, guild.id)
         if not war:
             return False, ("ℹ️ No active war here — wait for staff to start the "
                            "next war."), None
@@ -3127,6 +3423,15 @@ class WarTracker(commands.Cog):
             except (discord.HTTPException, AttributeError, TypeError) as e:
                 print(f"Could not show the private attack prompt: {e}")
             return
+        key = (getattr(channel, "id", None), getattr(member, "id", None))
+        old = self.pending_prompts.pop(key, None)
+        if old is not None:
+            # Typing "attacks done" repeatedly used to post a new public prompt
+            # every time; remove the previous one first.
+            try:
+                await old.delete()
+            except Exception:
+                pass
         try:
             sent = await channel.send(f"{member.mention} — {question}", view=view)
         except (discord.HTTPException, AttributeError, TypeError) as e:
@@ -3134,6 +3439,7 @@ class WarTracker(commands.Cog):
                   f"{getattr(channel, 'id', '?')}: {e}")
             return
         view.prompt = sent
+        self.pending_prompts[key] = sent
 
     async def _reply_then_delete(self, message, content, delay=15):
         """Answer a mistaken report briefly, then remove the reply again."""
@@ -3191,6 +3497,11 @@ class WarTracker(commands.Cog):
         if blocked:
             await self._reply_then_delete(message, blocked)
             return None
+        if reported and reported > MAX_REQUIRED_ATTACKS:
+            await self._reply_then_delete(
+                message,
+                f"❌ A war only allows {MAX_REQUIRED_ATTACKS} attacks per player.")
+            return None
 
         # Aliases are the single player identity: without one, nothing is logged.
         my_alias = await self._pick_alias(
@@ -3215,40 +3526,21 @@ class WarTracker(commands.Cog):
         done = reported or required
         names = await self._player_attack_names(
             message.guild.id, message.author.id, war, my_alias)
-        old_total = self._player_attack_total(war, names)
 
         # Absolute text count, capped at the requirement: pressing the button
-        # as well can never push the total over the cap.
-        counts, missing = apply_attack(
-            war, my_alias, done - old_total, required, player_names=names)
+        # as well can never push the total over the cap. A downward correction
+        # puts the player back on the missing list while the list is open.
+        counts, missing, old_total = set_player_total(
+            war, my_alias, message.author.id, names, done, required,
+            missing_window_open(to_utc(war.get("war_start"))))
         total = int(counts.get(key) or 0)
-        if required and total >= required:
-            missing = [
-                entry for entry in missing
-                if str(entry.get("id") if isinstance(entry, dict) else "") != str(message.author.id)
-            ]
-        # A downward text correction is not a new attack, but it drops the
-        # player below the requirement: put them back on the missing list
-        # (same as the !war attacks correction path) — only once the list is open.
-        excused = {_entry_name(a) for a in war.get("absent_list") or []
-                   if is_active(a)}
-        already = any(
-            _entry_name(entry) == key
-            or (isinstance(entry, dict)
-                and str(entry.get("id")) == str(message.author.id))
-            for entry in missing)
-        if (required and total < required and key not in excused and not already
-                and missing_window_open(to_utc(war.get("war_start")))):
-            missing = list(missing) + [{"name": my_alias, "id": message.author.id}]
 
-        await asyncio.to_thread(
-            supabase.table("wars").update({
-                "missing_list": missing,
-                "attack_counts": counts,
-                "missing_excluded": _without_exclusion(
-                    war, my_alias, *sorted(names)),
-            }).eq("channel_id", message.channel.id).execute
-        )
+        await update_war(message.channel.id, message.guild.id, {
+            "missing_list": missing,
+            "attack_counts": counts,
+            "missing_excluded": _without_exclusion(
+                war, my_alias, *sorted(names)),
+        })
         # A lower text count is a correction, not a new attack: never log a
         # negative delta from the text path (only the staff undo is negative).
         log_delta = max(0, total - old_total)
@@ -3283,7 +3575,7 @@ class WarTracker(commands.Cog):
         blocked = nudge = ended = False
         result = None
         async with self.locks[message.channel.id]:
-            war = await get_war(message.channel.id)
+            war = await get_war(message.channel.id, getattr(getattr(message.channel, "guild", None), "id", None))
             if not war:
                 return
             start = to_utc(war.get("war_start"))
@@ -3396,7 +3688,7 @@ class WarTracker(commands.Cog):
             return
         carried = reminder_war_end(message)
         async with self.locks[payload.channel_id]:
-            war = await get_war(payload.channel_id)
+            war = await get_war(payload.channel_id, payload.guild_id)
             if not war or not war.get("is_active"):
                 return await self._send_then_delete(
                     channel, "🏁 The war has ended — wait for staff to start a "
@@ -3437,7 +3729,7 @@ class WarTracker(commands.Cog):
         if not await asyncio.to_thread(check_premium_status, guild.id): return
 
         async with self.locks[payload.channel_id]:
-            war = await get_war(payload.channel_id)
+            war = await get_war(payload.channel_id, payload.guild_id)
             if not war or not war.get("is_active"): return
             entry_war_start = entry.get("war_start")
             if entry_war_start is not None and entry_war_start != war.get("war_start"):
@@ -3459,9 +3751,8 @@ class WarTracker(commands.Cog):
                 if missing_window_open(to_utc(war.get("war_start"))):
                     missing = list(missing) + [dict(entry)]
                     update["missing_list"] = missing
-                await asyncio.to_thread(
-                    supabase.table("wars").update(update)
-                    .eq("channel_id", payload.channel_id).execute)
+                await update_war(
+                    payload.channel_id, payload.guild_id, update)
                 if old_total:
                     await _log_attack_safely(
                         payload.guild_id, payload.channel_id,
