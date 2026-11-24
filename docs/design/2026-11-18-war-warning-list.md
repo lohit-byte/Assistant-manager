@@ -125,3 +125,11 @@ Reporting flow revised after user feedback (no DMs):
 * The war-end lead ping (staff ping) is sent **before** the remaining missing players are forwarded
   to the persistent warning list; the warning count is then appended to that same message by editing
   it (no second ping).
+
+## Update 2026-11-24
+
+* The **✅ I attacked** button is back on the phase-start announcement as well as the
+  12h/6h/3h/30m reminders: players who finish an attack right away must be able to report it.
+* The raw ✅ reaction is gone. A reaction cannot open an ephemeral reply, so tapping it always
+  posted the count question publicly; the button is the only path whose question is private.
+  Old messages that still carry the reaction simply do nothing.

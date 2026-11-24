@@ -86,10 +86,6 @@ ATTACK_REMINDER_TITLES = {
     "hours_3": "3 hours left",
     "minutes_30": "30 minutes left",
 }
-# The phase-start announcement carries the same one-tap ✅ reaction, so the
-# reaction handler accepts that message even though the missing window has not
-# opened yet.
-ATTACK_STARTED_MARK = "Attack phase started"
 # An ML war gives a player at most 6 attacks, so a requirement above 6 can never
 # be met and would put the whole roster on the missing list forever.
 MAX_REQUIRED_ATTACKS = 6
@@ -923,10 +919,10 @@ class CountPromptView(discord.ui.View):
 
     Only the player being asked may open the private count modal. A button press
     (an interaction) gets the question as an ephemeral message only that player
-    can see; a typed ``attacks done`` or a raw reaction cannot carry an ephemeral
-    reply in Discord, so the same one-line question is posted in the war channel
-    and the answer stays private behind the modal. Nothing is recorded until the
-    count is submitted — the bot never assumes 6.
+    can see; a typed ``attacks done`` cannot carry an ephemeral reply in Discord,
+    so that one-line question is posted in the war channel and the answer stays
+    private behind the modal. Nothing is recorded until the count is submitted —
+    the bot never assumes 6.
     """
 
     def __init__(self, cog=None, author_id=None):
@@ -1553,7 +1549,7 @@ class WarTracker(commands.Cog):
         return (" ".join(parts) if parts else None), allowed
 
     async def _send_ping(self, channel, content, embed=None, war=None, allow_users=False,
-                         channel_ping=True, view=None, role_ping=True, reaction=None):
+                         channel_ping=True, view=None, role_ping=True):
         prefix, allowed = self._announcement_mentions(
             channel, war, allow_users=allow_users, channel_ping=channel_ping,
             role_ping=role_ping)
@@ -1565,13 +1561,6 @@ class WarTracker(commands.Cog):
         except (discord.HTTPException, AttributeError, TypeError) as e:
             print(f"War announcement failed in {getattr(channel, 'id', '?')}: {e}")
             return False
-        if reaction:
-            # The reaction is a one-tap "I attacked" on the reminder itself so a
-            # player never has to remember the command or find the button.
-            try:
-                await message.add_reaction(reaction)
-            except (discord.HTTPException, AttributeError, TypeError) as e:
-                print(f"War reminder reaction failed in {getattr(channel, 'id', '?')}: {e}")
         return True
 
     async def _warning_ping_loop(self):
@@ -1851,12 +1840,11 @@ class WarTracker(commands.Cog):
             channel,
             content,
             self.build_embed(war, channel=channel, title_prefix="⚔️ **Attack phase started!**"),
-            # No attack button here: reporting buttons ride only on the last-12h
-            # reminders, so nobody is chased before the missing window opens.
+            # The ✅ I attacked button is a real interaction, so the count
+            # question it opens is ephemeral: only that player sees it. No raw
+            # reaction fallback — a reaction tap can never answer privately.
             war=war,
-            # The one-tap ✅ still rides on this first ping, for players who
-            # finish an attack right away; the reaction handler accepts it.
-            reaction="✅",
+            view=self.attack_view,
         )
         for part in rest:
             try:
@@ -1995,21 +1983,21 @@ class WarTracker(commands.Cog):
             roll, tagged = await self._missing_roll(
                 war, getattr(channel, "guild", None), war.get("team_roster") or None,
                 entries=missing, limit=20000)
-            attack_view = reaction = None
+            attack_view = None
             rest = []
             if roll:
                 head, *rest = split_lines(roll) or [""]
                 content = (f"⏱️ **{title}!** {_players_text(missing)} still to attack:\n"
                            f"{head}\n"
                            f"{attack_report_hint(cfg['attacks_required'])}")
-                # The button/reaction only make sense while somebody still owes.
-                attack_view, reaction = self.attack_view, "✅"
+                # The button only makes sense while somebody still owes.
+                attack_view = self.attack_view
             elif missing:
                 # Everybody still owed has no linked Discord member to tag.
                 content = (f"⏱️ **{title}!** {_players_text(missing)} still to attack — "
                            "no linked Discord account to ping.\n"
                            f"{attack_report_hint(cfg['attacks_required'])}")
-                attack_view, reaction = self.attack_view, "✅"
+                attack_view = self.attack_view
             else:
                 content = (f"⏱️ **{title}!** Everyone has done their attacks. 🎉")
             # The clean sorted list is in the message content; repeating it as
@@ -2025,7 +2013,7 @@ class WarTracker(commands.Cog):
             sent = await self._send_ping(
                 channel, content, embed, war=war,
                 allow_users=tagged, channel_ping=False, role_ping=False,
-                view=attack_view, reaction=reaction,
+                view=attack_view,
             )
             for part in rest:
                 # Long rosters used to be cut at the "...and N more" footer, so
@@ -3293,7 +3281,7 @@ class WarTracker(commands.Cog):
             message.guild.id, message.channel.id, message.author.id, war)
 
     async def _owes_attacks_for(self, guild_id, channel_id, user_id, war):
-        """``_owes_attacks`` for a member id (reaction reports have no message)."""
+        """``_owes_attacks`` for a member id (typed reports carry a message)."""
         my_alias = await self._pick_alias(
             guild_id, user_id, war.get("missing_list") or [],
             war.get("attack_counts") or {})
@@ -3425,12 +3413,11 @@ class WarTracker(commands.Cog):
         """Ask one player how many attacks they did — never assume the maximum.
 
         A button press is an interaction, so the question is an ephemeral
-        message only that player can see. A typed ``attacks done`` or a raw ✅
-        reaction cannot carry an ephemeral reply in Discord: for those the same
-        one-line question is posted in the war channel and the answer stays
-        private behind the modal. Nothing is recorded until the count is
-        submitted. DMs are never used here — they are reserved for pass/billing
-        notices.
+        message only that player can see. A typed ``attacks done`` cannot carry
+        an ephemeral reply in Discord: for that the same one-line question is
+        posted in the war channel and the answer stays private behind the modal.
+        Nothing is recorded until the count is submitted. DMs are never used
+        here — they are reserved for pass/billing notices.
         """
         view = CountPromptView(self, author_id=member.id)
         question = ("How many attacks have you done? "
@@ -3471,26 +3458,6 @@ class WarTracker(commands.Cog):
             sent = await message.reply(content, mention_author=False)
         except (discord.HTTPException, AttributeError, TypeError) as e:
             print(f"Could not answer an attack report in {message.channel.id}: {e}")
-            return
-
-        async def _later():
-            try:
-                await asyncio.sleep(delay)
-                await sent.delete()
-            except Exception:
-                pass
-
-        try:
-            asyncio.get_running_loop().create_task(_later())
-        except RuntimeError:
-            pass
-
-    async def _send_then_delete(self, channel, content, delay=15):
-        """Post a short correction line and remove it again (raw reactions only)."""
-        try:
-            sent = await channel.send(content)
-        except (discord.HTTPException, AttributeError, TypeError) as e:
-            print(f"Could not answer in {getattr(channel, 'id', '?')}: {e}")
             return
 
         async def _later():
@@ -3679,64 +3646,6 @@ class WarTracker(commands.Cog):
         emoji = str(payload.emoji)
         if emoji == "❌":
             return await self._undo_attack_report(payload)
-        if emoji == "✅":
-            return await self._reaction_attack_report(payload)
-
-    async def _reaction_attack_report(self, payload):
-        """A ✅ tapped on an attack ping asks that player for their attack count.
-
-        The bot attaches the ✅ to the phase-start announcement and to every
-        last-12h reminder, so the reaction is the one-tap way of saying "attacks
-        done" (the others are the message and the button). A raw reaction cannot
-        carry an ephemeral reply in Discord, so the question is one channel line;
-        only the count itself stays private in the modal. Ordinary bot messages
-        are ignored.
-        """
-        guild = self.bot.get_guild(payload.guild_id)
-        reactor = guild.get_member(payload.user_id) if guild else None
-        channel = self.bot.get_channel(payload.channel_id)
-        if not guild or not reactor or not channel: return
-        if not await asyncio.to_thread(check_premium_status, guild.id): return
-        try:
-            message = await channel.fetch_message(payload.message_id)
-        except Exception:
-            return
-        if getattr(getattr(message, "author", None), "id", None) != self.bot.user.id:
-            return
-        content = getattr(message, "content", "") or ""
-        # The phase-start ping is a legitimate one-tap too, so it is accepted
-        # even though the missing window (which only chases people) is not open.
-        attack_started = ATTACK_STARTED_MARK in content
-        if not attack_started and not any(
-                title in content for title in ATTACK_REMINDER_TITLES.values()):
-            return
-        carried = reminder_war_end(message)
-        async with self.locks[payload.channel_id]:
-            war = await get_war(payload.channel_id, payload.guild_id)
-            if not war or not war.get("is_active"):
-                return await self._send_then_delete(
-                    channel, "🏁 The war has ended — wait for staff to start a "
-                    "new war. Nothing was recorded.")
-            start = to_utc(war.get("war_start"))
-            if phase_at(start, datetime.now(timezone.utc)) == "ended":
-                return await self._send_then_delete(
-                    channel, "🏁 The war has ended — wait for staff to start a "
-                    "new war. Nothing was recorded.")
-            if carried is not None and carried != int((start + WAR).timestamp()):
-                return await self._send_then_delete(
-                    channel, "⚠️ That's an old reminder — check the latest "
-                    "message in this channel. If the war ended, wait for staff "
-                    "to start a new one.")
-            if phase_at(start, datetime.now(timezone.utc)) != "attack": return
-            if not attack_started and not missing_window_open(start): return
-            blocked = await self._team_report_block(
-                guild, payload.channel_id, reactor, war)
-            if blocked:
-                return await self._send_then_delete(channel, blocked)
-            if not await self._owes_attacks_for(
-                    guild.id, payload.channel_id, reactor.id, war):
-                return
-        await self._ask_for_count(reactor, channel)
 
     async def _undo_attack_report(self, payload):
         """A staff ❌ on a report undoes it (a wrong completion goes back missing)."""
@@ -3802,7 +3711,7 @@ class WarTracker(commands.Cog):
             ),
             inline=False,
         )
-        embed.add_field(name="Public", value="`!war status` — the war in numbers only: phase, time left, players, done, still short, excused, pings. No alias lists, pings or buttons.\n`!war missing list` — opens in the last 12h of the war\n`attacks done` — the bot asks how many attacks you did (nothing recorded until you answer; never assumes 6; only you see the modal). `attacks done 4` logs exactly 4 and a lower count keeps you on the missing list. Report in your own sub-team's war channel; reports count from the start of the attack phase.\n`✅ I attacked` — private count question on the attack-phase start ping and the 12h/6h/3h/30m reminders. An **old** reminder tells you to check the latest message. A ✅ reaction posts the question in channel (only your answer stays private).", inline=False)
+        embed.add_field(name="Public", value="`!war status` — the war in numbers only: phase, time left, players, done, still short, excused, pings. No alias lists, pings or buttons.\n`!war missing list` — opens in the last 12h of the war\n`attacks done` — the bot asks how many attacks you did (nothing recorded until you answer; never assumes 6; only you see the modal). `attacks done 4` logs exactly 4 and a lower count keeps you on the missing list. Report in your own sub-team's war channel; reports count from the start of the attack phase.\n`✅ I attacked` — private count question on the attack-phase start ping and the 12h/6h/3h/30m reminders; only you see the question and the modal. An **old** reminder tells you to check the latest message.", inline=False)
         if is_staff: embed.add_field(name="Staff", value="`!war defence ends <time>`\n`!war attack ends <time>`\n`!war cancel` — clears counts, lists, queued pings and the board; sends no warnings\n`!war missing add|remove <alias>`\n`!war absent add|remove <alias>`\n`!war attacks <alias> <count>` — exact correction (dashboard Attendance can reset a false report)\n`!war check`\n`!war board` — live updating board\n`!war set attacks <1-6>` · `!war set exempt on|off` — this team's war rules\n`!war set role @Role` — role pinged by this channel's announcements\n`!war warning add @user <reason>`\nReact ❌ to a typed report to undo it", inline=False)
         await ctx.send(embed=embed)
 

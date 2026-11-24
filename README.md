@@ -71,18 +71,17 @@ command).
   in that team's war channel — even after the war clock has ended. The row then shows as **Warned**.
   Manual warnings recorded from the dashboard or `!warning add` keep working alongside it.
 * **One-tap "I attacked":** the attack-phase start ping and every 12h/6h/3h/30m attack reminder
-  carry the **✅ I attacked** button
-  and a ✅ reaction on the message itself — except when everyone has finished, where the reminder is
-  just the "everyone is done 🎉" line with no button or reaction. (The phase-start ping has the
-  reaction but no button, so nobody is chased before the missing window opens.) Pressing the button
+  carry the **✅ I attacked** button — except when everyone has finished, where the reminder is
+  just the "everyone is done 🎉" line with no button. Pressing the button
   (or
   **✏️ Custom**) shows that player an **ephemeral** "how many attacks have you done?" question only
   they can see; the answer is recorded in `war_logs` and the player drops off the missing list at the
   required count. Tapping a button on an **old** reminder (an earlier war, or a reminder superseded
   by a newer one) replies "check the latest message" instead of asking a count that cannot be
-  recorded. A raw ✅ reaction or a typed report cannot carry an ephemeral reply in Discord, so those
-  post the same one-line question
-  in the war channel — only the number stays private in the modal. The question auto-deletes after
+  recorded. There is no reaction fallback: a raw ✅ reaction cannot carry an ephemeral reply in
+  Discord, so it would have to post the question publicly. A typed report cannot be ephemeral
+  either, so a bare `attacks done` posts the same one-line question in the war channel — only the
+  number stays private in the modal. The question auto-deletes after
   15 minutes; only the reporting player can answer it. A bare `attacks done` asks the same question:
   the bot never assumes the maximum. Staff undo a typed report with ❌ (it stays visible in the
   channel), correct exactly with `!war attacks <alias> <count>`, or **Reset attacks** on that player

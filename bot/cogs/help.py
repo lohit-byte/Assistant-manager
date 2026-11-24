@@ -133,17 +133,17 @@ def build_topic(topic, is_staff):
             "you on the missing list. "
             "Reporting counts from the start of the attack phase, in your own sub-team's "
             "war channel (the bot checks your team role). "
-            "The **✅ I attacked** button replies with a private question only you can see. "
-            "A ✅ reaction on the attack-phase start ping or the 12h/6h/3h/30m reminders posts "
-            "the question in channel "
-            "(only your answer is private). Tapping a button on an **old** reminder tells "
+            "The **✅ I attacked** button on the attack-phase start ping and the "
+            "12h/6h/3h/30m reminders replies with a private question only you can see. "
+            "Tapping a button on an **old** reminder tells "
             "you to use the latest message instead. "
+            "There is no reaction path: a raw reaction cannot be answered privately. "
             "A longer message that mentions the phrase is not counted: the bot tags you and "
             "asks for the plain form."), inline=False)
         e.add_field(name="Reminders", value=(
             "Channel reminders fire automatically: defence ends 30m, attack starts, 12h, 6h, 3h, 30m, war end. "
             "Attack reminders mention only players still short of the requirement; when "
-            "everyone is done they carry no button or reaction."), inline=False)
+            "everyone is done they carry no button."), inline=False)
         e.add_field(
             name="Captains",
             value=("A team captain can run the team war commands in their team's war channel: "

@@ -378,88 +378,55 @@ def test_reports_before_the_attack_phase_are_not_counted(clean_db):
     assert message.reactions == []
 
 
-def _reaction_reminder(db, war_start_hours_ago=37, content=None):
+def test_attack_reminder_button_asks_the_player_privately(clean_db):
+    """The reminder's ✅ I attacked button asks only that player how many they did."""
+    db = clean_db
+    now = datetime.now(timezone.utc)
+    start = now - timedelta(hours=37)
     seed_alias(db, 900, "sam")
-    seed_war(db, war_start=(datetime.now(timezone.utc)
-                            - timedelta(hours=war_start_hours_ago)).isoformat(),
-             missing_list=[{"name": "sam", "id": 900}], attack_counts={})
+    war = seed_war(db, war_start=start.isoformat(),
+                   missing_list=[{"name": "sam", "id": 900}], attack_counts={})
     bot = FakeBot()
     guild = FakeGuild(GUILD, me=FakeMember(999, "Bot", administrator=False))
     bot.guilds.append(guild)
     channel = guild.add_channel(FakeChannel(CHANNEL, guild=guild))
     player = FakeMember(900, "Sam", administrator=False, guild=guild)
     guild.members.append(player)
-    reminder = run(channel.send(
-        content=content or "⏱️ **12 hours left!** sam still to attack:"))
-    reminder.author = bot.user
-    return WarTracker(bot), channel, reminder
+    tracker = WarTracker(bot)
 
+    run(tracker.send_reminder(channel, war, start, "hours_12", "12h warning"))
+    view = channel.sent_kwargs[-1]["view"]
+    assert isinstance(view, AttackView)
+    # A raw ✅ can never answer privately, so no reaction fallback is attached.
+    assert channel.sent_messages[-1].reactions == []
 
-def test_reacting_done_to_a_reminder_asks_for_the_count(clean_db):
-    tracker, channel, reminder = _reaction_reminder(clean_db)
-    player = tracker.bot.get_guild(GUILD).get_member(900)
-
-    run(tracker.on_raw_reaction_add(FakeReactionPayload(
-        guild_id=GUILD, channel_id=CHANNEL, message_id=reminder.id,
-        user_id=900, emoji="✅")))
-
-    # A raw reaction cannot get an ephemeral reply, so the question is a channel
-    # line whose button opens the player-private modal; nothing recorded yet.
-    assert not player.dms
-    assert "how many attacks" in channel.sent_messages[-1].content.lower()
-    view = channel.sent_kwargs[-1].get("view")
-    assert isinstance(view, CountPromptView) and view.prompt is not None
-    assert clean_db.one("wars", channel_id=CHANNEL)["attack_counts"] == {}
+    interaction = FakeInteraction(user=player, guild=guild, channel=channel)
+    run(view.i_attacked.callback(interaction))
+    assert interaction.response.ephemeral == [True]
+    assert "how many attacks" in interaction.texts[-1].lower()
+    prompt_view = interaction.response.kwargs[-1]["view"]
+    assert isinstance(prompt_view, CountPromptView)
+    assert prompt_view.author_id == 900
+    assert db.one("wars", channel_id=CHANNEL)["attack_counts"] == {}
 
     # Another member cannot answer someone else's count question.
     intruder = FakeInteraction(
-        user=FakeMember(5, "Other", guild=player.guild), guild=player.guild,
-        channel=channel)
-    run(view.enter_count.callback(intruder))
+        user=FakeMember(5, "Other", guild=guild), guild=guild, channel=channel)
+    run(prompt_view.enter_count.callback(intruder))
     assert intruder.response.modals == []
     assert any("Only the player" in text for text in intruder.texts)
 
     # The reporter's count is taken privately; answering the requirement drops
     # them off the missing list.
-    interaction = FakeInteraction(user=player, guild=player.guild, channel=channel)
-    run(view.enter_count.callback(interaction))
-    modal = interaction.response.modals[0]
+    answer = FakeInteraction(user=player, guild=guild, channel=channel)
+    run(prompt_view.enter_count.callback(answer))
+    modal = answer.response.modals[0]
     assert isinstance(modal, CustomAttackModal)
     modal.amount._value = "6"
-    run(modal.on_submit(interaction))
-
-    war = clean_db.one("wars", channel_id=CHANNEL)
+    run(modal.on_submit(answer))
+    war = db.one("wars", channel_id=CHANNEL)
     assert war["attack_counts"]["sam"] == 6
     assert war["missing_list"] == []
-    assert view.prompt.deleted is True
-
-
-def test_reacting_done_before_the_12h_window_does_nothing(clean_db):
-    tracker, channel, reminder = _reaction_reminder(clean_db, war_start_hours_ago=30)
-    player = tracker.bot.get_guild(GUILD).get_member(900)
-
-    run(tracker.on_raw_reaction_add(FakeReactionPayload(
-        guild_id=GUILD, channel_id=CHANNEL, message_id=reminder.id,
-        user_id=900, emoji="✅")))
-
-    assert not player.dms
-    assert not any("how many" in (text or "").lower()
-                   for text, _embed in channel.messages)
-    assert clean_db.one("wars", channel_id=CHANNEL)["attack_counts"] == {}
-
-
-def test_reacting_done_to_an_unrelated_bot_message_does_nothing(clean_db):
-    tracker, channel, reminder = _reaction_reminder(
-        clean_db, content="🛡️ War board")
-    player = tracker.bot.get_guild(GUILD).get_member(900)
-
-    run(tracker.on_raw_reaction_add(FakeReactionPayload(
-        guild_id=GUILD, channel_id=CHANNEL, message_id=reminder.id,
-        user_id=900, emoji="✅")))
-
-    assert not player.dms
-    assert not any("how many" in (text or "").lower()
-                   for text, _embed in channel.messages)
 
 
 def test_long_message_mentioning_attacks_done_is_not_recorded(clean_db):
@@ -1974,12 +1941,12 @@ def test_war_reminder_carries_the_attack_view(clean_db):
 
     run(tracker.send_reminder(channel, war, start, "hours_12", "12h warning"))
 
-    assert channel.sent_kwargs[-1].get("view") is not None
-    # One-tap "I attacked": the ✅ is attached to the reminder itself.
-    assert channel.sent_messages[-1].reactions == ["✅"]
+    assert isinstance(channel.sent_kwargs[-1].get("view"), AttackView)
+    # A raw reaction can never answer privately, so the button is the only path.
+    assert channel.sent_messages[-1].reactions == []
 
 
-def test_attack_started_announcement_carries_the_one_tap_reaction(clean_db):
+def test_attack_started_announcement_carries_the_attack_button(clean_db):
     db = clean_db
     now = datetime.now(timezone.utc)
     start = now - timedelta(hours=24)
@@ -1989,14 +1956,14 @@ def test_attack_started_announcement_carries_the_one_tap_reaction(clean_db):
 
     run(tracker.announce_attack(channel, start, war))
 
-    # No individual chasing before the last-12h window: no ✅ button...
-    assert channel.sent_kwargs[-1].get("view") is None
-    # ...but the phase-start ping does carry the one-tap ✅ reaction.
-    assert channel.sent_messages[-1].reactions == ["✅"]
+    # Players who finish an attack right away can report privately...
+    assert isinstance(channel.sent_kwargs[-1].get("view"), AttackView)
+    # ...without a public one-line question, so no reaction fallback is attached.
+    assert channel.sent_messages[-1].reactions == []
 
 
-def test_reacting_to_the_attack_started_ping_asks_for_the_count(clean_db):
-    """The ✅ on the phase-start ping asks the player privately, even before 12h."""
+def test_attack_started_button_asks_the_player_privately(clean_db):
+    """The phase-start ✅ button asks only that player, even before the 12h window."""
     db = clean_db
     now = datetime.now(timezone.utc)
     start = now - timedelta(hours=24)
@@ -2012,17 +1979,15 @@ def test_reacting_to_the_attack_started_ping_asks_for_the_count(clean_db):
     tracker = WarTracker(bot)
 
     run(tracker.announce_attack(channel, start, war))
-    announcement = channel.sent_messages[-1]
-    announcement.author = bot.user
-    assert reminder_war_end(announcement) == int((start + WAR).timestamp())
+    view = channel.sent_kwargs[-1]["view"]
+    assert isinstance(view, AttackView)
 
-    run(tracker.on_raw_reaction_add(FakeReactionPayload(
-        guild_id=GUILD, channel_id=CHANNEL, message_id=announcement.id,
-        user_id=200, emoji="✅")))
+    interaction = FakeInteraction(user=player, guild=guild, channel=channel)
+    run(view.i_attacked.callback(interaction))
 
-    assert "how many attacks" in channel.sent_messages[-1].content.lower()
-    view = channel.sent_kwargs[-1].get("view")
-    assert isinstance(view, CountPromptView) and view.author_id == 200
+    assert interaction.response.ephemeral == [True]
+    assert "how many attacks" in interaction.texts[-1].lower()
+    assert isinstance(interaction.response.kwargs[-1].get("view"), CountPromptView)
     assert db.one("wars", channel_id=CHANNEL)["attack_counts"] == {}
 
 
@@ -3668,20 +3633,6 @@ def test_old_reminder_button_tells_player_to_check_the_latest_message(clean_db):
     assert interaction.response.ephemeral == [True]
     assert any("old reminder" in text.lower() for text in interaction.texts)
     assert db.one("wars", channel_id=CHANNEL)["attack_counts"] == {}
-
-
-def test_reacting_on_an_old_reminder_tells_player_to_check_the_latest(clean_db):
-    tracker, channel, reminder = _reaction_reminder(clean_db)
-    old_end = int(datetime.now(timezone.utc).timestamp()) + 900
-    reminder.embeds = [types.SimpleNamespace(
-        description=f"**War ends:** <t:{old_end}:R>")]
-
-    run(tracker.on_raw_reaction_add(FakeReactionPayload(
-        guild_id=GUILD, channel_id=CHANNEL, message_id=reminder.id,
-        user_id=900, emoji="✅")))
-
-    assert "old reminder" in channel.messages[-1][0].lower()
-    assert clean_db.one("wars", channel_id=CHANNEL)["attack_counts"] == {}
 
 
 def test_report_from_a_player_without_the_team_role_is_refused(clean_db):
