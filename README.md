@@ -10,15 +10,16 @@ A Discord bot and web dashboard for Monster Legends. Two products, one codebase:
 
 The landing page has **two front doors** (Player login and Server login). After Discord login,
 staff of a bot server choose between the server dashboard and their Player Hub; everyone else
-lands in the Player Hub. The individual trial is automatic: full access for 7 days, locked on
+lands in the Player Hub. The individual trial starts from the **Start my free trial** button on
+the player page: one click, no card, one trial per Discord id, full access for 7 days, locked on
 day 8 until a pass is paid for.
 
 **The bot also works in DMs.** Anyone can message it: first-time players are pointed at the
-dashboard to link their Discord (signing in with the same account starts the trial), then they
-can use `!pass`, `!island status` and `!maze status` right in the DM. When the trial ends or the
-pass lapses, the bot answers "please visit the dashboard to continue" and the dashboard asks them
-to subscribe; paying restores the DM commands immediately (the gate re-reads the pass on every
-command).
+dashboard to link their Discord (signing in with the same account lets you start the trial),
+then they can use `!pass`, `!island status` and `!maze status` right in the DM. When the trial
+ends or the pass lapses, the bot answers "please visit the dashboard to continue" and the
+dashboard asks them to subscribe; paying restores the DM commands immediately (the gate re-reads
+the pass on every command).
 
 # ✨ Features
 
@@ -92,8 +93,8 @@ command).
   out, so staff are told first and the warning rows appear right after. `!war cancel` is different:
   it clears the whole war (counts, missing/excused lists, queued pings and the live board) and
   forwards **no** warnings.
-* **Approval Workflows:** Staff can approve/reject player self-logged attacks.
-* **Warning System:** Issue and track warnings with automatic DM notifications to players.
+* **Staff corrections, no approval queue:** self-reported attacks are recorded immediately. Staff undo a typed report with ❌, correct exactly with `!war attacks <alias> <count>`, or reset that player from the dashboard.
+* **Warning System:** Issue and track persistent warnings. Only the bot's manual `!warning add` command also DMs the player; a warning recorded manually in the dashboard does not DM, and war-end warnings are channel pings issued from the dashboard queue.
 
 ### 👥 Teams & rosters
 * **Many teams per server:** a main team plus feeder/recruiting teams, each with its own war channel (set up from the dashboard).
@@ -103,7 +104,7 @@ command).
 
 ### 🗺️ Maze Island
 * **Clock Syncing:** Sync the bot to the in-game countdown timer.
-* **Automated Pings:** Schedule standard discount alerts (10%, 20%, 30%).
+* **Automated Pings:** Schedule the real discount windows measured from event start (50% at 0–5h, 20% at 5–13h, 10% at 24–36h, 72–84h and 120–132h, 20% at 164–168h).
 * **Manual Overrides:** Trigger immediate pings via Discord (`!maze ping`) or the Web Dashboard.
 * **Player Preferences:** Players can opt-in/opt-out of ping notifications.
 
@@ -111,11 +112,11 @@ command).
 * **DM-first:** `!pass` shows the pass and trial days left, `!island status` the target node and
   the next pings, `!maze status` the live maze and the player's own alert toggle. First-time DMs
   get one onboarding reply (the dashboard link); the 7-day trial starts on the dashboard.
-* **One pass, two alert streams:** maze discount windows (10 %, 20 %, 30 %, …) and Progressive
+* **One pass, two alert streams:** maze discount windows (50 %, 20 %, 10 %, …) and Progressive
   Islands claim/collect pings — sent by the bot as DMs, in the player's local time.
-* **Public pages before signup:** `/player` is the individual page (and the post-login landing):
-  it starts the trial, shows the pass state, and links to the hub. `/player/islands/<slug>` sets
-  the target node.
+* **Public pages before signup:** `/player` is the individual page (and the post-login landing)
+  where the trial is started (explicit button), and the page the bot's DM onboarding points at;
+  it shows the pass state and links to the hub. `/player/islands/<slug>` sets the target node.
 * **Player Hub** (`/player/hub`): pass card, free-trial countdown, alert toggles, island plan
   summary and the next pings. After day 8 the hub is locked ("Please subscribe to enable premium
   features") until a monthly/yearly Player Pass is paid for. The plan picker has the same
@@ -169,6 +170,13 @@ command).
   (₹299/₹2499). The trial needs no card and does not auto-charge; the pass unlocks when paid.
 * If you have any billing issues or need to claim a subscription manually, please email
   warbot.support@gmail.com
+
+**If a server plan lapses while a war is running,** the war still ends on schedule: the bot
+records the final list, posts the war-end notice and creates the pending warning rows. Only
+scheduled activity pauses while the plan is inactive — phase announcements, attack reminders
+and live-board refreshes are not sent (nothing is marked as sent, so anything still in its
+window resumes after an upgrade), and queued maze or warning pings do not post while the plan
+is inactive.
 
 *  Created by [lohit/lohit-byte]
 

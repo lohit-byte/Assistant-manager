@@ -1,10 +1,10 @@
 # Assistant Manager — Current Workflow Backbone
 
-Snapshot: 25 November 2026, Asia/Calcutta. Repository `/root/projects/Assistant-manager`, branch `main`. The code snapshot described here is `93bd635`; this document was added in `4fa8a49`. The live dashboard reported `93bd635` when the snapshot was taken. This document describes the workflows exactly as the code behaves today; it contains no source code. When behaviour changes, update this file in the same change.
+Snapshot: 25 November 2026, Asia/Calcutta. Repository `/root/projects/Assistant-manager`, branch `main`. The code snapshot described here is `6698d0d` (the workflow-improvements pass); this document was added in `4fa8a49`. This document describes the workflows exactly as the code behaves today; it contains no source code. When behaviour changes, update this file in the same change.
 
 Audience: the owner/operator and anyone changing the bot, dashboard, database, pricing or alerts.
 
-How to trust this document: code and the live database are the source of truth. Where the public README disagrees with this file, the "Known drift" section explains which statement is current.
+How to trust this document: code and the live database are the source of truth, and this file is updated in the same change as the behaviour it describes. Where a gap is still open, the "Known drift" section names it.
 
 ---
 
@@ -18,7 +18,7 @@ How to trust this document: code and the live database are the source of truth. 
 | Player Hub | Individual players | `/player`, `/player/hub`, `/player/maze`, `/player/islands` | Trial, Player Pass, alert toggles, island plans |
 | Operator console | Platform owner allowlist | `/operator`, `/operator/passes` | Shared maze calendar, island events/ladders, manual pass grants |
 | Payment webhooks | Paddle and Cashfree | Provider-to-server callbacks | Server plan grants, Player Pass grants, order idempotency |
-| Background workers | The bot process | Started when the bot logs in | Reminder schedules, queues, member sync, pass-holder alert reconciliation |
+| Background workers | The bot process | Started when the bot logs in | Reminder schedules, queues, member sync, pass-holder alert reconciliation, one-minute heartbeat |
 
 There is no dashboard background worker. Dashboard pages read and write the database directly on request; the bot is what notices changes and performs Discord actions.
 
@@ -56,7 +56,7 @@ There is no dashboard background worker. Dashboard pages read and write the data
 - Discord OAuth is the only login. The callback accepts local paths only and lands the Player door on the player surface and the Server door on the chooser.
 - The chooser reads the visitor's Discord guild list in the browser, records the membership first, then checks whether the visitor can manage any server where the bot is installed. Outcomes: staff (both doors), not staff (Player Hub), or check unavailable (both doors plus a sign-in-again path; never a dead end).
 - The middleware requires a signed-in session for dashboard, chooser and operator routes. The Player Hub itself stays public so its sign-in card can render.
-- Server pages then rely on the guild-members mirror: a person is staff in the dashboard only if the bot's member sync marked them staff. That mirror is refreshed from Discord every 5 minutes and on join/leave/role changes. A first-time staff member is recorded during the login flow so they are not mistaken for a player.
+- Server pages then rely on the guild-members mirror: a person is staff in the dashboard only if the bot's member sync marked them staff. The mirror is refreshed immediately on join/leave and on member role/permission changes, including role edits, with the 5-minute loop as a fallback. A first-time staff member is recorded during the login flow so they are not mistaken for a player.
 - Database row-level security scopes dashboard reads and staff writes to the caller's servers; the bot uses the service role and bypasses RLS.
 
 ---
@@ -72,8 +72,8 @@ There is no dashboard background worker. Dashboard pages read and write the data
 | War settings | Dashboard and bot commands | Required attacks and whether absences are excused; per-team override, server default fallback |
 | War row | Bot during the war; dashboard for attendance actions | One row per war channel: timeline, phase, active flag, missing list, excused list, attack counts, suppressed names, sent reminders, board message |
 | Attack log | Bot | Signed per-report rows: self-reports positive, staff corrections and undo can be negative; the raw trail behind ratings and audit |
-| Warnings | Bot at war end; dashboard and bot manual commands | Persistent list; war-end rows start pending, manual rows are already warned |
-| War ping queue | Dashboard inserts; bot drains and deletes | "Issue this warning in the channel" requests, so the dashboard never needs a bot token |
+| Warnings | Bot at war end; dashboard and bot manual commands | Persistent list; war-end rows start pending, manual rows are already warned; issued pings carry a delivery trace (queued/sent/skipped/failed) |
+| War ping queue | Dashboard inserts; bot drains and deletes | "Issue this warning in the channel" requests, so the dashboard never needs a bot token; dashboard-issued rows carry the warning id so the bot writes the delivery outcome back |
 | Maze events | Bot calendar commands and operator console | One shared platform calendar; predicted, confirmed or cancelled; one event drives every server |
 | Maze settings | Platform operator (Discord or operator dashboard) | Optional replacement for the built-in discount table |
 | Maze server subscription | Dashboard and bot maze commands | Which channel receives discount posts, mention mode, on/off, already-sent windows |
@@ -84,6 +84,7 @@ There is no dashboard background worker. Dashboard pages read and write the data
 | Island player plans | Player Hub API | Target node, computed steps, revision, ping progress, pings on/off |
 | Player passes | Trial route, payment webhooks, operator console | One entitlement across maze and islands; monthly/yearly/trial rows |
 | Processed orders | Payment webhooks | Provider order id claim that makes every webhook retry idempotent |
+| Bot heartbeat | Bot, once a minute | Singleton row: last seen, process start, deployed commit, guild count, latency; read by the dashboard health route and operator page |
 | Player admins | Manual/operator setup | Dashboard operator allowlist |
 
 ---
@@ -119,11 +120,11 @@ The setup checklist on the Overview measures: teams, Leader role, Helper role, S
 
 ### Player trial
 
-1. The player signs in on `/player` for the first time.
-2. The server-side trial route looks for any pass row for that Discord id. No history means it inserts a seven-day trial pass starting now, referenced as a trial.
+1. Opening `/player` as a signed-in player with no pass history shows a **Start my free trial** button. The page render itself never starts the trial, so link previews and crawlers cannot consume it.
+2. Pressing the button POSTs the session-scoped trial route. It looks for any pass row for that Discord id; no history means it inserts a seven-day trial pass starting now, referenced as a trial.
 3. The operation is idempotent: a second tab or a retry finds the existing trial or the unique reference and reports "already started" instead of creating a second trial.
 4. Any pass history — including an expired paid pass — blocks another trial.
-5. The trial grants exactly the same individual features as a paid pass. It involves no card and no automatic charge.
+5. The Player Hub starts the trial on a signed-in player's first client visit, and saving an island plan still ensures it; both are POSTs, not page renders. The trial grants exactly the same individual features as a paid pass. It involves no card and no automatic charge.
 
 ## 4.3 Team rosters and team scope
 
@@ -200,7 +201,7 @@ The bot cannot see in-game attacks. Every count is self-reported or staff-correc
 6. **No alias.** The bot tells the player to ask staff for an alias; nothing is logged.
 7. **Staff undo.** Staff can react with a cross to a report that is still in the bot's recent-report map for the current war. The undo writes a negative log entry and, while the missing window is open, puts the player back on missing.
 8. **Staff exact correction.** Staff can set a player's total exactly in the war channel. The value is capped at the requirement; a change is written to the attack log with its signed difference, so a correction down records a negative staff delta.
-9. **Dashboard reset.** Staff can reset a player from the war attendance row while the war is active. This zeroes every alias count for that player, removes the suppression, and adds them back to the missing list while the war is active (the list only has effect inside the last-12-hours window). A finished war cannot be reset. Because the dashboard has no audit insert policy for the attack log, this action currently leaves no negative audit row (see Known drift).
+9. **Dashboard reset.** Staff can reset a player from the war attendance row while the war is active. This zeroes every alias count for that player, removes the suppression, and adds them back to the missing list while the war is active (the list only has effect inside the last-12-hours window). A finished war cannot be reset. The reset then appends one negative attack-log row per alias key that had a positive count (staff source), so ratings and attendance fold back to zero instead of diverging from the live counts. If the audit insert fails, the previous counts and lists are restored and the error is shown.
 
 Pop-up timing: the question view lasts 15 minutes; the count modal lasts 5 minutes. Only the reporting player can open or submit it. The channel prompt is deleted when answered or when the view expires.
 
@@ -223,8 +224,8 @@ Pop-up timing: the question view lasts 15 minutes; the count modal lasts 5 minut
 
 - View current-war attendance per rostered alias: done, partial, not reported, excused.
 - Add or remove a missing entry; the bot respects suppressions.
-- Reset a player's attacks while the war is active.
-- Review the persistent warning list and issue pending warnings.
+- Reset a player's attacks while the war is active; the reset writes the matching negative attack-log rows.
+- Review the persistent warning list and issue pending warnings; the Delivery column shows each issued ping's outcome and offers Retry.
 - View the raw attack log and undo trail (staff/captain view).
 - View activity ratings and grades.
 - These writes go straight to the database; the bot notices them at its next sync or queue drain, typically within 20–60 seconds.
@@ -249,13 +250,13 @@ Two warning sources share one persistent table:
 
 Lifecycle:
 
-- Pending → staff choose **Issue warning** on the dashboard.
-- Issuing does two writes: it queues a warning ping for that war channel and marks the warning row warned with a timestamp. If the row was already warned, the action is refused.
+- Pending → staff choose **Issue warning** on the dashboard. Issuing runs one database function (`issue_warning`) in one transaction: it marks the row warned with a timestamp and delivery status `queued`, and inserts the warning-ping queue row carrying the warning id. An already-issued row is refused, and so is a row with no war channel or war start.
 - The bot drains the queue every 20 seconds, up to five rows per pass. It claims a row by deleting it before sending, so two workers cannot post the same warning and a crash cannot leave it queued.
 - A queued warning posts in the named war channel, mentioning only the player — never the team role or everyone. It still posts after the war has ended, with an "war has ended" tail.
-- A queued warning is skipped but its row is still deleted when: the channel no longer exists, the channel does not belong to the row's server, the server plan is inactive, the channel has no war row, or the war start is missing. This keeps one stale warning from blocking the queue.
+- The bot records the outcome back on the warning row: **sent** (with the time), **skipped** with a reason when the channel no longer exists, is in another server, the plan is inactive, the channel has no war, the war start is missing, or the queue row is malformed, and **failed** when Discord rejects the message or an unexpected send error occurs. The queue row is still deleted after every attempt, so one stale warning cannot block the queue.
+- A skipped or failed row keeps its warned status; its delivery trace says what happened. The dashboard War page shows a **Delivery** column with that chip and reason, and a **Retry** action for skipped or failed rows. Retry re-queues the ping in the same one-transaction pattern; any other state is refused.
 - The manual bot warning command additionally DMs the warned player. Closed DMs do not break the command. It requires an alias and global staff permission.
-- Staff can list and remove warnings by id; the dashboard can delete manual rows. Warning history is intentionally kept after a war.
+- Staff can list and remove warnings by id; the dashboard can delete manual rows. Warning history is intentionally kept after a war. The dashboard's **Warn player** drawer still records the manual warning and queues its ping as two separate writes — see Known drift.
 
 ## 4.7 Maze Island
 
@@ -342,7 +343,7 @@ Expiry is computed from timestamps. There is no background expiry job; the next 
 ## 4.9 Progressive Islands
 
 1. **Operator publishes an event.** They create an island event (kind, title, start/end, captured ladder with node drops/prices, fetch window) and may publish reference schedules. Only allowlisted operators can do this. The public event gets a slug for the player page.
-2. **Player opens an island page.** A signed-in player sees live published events. Without any pass history the page/API starts the one-time trial; without an active pass the API refuses with the subscribe message.
+2. **Player opens an island page.** A signed-in player sees live published events. Without any pass history, saving the plan (a POST) still ensures the one-time trial; the page render does not start it. Without an active pass the plan API refuses with the subscribe message.
 3. **Player picks a target node.** The request includes target, current node, already-collected items, optional buffer and an optional corrected time-left window. The corrected window is clamped to the server's remaining event time.
 4. **The server computes the plan.** The plan is always recomputed from the event's ladder, never trusted from the browser. It is an exact least-gem optimiser over the captured drops/claim prices: it chooses waits versus gem claims to reach the target, reports total gems, total minutes, whether the target is reachable inside the budget, and the first ping time.
 5. **The plan is saved.** Saving bumps the revision, resets the sent-ping history, and sets the plan start to now. Pings default on; the player can turn them off.
@@ -354,7 +355,7 @@ Expiry is computed from timestamps. There is no background expiry job; the next 
 
 - **Landing** — two doors, Player and Server; a signed-in visitor still sees the landing page.
 - **Choose** — post-login staff chooser; non-staff go to the Player Hub; an unavailable check shows both doors plus a fresh sign-in path.
-- **Player** — individual page and post-login landing; starts the trial for a signed-in player with no pass history; shows pass state and links.
+- **Player** — individual page and post-login landing; shows the explicit **Start my free trial** button for a signed-in player with no pass history (the page GET no longer starts it), plus pass state and links.
 - **Player Hub** — pass card, trial countdown, alert toggles, island plan summary and next pings; locks after expiry until a pass is paid.
 - **Player maze / islands** — live/predicted maze, discount timeline, island events, target picker, plan builder and correction form.
 - **Server selector** — every server the visitor can manage.
@@ -362,7 +363,7 @@ Expiry is computed from timestamps. There is no background expiry job; the next 
 - **Server setup** — the single place for roles, maze channel, absence channel, teams, war channels, captains and per-team rules.
 - **War** — attendance, warnings, attack log and ratings for the current war; missing add/remove, attack reset, warning issue.
 - **Aliases, Settings, Billing** — alias management, appearance/war defaults, plan and checkout.
-- **Operator** — shared maze calendar, island events/ladders, manual pass grants/revocations. Non-allowlisted users get an allowlist card; legacy player-admin URLs redirect here.
+- **Operator** — shared maze calendar, island events/ladders, manual pass grants/revocations, plus a compact bot status row (heartbeat: online/stale, last seen, bot commit against the dashboard commit). Non-allowlisted users get an allowlist card; legacy player-admin URLs redirect here.
 
 ## 4.11 Bot startup and background work
 
@@ -376,7 +377,8 @@ Startup order:
 6. Restore every active war from the database; close any whose 48 hours already elapsed; otherwise start a status worker for it.
 7. Re-arm maze timers from the shared event and each server's subscription; start the maze sync and queue workers.
 8. Start the player-alert worker for pass holders.
-9. Print the ready line. This line is the host's deploy signal.
+9. Start the heartbeat writer: one upsert to the singleton heartbeat row now, then every 60 seconds, carrying the process start, the commit detected on the host (or `BOT_COMMIT_SHA`/`GIT_COMMIT`), guild count and write latency.
+10. Print the ready line. This line is the host's deploy signal.
 
 Background loops:
 
@@ -388,6 +390,9 @@ Background loops:
 | Maze sync | 60 seconds | Re-arm timers after event/settings changes; recover after restart |
 | Maze manual-ping queue | 20 seconds | Drain dashboard "ping now" requests |
 | Player alerts | 60 seconds | Maze and island DMs for active pass holders |
+| Bot heartbeat | 60 seconds | Upsert the singleton heartbeat row that the dashboard health route and operator page read |
+
+`GET /api/health` also returns a best-effort `bot` block (last seen, start, commit, stale after 180 seconds) and keeps `ok: true` even when the heartbeat table or database is unavailable. The operator page shows online/stale, last seen, both the bot and dashboard commits, and an amber alert when the heartbeat is stale or the two commits differ (split deploy).
 
 The dashboard has no equivalent loop. If it needs the bot to do something, it writes a queue row and the bot drains it.
 
@@ -408,9 +413,12 @@ The dashboard has no equivalent loop. If it needs the bot to do something, it wr
 - **Bot restart:** active wars resume from stored starts; expired wars close; reminders already sent stay sent; missed reminders within the grace window can still fire; missed maze windows are re-derived and scheduled if still in the future; buttons survive because their ids are persistent.
 - **Database outage:** command gates fail closed with a retry message; a failed alias read never rewrites war lists; a failed war close leaves the war active and retries; warning queue rows are claimed by deletion so a crash cannot double-post.
 - **Duplicate workers:** war close uses an atomic claim; war warning queue rows are claimed by deletion before sending; maze queue rows are deleted after processing; payment orders use a unique claim; trial and pass inserts rely on unique references.
-- **Late work:** war reminders more than one hour late are marked sent, not delivered. Player maze/island DMs more than 60 minutes late are dropped. This is deliberate to avoid stale alerts.
+- **Bot heartbeat:** a failed heartbeat write is printed as one line and retried on the next minute; it never stops the bot. A missing or stale heartbeat makes the dashboard show the bot as stale, not make the dashboard unhealthy.
+- **Warning delivery:** a failed delivery-outcome write is printed only; the queue row was already claimed, so it never blocks the next warning. A skipped or failed row stays warned and can be retried.
+- **Dashboard attack reset:** the live counts are cleared first; if the negative attack-log rows cannot be inserted, the previous counts and lists are restored and staff see the error.
+- **Late work:** war reminders more than one hour late are marked sent, not delivered. Player maze/island DMs more than 60 minutes late are dropped. This is deliberate to avoid stale alerts; each deliberate drop is printed as one line instead of disappearing silently.
 - **Dashboard freshness:** dashboard pages reflect the database on request. Bot-side changes appear only on the next page load; there is no realtime push.
-- **Plan lapse:** scheduled war and maze activity pauses when the server plan is inactive; nothing is marked sent, so it resumes after an upgrade. Player DMs require an active Player Pass at send time.
+- **Plan lapse:** scheduled war and maze activity pauses when the server plan is inactive; nothing is marked sent, so it resumes after an upgrade. A war still ends on schedule while the plan is lapsed (final list, war-end notice, pending warning rows); queued warning and maze pings do not post until the plan is active again. Player DMs require an active Player Pass at send time.
 
 ---
 
@@ -418,18 +426,13 @@ The dashboard has no equivalent loop. If it needs the bot to do something, it wr
 
 These are current-state facts worth knowing before changing anything:
 
-- **README drift on maze:** the README still mentions a 10/20/30 ladder and a three-day schedule. The code uses the 50/20/10/10/10/20 table above and refuses a three-day maze. Trust this file and the code.
-- **README drift on attack approval:** the README mentions staff approving/rejecting self-logged attacks. There is no approval queue in the current code. Reports are recorded immediately; staff correct them by undo, exact correction, or dashboard reset.
-- **README drift on warnings:** only the bot's manual warning command produces a DM to the player; a warning recorded manually in the dashboard does not DM. War-end warnings are channel pings issued from the dashboard queue, not DMs.
-- **Dashboard attack-reset audit gap:** the dashboard reset writes the war counts/list but cannot write the attack-log audit row because the database has no insert policy for signed-in staff on that table. The code comment documents the missing negative row. If that policy is added, the reset should write the negative entry.
-- **Trial can start as a side effect:** opening the player page (a GET) or saving an island plan can insert the trial. It is idempotent and self-scoped, but the page render itself is state-changing.
-- **Manual SQL:** there is no migration runner. Schema and migration files are applied by hand in filename order in the SQL editor. The app has some fallbacks for a deploy that lands before a column exists, but the database is not automatically upgraded.
-- **Deploy is split:** pushing `main` auto-deploys the dashboard, but the bot host must be restarted to pull the push. Restarting without pushing re-runs the old commit.
+- **Warning drawer is not atomic:** the dashboard's **Warn player** drawer records the manual warning and queues its ping as two separate writes. Only the persistent-list **Issue warning** and **Retry** actions use the single-transaction database functions; a half-failure in the drawer can leave one write without the other.
+- **Manual SQL:** there is no migration runner. Schema and migration files are applied by hand in filename order in the SQL editor; this pass adds `2026-11-25-heartbeat-and-warning-trace.sql`, which must be applied before the bot restart (it is already applied in the live project). The app has some fallbacks for a deploy that lands before a column exists, but the database is not automatically upgraded.
+- **Deploy is split:** pushing `main` auto-deploys the dashboard, but the bot host must be restarted to pull the push. Restarting without pushing re-runs the old commit; the operator page flags a bot/dashboard commit mismatch.
 - **One war length:** the 48-hour, 24-hour-phase model is hard-coded. There is no configuration for a different war length.
 - **One shared maze:** per-server maze schedules are subscriptions to one shared event; there is no per-server event start or per-server discount table.
 - **Alias prerequisite:** a player without an alias cannot be tracked, warned through the bot, or rostered. This is intentional but is the most common onboarding failure.
 - **Captains are not global staff:** captains cannot manage aliases or manual warnings from the bot unless they also hold a staff role.
-- **Ratings use the attack log; attendance uses live counts:** a dashboard reset currently removes live counts without the matching negative audit row, so the log trail and the live count can diverge after a reset.
 
 ---
 
@@ -442,13 +445,13 @@ When changing any flow, keep these invariants or update this document deliberate
 3. **War clock** — 48 hours total, defence then attack; reminders are offsets from the end; a missed reminder is marked sent after the grace window.
 4. **War end** — final reconcile, staff lead ping, then warning rows; cancellation forwards nothing; a transient failure must not strand an active war.
 5. **Absence** — only a currently running period excuses; future absence waits; delete/edit revokes/replaces; the exempt rule decides whether it actually removes the player.
-6. **Warnings** — pending rows come from war end; issuing queues a ping and marks warned; manual warnings are already warned; the queue deletes before sending.
+6. **Warnings** — pending rows come from war end; issuing marks warned and queues in one transaction; manual warnings are already warned; the delivery outcome is recorded; the queue deletes before sending.
 7. **Maze** — one shared event and one shared discount table; corrections re-arm every server; sent windows are recorded; player DMs are a separate pass-holder stream.
-8. **Player Pass** — trial is one per Discord id and starts without a card; paid rows grant 30/365 days; the gate re-reads on every DM command; expired and unknown states have different copy.
+8. **Player Pass** — trial is one per Discord id, starts only on an explicit action (button, hub visit, island-plan POST — never a page GET), and needs no card; paid rows grant 30/365 days; the gate re-reads on every DM command; expired and unknown states have different copy.
 9. **Pricing** — one plan table per product; provider choice follows currency; paid price id is authoritative in the webhook; order claims are idempotent.
 10. **Islands** — the ladder is operator-owned; the plan is recomputed server-side; saving bumps the revision and restarts pings; a correction rebuilds from the player's entered progress.
 11. **Access** — dashboard staff comes from the guild-members mirror; bot staff comes from Discord permissions plus configured roles; captains are team-scoped; operators are allowlisted.
-12. **Deployment** — only necessary files; local tests and build; push `main`; verify the dashboard health commit; apply SQL; restart the bot; verify the ready line and pulled file; re-check the chain.
+12. **Deployment** — only necessary files; local tests and build; push `main`; verify the dashboard health commit; apply SQL; restart the bot; verify the ready line and the bot heartbeat commit; re-check the chain.
 
 ---
 
@@ -495,7 +498,7 @@ When changing any flow, keep these invariants or update this document deliberate
 
 Runtime configuration (names only):
 
-- Bot: Discord token, Supabase URL, Supabase service-role key, dashboard URL, developer ids, maze administrator ids.
+- Bot: Discord token, Supabase URL, Supabase service-role key, dashboard URL, developer ids, maze administrator ids, optional bot-commit override (`BOT_COMMIT_SHA`/`GIT_COMMIT`).
 - Dashboard: public Supabase URL/key, service-role key, Paddle keys/price ids/environment, Paddle webhook secret, Cashfree app id/secret/environment, site URL.
 - Secrets live in the host environment, never in the repository.
 
@@ -504,7 +507,7 @@ Deployment order:
 1. Run the affected bot tests and dashboard logic tests/type-check/build.
 2. Stage only the necessary files and push `main`.
 3. Vercel auto-deploys the dashboard; the health endpoint must report the pushed commit.
-4. Apply the schema/migration files by hand in filename order if SQL changed; verify the effects.
+4. Apply the schema/migration files by hand in filename order if SQL changed; verify the effects. This pass adds `2026-11-25-heartbeat-and-warning-trace.sql` (heartbeat table, warning delivery columns and functions, attack-log insert policy); apply it before the bot restart.
 5. Restart the bot host so it pulls the push; wait for the ready line; read a changed file on the host to prove the commit arrived.
 6. Re-check the whole chain: health commit, database, bot console.
 7. Record what changed, where, the evidence, and the deploy state for the next session.
@@ -515,9 +518,9 @@ Bot host invite requirements: both privileged intents (message content and serve
 
 ## Appendix C — Snapshot evidence
 
-- Repository: branch `main`; code snapshot `93bd635`; this document added in `4fa8a49`.
-- Live dashboard health: `ok: true`, production, commit `93bd635...`.
-- Latest behaviour at this snapshot: attack-phase pings carry the private "I attacked" button; the public reaction path was removed.
+- Repository: branch `main`; snapshot date 25 November 2026; code snapshot `6698d0d` (the workflow-improvements commit described here); the document was added in `4fa8a49`, the workflow-improvements pass added 2026-11-25 and the document refreshed in the commit that follows `6698d0d`.
+- Live dashboard health: `ok: true`, production; the dashboard commit and the bot heartbeat commit should match the snapshot once the pass is deployed.
+- Latest behaviour at this snapshot: bot heartbeat/health, warning delivery trace with retry, dashboard-reset attack-log rows, and the trial starting only on an explicit action.
 - Dashboard test suite and bot test suite are the local gates; no test counts are asserted here because they change independently of this document.
 
 Maintenance rule: this file is the working backbone, not marketing copy. If a flow changes and this file is not updated, the change is incomplete.
