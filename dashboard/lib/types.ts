@@ -115,6 +115,15 @@ export interface Warning {
   required: number | null
   /** When the warning ping was issued. */
   warned_at: string | null
+  /**
+   * Delivery state of the warning ping written by the bot:
+   * `queued` after issue, then `sent` / `skipped` / `failed`.
+   */
+  ping_status: 'queued' | 'sent' | 'skipped' | 'failed' | string | null
+  /** Why the last delivery was skipped or failed (NULL otherwise). */
+  ping_status_reason: string | null
+  /** When the bot last delivered the ping. */
+  pinged_at: string | null
   created_at: string | null
 }
 

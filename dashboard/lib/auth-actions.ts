@@ -6,8 +6,9 @@ export type SignInMode = 'player' | 'server'
 
 /**
  * The two front doors. `mode` only sets the post-login intent:
- *  - player: land on the individual page (`/player`), which starts the 7-day
- *    trial and is the page the bot's DM onboarding points at;
+ *  - player: land on the individual page (`/player`), which offers the explicit
+ *    "Start my free trial" action (the trial never starts on a GET) and is the page
+ *    the bot's DM onboarding points at;
  *  - server: the callback checks Discord roles and sends staff to the
  *    two-door chooser, everyone else to the Player Hub.
  *

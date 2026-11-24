@@ -13,6 +13,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import LadderEditor from '@/components/player/ladder-editor'
+import BotStatus from '@/components/operator/bot-status'
 import { createClient } from '@/lib/supabase/client'
 import { FIXTURE_LADDER } from '@/lib/island-fixture'
 import {
@@ -724,6 +725,8 @@ function AdminContent() {
           </>
         }
       />
+
+      <BotStatus />
 
       <Alert tone="slate" title="This page is not part of the player product">
         Players never see or need it: they only set a target node and their pings. Only Discord ids in

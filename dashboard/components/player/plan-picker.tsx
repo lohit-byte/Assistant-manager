@@ -101,8 +101,10 @@ function PlanOption({
 
 /**
  * Trial first, price second, purchase third. A player who has never had a pass needs exactly
- * one action: sign in, and the trial starts on its own. The purchase path stays available
- * for people whose trial already ended, without pushing them into it.
+ * one action here: sign in with Discord. The trial itself is only started by an explicit action
+ * on the player surfaces (the "Start my free trial" button), never by a page load or prefetch.
+ * The purchase path stays available for people whose trial already ended, without pushing them
+ * into it.
  */
 export default function PlanPicker({
   defaultPlan = 'player_yearly',

@@ -22,8 +22,13 @@ from datetime import datetime, timezone
 from discord.ext import commands
 
 from database import supabase
-from island_logic import due_steps, parse_time, ping_key, target_label
-from maze_logic import due_moments, moment_key, parse_time as parse_discount_time
+from island_logic import due_steps, parse_time, ping_key, stale_steps, target_label
+from maze_logic import (
+    due_moments,
+    moment_key,
+    parse_time as parse_discount_time,
+    stale_moments,
+)
 from maze_timing import WINDOWS_7D, parse_windows, validate_windows, windows
 from pass_logic import active_holder_ids, pass_active
 
@@ -55,6 +60,10 @@ class PlayerAlerts(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         self._task: asyncio.Task | None = None
+        # One line per silent drop (a moment/step older than the grace window)
+        # rather than repeating the same line every reconcile pass.
+        self._logged_maze_drops: set[str] = set()
+        self._logged_island_drops: set[str] = set()
 
     async def cog_load(self):
         self._task = asyncio.create_task(self._loop())
@@ -304,6 +313,25 @@ class PlayerAlerts(commands.Cog):
 
     # ------------------------------------------------------------ reconcilers
 
+    def _log_stale_maze(self, event, event_id, stale, sent):
+        """Print one line per maze alert that was too old to send (a real drop).
+
+        The pure stale_moments helper decides what is stale; this only removes
+        the moments already delivered to that player and dedupes the log line.
+        """
+        sent_set = set(sent or [])
+        for moment, late_minutes in stale:
+            key = moment_key(
+                event_id, str(moment.get("percent", "")), str(moment.get("at", ""))
+            )
+            if key in sent_set or key in self._logged_maze_drops:
+                continue
+            self._logged_maze_drops.add(key)
+            print(
+                f"Maze alert dropped for {self._maze_name(event)}: "
+                f"{moment.get('percent')}% moment was {late_minutes}m late "
+                f"(over the {GRACE_MINUTES}m grace); not sent")
+
     async def _reconcile(self):
         now = datetime.now(timezone.utc)
         await self._reconcile_maze(now)
@@ -334,14 +362,21 @@ class PlayerAlerts(commands.Cog):
 
         for event in events:
             event_id = int(event["id"])
-            due = due_moments(
-                self._maze_moments(event, spec), now, [], GRACE_MINUTES, event_id
-            )
-            if not due:
+            moments = self._maze_moments(event, spec)
+            due = due_moments(moments, now, [], GRACE_MINUTES, event_id)
+            stale = stale_moments(moments, now, [], GRACE_MINUTES, event_id)
+            if not due and not stale:
                 continue
             for discord_id in sorted(holders):
                 key = (str(event_id), str(discord_id))
                 sub = by_key.get(key)
+                if sub is not None and sub.get("alerts_enabled") is False:
+                    continue
+                sent = list((sub or {}).get("sent_moments") or [])
+                if stale:
+                    self._log_stale_maze(event, event_id, stale, sent)
+                if not due:
+                    continue
                 if sub is None:
                     sub = await asyncio.to_thread(
                         self._ensure_maze_subscription, event_id, discord_id
@@ -352,7 +387,6 @@ class PlayerAlerts(commands.Cog):
                 if sub.get("alerts_enabled") is False:
                     continue
 
-                sent = list(sub.get("sent_moments") or [])
                 already = set(sent)
                 pending = [
                     moment
@@ -475,6 +509,18 @@ class PlayerAlerts(commands.Cog):
                 sent,
                 GRACE_MINUTES,
             )
+            for step, late_minutes in stale_steps(
+                steps, baseline, revision, now, sent, GRACE_MINUTES
+            ):
+                drop_key = f"{event_id}:{revision}:{int(step.get('seq') or 0)}"
+                if drop_key in self._logged_island_drops:
+                    continue
+                self._logged_island_drops.add(drop_key)
+                print(
+                    f"Island ping dropped for "
+                    f"{event.get('title') or 'Progressive Islands'}: "
+                    f"step {step.get('seq')}/{len(steps)} was {late_minutes}m late "
+                    f"(over the {GRACE_MINUTES}m grace); not sent")
             for step in due:
                 ok, error = await self._deliver(
                     discord_id, self._island_message(event, plan, step, len(steps))

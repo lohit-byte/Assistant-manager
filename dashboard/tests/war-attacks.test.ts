@@ -189,3 +189,146 @@ test('nextPlayerAttackReset handles a legacy name-only row and does not mutate t
   assert.deepEqual(current, snapshot)
   assert.deepEqual(current.absent_list, [{ name: 'alice' }])
 })
+
+/* --------------------------------------------- attack-reset audit trail (P1.3) */
+
+function resetSupabase(options: {
+  updateError?: { message: string; code?: string } | null
+  insertError?: { message: string; code?: string } | null
+} = {}) {
+  const calls: string[] = []
+  const inserted: Array<Record<string, unknown>> = []
+  const updated: Array<Record<string, unknown>> = []
+  const supabase = {
+    from(table: string) {
+      if (table === 'war_logs') {
+        return {
+          insert(rows: Array<Record<string, unknown>>) {
+            calls.push('insert war_logs')
+            inserted.push(...rows)
+            return Promise.resolve({ data: null, error: options.insertError ?? null })
+          },
+        }
+      }
+      return {
+        update(patch: Record<string, unknown>) {
+          calls.push('update wars')
+          updated.push(patch)
+          return { eq: async () => ({ error: options.updateError ?? null }) }
+        },
+      }
+    },
+  } as unknown as SupabaseClient
+  return { supabase, calls, inserted, updated }
+}
+
+test('buildAttackResetAuditRows writes one negative staff row per positive alias count', () => {
+  const current = war({
+    attack_counts: { Alice: 2, ALICE_ML: 2, bob: 3, carol: 0, dave: -1 },
+  })
+  const rows = helpers.buildAttackResetAuditRows({
+    war: current,
+    alias: 'Alice',
+    discordId: '10',
+    aliases: [alias(1, '10', 'Alice'), alias(2, '10', 'Alice_ML')],
+  })
+
+  // Only the reset player's positive counts become correction rows; zero/negative and other
+  // players are left alone.
+  assert.deepEqual(rows, [
+    {
+      guild_id: '1',
+      channel_id: '2',
+      war_start: '2026-11-20T00:00:00Z',
+      discord_id: '10',
+      player_name: 'Alice',
+      attacks: -2,
+      source: 'staff',
+    },
+    {
+      guild_id: '1',
+      channel_id: '2',
+      war_start: '2026-11-20T00:00:00Z',
+      discord_id: '10',
+      player_name: 'ALICE_ML',
+      attacks: -2,
+      source: 'staff',
+    },
+  ])
+})
+
+test('buildAttackResetAuditRows is empty without a war or without positive counts', () => {
+  assert.deepEqual(
+    helpers.buildAttackResetAuditRows({ war: null, alias: 'Alice', discordId: '10', aliases: [] }),
+    [],
+  )
+  assert.deepEqual(
+    helpers.buildAttackResetAuditRows({
+      war: war({ attack_counts: { alice: 0, bob: 2 } }),
+      alias: 'Alice',
+      discordId: '10',
+      aliases: [],
+    }),
+    [],
+  )
+})
+
+test('buildAttackResetAuditRows keeps a legacy name-only row id-less', () => {
+  const rows = helpers.buildAttackResetAuditRows({
+    war: war({ attack_counts: { alice: 1 } }),
+    alias: 'Alice',
+    discordId: null,
+    aliases: [],
+  })
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].discord_id, null)
+  assert.equal(rows[0].attacks, -1)
+})
+
+test('resetPlayerAttacks clears the war first, then appends the audit rows', async () => {
+  const fake = resetSupabase()
+  const current = war({
+    attack_counts: { alice: 2, bob: 1 },
+    missing_excluded: [{ name: 'alice' }],
+  })
+
+  const result = await helpers.resetPlayerAttacks(fake.supabase, '2', {
+    war: current,
+    alias: 'alice',
+    discordId: '10',
+    aliases: [],
+  })
+
+  assert.deepEqual(fake.calls, ['update wars', 'insert war_logs'])
+  assert.equal(fake.inserted.length, 1)
+  assert.equal(fake.inserted[0].attacks, -2)
+  assert.deepEqual(fake.updated[0].attack_counts, { bob: 1 })
+  assert.deepEqual(result.attackCounts, { bob: 1 })
+})
+
+test('resetPlayerAttacks restores the cleared war when the audit insert fails', async () => {
+  const fake = resetSupabase({ insertError: { message: 'log down', code: 'XX000' } })
+  const current = war({
+    attack_counts: { alice: 2, ALICE: 3, bob: 1 },
+    missing_list: [{ name: 'alice' }],
+    missing_excluded: [{ name: 'alice' }],
+  })
+
+  await assert.rejects(
+    () =>
+      helpers.resetPlayerAttacks(fake.supabase, '2', {
+        war: current,
+        alias: 'alice',
+        discordId: '10',
+        aliases: [],
+      }),
+    /Could not record the attack reset in the log: log down/,
+  )
+
+  // The reset is applied, the audit write fails, and the original counts/lists are put back so
+  // the board and the attack log cannot diverge silently.
+  assert.deepEqual(fake.calls, ['update wars', 'insert war_logs', 'update wars'])
+  assert.deepEqual(fake.updated[1].attack_counts, current.attack_counts)
+  assert.deepEqual(fake.updated[1].missing_list, current.missing_list)
+  assert.deepEqual(fake.updated[1].missing_excluded, current.missing_excluded)
+})

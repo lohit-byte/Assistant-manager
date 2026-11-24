@@ -576,6 +576,38 @@ def warning_ping_content(row, war_end, ended=False):
     )
 
 
+# Reasons a queued warning is skipped without posting; anything else (e.g. a
+# Discord rejection) is a failure. Kept as one set so the pure outcome builder
+# and the send path can never disagree about what "skipped" means.
+WARNING_SKIP_REASONS = frozenset({
+    "Bad queue row",
+    "Channel no longer exists",
+    "Channel is not in that server",
+    "Server plan is inactive",
+    "No war in that channel",
+    "Missing war start",
+})
+WARNING_DISCORD_FAILURE = "Discord rejected the message"
+
+
+def warning_outcome_payload(ok, reason=None, now=None):
+    """The warnings-row update for one queued ping attempt (pure).
+
+    A sent ping stamps pinged_at; a known skip reason records "skipped"; any
+    other failure (a Discord rejection or an unexpected exception) records
+    "failed". Keeping this pure makes the dashboard contract testable offline.
+    """
+    if ok:
+        when = now or datetime.now(timezone.utc)
+        return {
+            "ping_status": "sent",
+            "pinged_at": when.isoformat(),
+            "ping_status_reason": None,
+        }
+    status = "skipped" if reason in WARNING_SKIP_REASONS else "failed"
+    return {"ping_status": status, "ping_status_reason": reason}
+
+
 MENTION_RE = re.compile(r"<@!?(\d+)>")
 
 
@@ -1607,12 +1639,35 @@ class WarTracker(commands.Cog):
             if not claimed.data:
                 continue
             try:
-                await self._send_warning_ping(row)
+                ok, reason = await self._send_warning_ping(row)
             except Exception as e:
                 print(f"War warning ping failed: {e}")
+                ok, reason = False, f"Send failed: {e}"
+            # Dashboard-issued warnings carry warning_id: mirror the delivery
+            # outcome onto the warning row so staff can see sent/skipped/failed.
+            # Legacy/manual queue rows have no warning_id and behave as before.
+            warning_id = row.get("warning_id")
+            if warning_id is not None:
+                await self._record_warning_outcome(warning_id, ok, reason)
+
+    async def _record_warning_outcome(self, warning_id, ok, reason):
+        """Stamp a dashboard warning with this ping attempt's outcome.
+
+        Best effort: a failed write is printed and never breaks the drain loop
+        (the queue row was already claimed, so one bad warning row cannot
+        block delivery of the next one).
+        """
+        payload = warning_outcome_payload(ok, reason)
+        try:
+            await asyncio.to_thread(
+                lambda: supabase.table("warnings").update(payload)
+                .eq("id", warning_id).execute()
+            )
+        except Exception as e:
+            print(f"War warning outcome not recorded for warning {warning_id}: {e}")
 
     async def _send_warning_ping(self, row):
-        """Post one queued warning in its war channel; False when skipped.
+        """Post one queued warning in its war channel; returns (ok, reason).
 
         Skipped without a message (but the queue row is still deleted) when the
         channel is gone, the server has no active plan or the channel has no war
@@ -1626,48 +1681,51 @@ class WarTracker(commands.Cog):
             channel_id = int(row.get("channel_id"))
         except (TypeError, ValueError):
             print(f"War warning ping skipped: bad channel_id {row.get('channel_id')!r}")
-            return False
+            return False, "Bad queue row"
         try:
             discord_id = int(row.get("discord_id"))
         except (TypeError, ValueError):
             print(f"War warning ping skipped: bad discord_id {row.get('discord_id')!r}")
-            return False
+            return False, "Bad queue row"
         try:
             guild_id = int(row.get("guild_id"))
         except (TypeError, ValueError):
             print(f"War warning ping skipped: bad guild_id {row.get('guild_id')!r}")
-            return False
+            return False, "Bad queue row"
 
         channel = self.bot.get_channel(channel_id)
         if channel is None:
             print(f"War warning ping skipped: channel {channel_id} not found")
-            return False
+            return False, "Channel no longer exists"
         # The queued row is written by a tenant's dashboard, so its channel must be
         # checked against the row's guild: staff of one server must not be able to
         # aim a warning ping at another server's channel.
         if getattr(getattr(channel, "guild", None), "id", None) != guild_id:
             print(f"War warning ping skipped: channel {channel_id} is not in server {guild_id}")
-            return False
+            return False, "Channel is not in that server"
         if not await asyncio.to_thread(check_premium_status, guild_id):
             print(f"War warning ping skipped: server {guild_id} has no active plan")
-            return False
+            return False, "Server plan is inactive"
         war = await get_war(channel_id, guild_id)
         if not war:
             print(f"War warning ping skipped: no war in channel {channel_id}")
-            return False
+            return False, "No war in that channel"
         # The queued row names its war. Falling back to the channel's current war
         # keeps old queue rows (written before war_start existed) working.
         start = to_utc(row.get("war_start")) or to_utc(war.get("war_start"))
         if not start:
             print(f"War warning ping skipped: no war start in channel {channel_id}")
-            return False
+            return False, "Missing war start"
         ended = datetime.now(timezone.utc) >= start + WAR
 
         content = warning_ping_content(row, start + WAR, ended=ended)
         # A warning names one player only: no team-role or @here ping goes out.
         war = {**war, "team_role_id": None}
-        return await self._send_ping(
+        ok = await self._send_ping(
             channel, content, war=war, allow_users=True, channel_ping=False)
+        if not ok:
+            return False, WARNING_DISCORD_FAILURE
+        return True, None
 
     async def set_team_role(self, ctx, value):
         """Set the role pinged by war announcements in this channel."""
@@ -1788,7 +1846,13 @@ class WarTracker(commands.Cog):
 
                 # A reminder missed by more than the grace window is never sent;
                 # still mark it so the board's "pings sent" counter can complete.
+                # Each drop is logged once here: silent drops used to be invisible.
                 for key in _expired_pings(war_end, sent, now):
+                    due_at = _ping_due(war_end, PING_OFFSETS.get(key, 0))
+                    late_minutes = int((now - due_at).total_seconds() // 60)
+                    print(
+                        f"War reminder dropped in channel {channel_id}: {key} was "
+                        f"{late_minutes}m late (over the 1h grace window); marked sent")
                     sent.add(key)
                     changed = True
 

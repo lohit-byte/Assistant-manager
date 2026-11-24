@@ -55,6 +55,33 @@ def due_steps(
     return due
 
 
+def stale_steps(
+    steps: Iterable[dict],
+    event_start: datetime,
+    revision: int,
+    now: datetime,
+    sent: Iterable[str],
+    grace_minutes: int = DEFAULT_GRACE_MINUTES,
+) -> list[tuple[dict, int]]:
+    """Steps already too old to send: (step, minutes_late) pairs.
+
+    The steps due_steps deliberately drops after downtime. Kept pure so the
+    caller can log the drop without re-deriving the timing rules.
+    """
+    sent_set = set(sent or [])
+    grace = timedelta(minutes=grace_minutes)
+    stale: list[tuple[dict, int]] = []
+    for step in steps or []:
+        at = ping_at(step, event_start)
+        late = now - at
+        if late <= grace:
+            continue
+        if ping_key(revision, int(step.get("seq", 0))) in sent_set:
+            continue
+        stale.append((step, int(late.total_seconds() // 60)))
+    return stale
+
+
 def next_pings(
     steps: Iterable[dict], event_start: datetime, now: datetime, limit: int = 3
 ) -> list[tuple[dict, datetime]]:

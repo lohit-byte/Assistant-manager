@@ -52,6 +52,9 @@ function warning(id: number, status: string | null, created_at: string | null): 
     attacks: null,
     required: null,
     warned_at: null,
+    ping_status: null,
+    ping_status_reason: null,
+    pinged_at: null,
     created_at,
   }
 }

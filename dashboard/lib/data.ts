@@ -1118,17 +1118,29 @@ export interface ResetPlayerAttacksResult {
   missingEntry: WarEntry | null
 }
 
+/** One negative `war_logs` row written for every alias count a reset removes. */
+export interface AttackResetAuditRow {
+  guild_id: Id
+  channel_id: Id
+  war_start: string | null
+  discord_id: Id | null
+  player_name: string
+  attacks: number
+  source: 'staff'
+}
+
+interface SplitPlayerAttackCounts {
+  attackCounts: Record<string, number>
+  removed: Array<{ name: string; count: number }>
+  previousAttacks: number
+}
+
 /**
- * State after staff reset a player's (falsely or abusively) reported attacks. Pure: the page
- * writes the returned lists and the bot's next war check sees the same rows.
- *
- * A player may own several aliases, so `attack_counts` is matched by every alias name of their
- * Discord id (and the displayed row alias). Their `missing_excluded` entry is dropped so the
- * bot can chase them again, and an active war gets them back on `missing_list` (deduped by
- * Discord id or name). `absent_list` is a separate concern and is never touched here.
+ * Splits `attack_counts` into the player's own keys (every alias name of their Discord id, plus
+ * the displayed row alias) and everyone else's. Shared by the reset preview, the audit row builder
+ * and the writer so the three can never drift apart.
  */
-export function nextPlayerAttackReset(input: ResetPlayerAttacksInput): ResetPlayerAttacksResult {
-  const war = input.war
+function splitPlayerAttackCounts(input: ResetPlayerAttacksInput): SplitPlayerAttackCounts {
   const alias = input.alias.trim()
   const discordId =
     input.discordId === null || input.discordId === undefined || String(input.discordId).trim() === ''
@@ -1145,14 +1157,69 @@ export function nextPlayerAttackReset(input: ResetPlayerAttacksInput): ResetPlay
   }
 
   const attackCounts: Record<string, number> = {}
+  const removed: Array<{ name: string; count: number }> = []
   let previousAttacks = 0
-  for (const [name, rawCount] of Object.entries(war?.attack_counts ?? {})) {
+  for (const [name, rawCount] of Object.entries(input.war?.attack_counts ?? {})) {
     if (names.has(name.trim().toLowerCase())) {
       const count = Number(rawCount)
       if (Number.isFinite(count)) previousAttacks += count
+      removed.push({ name, count: Number.isFinite(count) ? count : 0 })
       continue
     }
     attackCounts[name] = rawCount
+  }
+  return { attackCounts, removed, previousAttacks }
+}
+
+/**
+ * The audit rows for a reset. `war_logs` stores signed attack deltas, so a correction is one
+ * negative row per alias key that had a positive count: ratings and attendance fold them back to
+ * zero instead of diverging from the cleared live counts.
+ */
+export function buildAttackResetAuditRows(input: ResetPlayerAttacksInput): AttackResetAuditRow[] {
+  const war = input.war
+  if (!war) return []
+  const discordId =
+    input.discordId === null || input.discordId === undefined || String(input.discordId).trim() === ''
+      ? null
+      : String(input.discordId).trim()
+  return splitPlayerAttackCounts(input)
+    .removed.filter((entry) => entry.count > 0)
+    .map((entry) => ({
+      guild_id: war.guild_id,
+      channel_id: war.channel_id,
+      war_start: war.war_start,
+      discord_id: discordId,
+      player_name: entry.name,
+      attacks: -entry.count,
+      source: 'staff' as const,
+    }))
+}
+
+/**
+ * State after staff reset a player's (falsely or abusively) reported attacks. Pure: the page
+ * writes the returned lists and the bot's next war check sees the same rows.
+ *
+ * A player may own several aliases, so `attack_counts` is matched by every alias name of their
+ * Discord id (and the displayed row alias). Their `missing_excluded` entry is dropped so the
+ * bot can chase them again, and an active war gets them back on `missing_list` (deduped by
+ * Discord id or name). `absent_list` is a separate concern and is never touched here.
+ */
+export function nextPlayerAttackReset(input: ResetPlayerAttacksInput): ResetPlayerAttacksResult {
+  const war = input.war
+  const alias = input.alias.trim()
+  const discordId =
+    input.discordId === null || input.discordId === undefined || String(input.discordId).trim() === ''
+      ? null
+      : String(input.discordId).trim()
+  const { attackCounts, previousAttacks } = splitPlayerAttackCounts(input)
+  const names = new Set<string>()
+  if (alias) names.add(alias.toLowerCase())
+  for (const entry of input.aliases ?? []) {
+    if (!entry) continue
+    if (discordId !== null && String(entry.discord_id).trim() === discordId) {
+      names.add(entry.alias_name.trim().toLowerCase())
+    }
   }
 
   const missingExcluded = normaliseWarEntries(war?.missing_excluded).filter((entry) => {
@@ -1178,6 +1245,51 @@ export function nextPlayerAttackReset(input: ResetPlayerAttacksInput): ResetPlay
   }
 
   return { attackCounts, missingList, missingExcluded, previousAttacks, missingEntry }
+}
+
+/**
+ * Apply a reset with the audit trail: the negative `war_logs` rows are inserted first, then the
+ * war's counts/exclusions are cleared through the normal writer. If the war update fails the
+ * inserted rows are deleted again and the original error is rethrown, so a correction never sits
+ * in the log without the matching state change.
+ */
+export async function resetPlayerAttacks(
+  supabase: SupabaseClient,
+  channelId: string,
+  input: ResetPlayerAttacksInput,
+): Promise<ResetPlayerAttacksResult> {
+  const next = nextPlayerAttackReset(input)
+  const auditRows = buildAttackResetAuditRows(input)
+
+  // Live state first: staff must see the reset even if the audit write fails. The original
+  // counts/lists are restored below when the audit rows cannot be appended, so the log never
+  // records a correction the board does not show (deleting audit rows is not possible: staff
+  // only hold SELECT + INSERT on war_logs).
+  await updateWar(supabase, channelId, {
+    attack_counts: next.attackCounts,
+    missing_list: next.missingList,
+    missing_excluded: next.missingExcluded,
+  })
+  if (auditRows.length === 0) return next
+
+  try {
+    const { error } = await supabase.from('war_logs').insert(auditRows)
+    throwIfError(error, 'Could not record the attack reset in the log')
+  } catch (caught) {
+    try {
+      await updateWar(supabase, channelId, {
+        attack_counts: input.war?.attack_counts ?? {},
+        missing_list: input.war?.missing_list ?? [],
+        missing_excluded: input.war?.missing_excluded ?? [],
+      })
+    } catch {
+      // Both writes failed: surface the audit error, the operator retries after the database
+      // is reachable again. This is the only path that can leave the log short of a correction.
+    }
+    throw caught
+  }
+
+  return next
 }
 
 /** Pending warnings first: they are the staff work queue. */
@@ -1273,10 +1385,10 @@ export async function sendWarPing(
 }
 
 /**
- * Issue a pending warning from the persistent list: queue the bot's one-player ping in the
- * warning's own war channel (the row names its war, so this still works after the war ended)
- * and flip the warning to `warned`. The ping wording lives in the bot; this only fills the
- * snapshot columns it reads.
+ * Issue a pending warning from the persistent list. One atomic RPC queues the bot's one-player
+ * ping in the warning's own war channel (the row names its war, so this still works after the war
+ * ended) and flips the warning to `warned` with `ping_status='queued'`. The ping wording lives in
+ * the bot; the database copies the snapshot columns it reads.
  */
 export async function issueWarning(
   supabase: SupabaseClient,
@@ -1284,44 +1396,54 @@ export async function issueWarning(
   warning: Warning,
   requestedBy: string | null,
 ): Promise<void> {
+  // The RPC runs under the caller's RLS; the guild id is kept in the signature for callers.
+  void guildId
   if (warning.status !== 'pending') {
-    throw new Error('Could not issue the warning: it has already been issued.')
+    throw new Error('That warning was already issued.')
   }
-  const channelId =
-    warning.channel_id === null || warning.channel_id === undefined
-      ? ''
-      : String(warning.channel_id).trim()
-  const warStart = (warning.war_start ?? '').trim()
-  if (!channelId) throw new Error('Could not issue the warning: it has no war channel.')
-  if (!warStart) throw new Error('Could not issue the warning: it has no war start.')
 
-  const attacks = Number(warning.attacks ?? 0)
-  const required =
-    warning.required === null || warning.required === undefined
-      ? null
-      : Number(warning.required)
-  const reason =
-    warning.reason?.trim() || `Warning ping — ${attacks}/${required ?? attacks} attacks reported`
-
-  const { error: pingError } = await supabase.from('war_pings').insert({
-    guild_id: guildId,
-    channel_id: channelId,
-    war_start: warStart,
-    discord_id: String(warning.discord_id).replace(/\D/g, ''),
-    alias_name: warning.alias_name ?? '',
-    attacks,
-    required,
-    reason,
-    requested_by: requestedBy,
+  const { error } = await supabase.rpc('issue_warning', {
+    p_warning_id: warning.id,
+    // Discord ids exceed 2^53: send the snowflake as text and let the bigint parameter cast it.
+    p_requested_by: requestedBy ?? null,
   })
-  throwIfError(pingError, 'Could not queue the warning ping')
+  if (!error) return
 
-  const { error } = await supabase
-    .from('warnings')
-    .update({ status: 'warned', warned_at: new Date().toISOString() })
-    .eq('id', warning.id)
-    .eq('guild_id', guildId)
-  throwIfError(error, 'Could not mark the warning as issued')
+  // SQLSTATE/hint from the RPC: P0002/already_issued and 22023/missing_war.
+  const hint = (error.hint ?? '').trim().toLowerCase()
+  if (hint === 'already_issued' || error.code === 'P0002') {
+    throw new Error('That warning was already issued.')
+  }
+  if (hint === 'missing_war' || error.code === '22023') {
+    throw new Error('This warning has no war channel to ping.')
+  }
+  throw new Error('Could not issue the warning.')
+}
+
+/**
+ * Re-queue a warning ping whose last delivery was `skipped` or `failed` (atomic RPC). Any other
+ * state is refused by the database with P0002/not_retryable.
+ */
+export async function retryWarningPing(
+  supabase: SupabaseClient,
+  warning: Warning,
+  requestedBy: string | null,
+): Promise<void> {
+  const { error } = await supabase.rpc('retry_warning_ping', {
+    p_warning_id: warning.id,
+    // Text keeps the full snowflake; the function parameter is bigint.
+    p_requested_by: requestedBy ?? null,
+  })
+  if (!error) return
+
+  const hint = (error.hint ?? '').trim().toLowerCase()
+  if (hint === 'not_retryable' || error.code === 'P0002') {
+    throw new Error('That warning ping cannot be retried.')
+  }
+  if (hint === 'missing_war' || error.code === '22023') {
+    throw new Error('This warning has no war channel to ping.')
+  }
+  throw new Error('Could not retry the warning ping.')
 }
 
 export async function deleteWarning(

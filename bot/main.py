@@ -14,6 +14,7 @@ from database import (
     replace_guild_members,
 )
 from entitlement import player_url
+from heartbeat import heartbeat_loop
 
 load_dotenv()
 TOKEN = os.getenv("DISCORD_TOKEN")
@@ -62,6 +63,15 @@ class MonsterBot(commands.Bot):
             intents=intents,
             allowed_mentions=discord.AllowedMentions(everyone=False, roles=False, users=True),
         )
+        self._heartbeat_task: asyncio.Task | None = None
+
+    async def close(self):
+        # Stop the heartbeat writer before the event loop goes away, so a
+        # shutdown never looks like a crash to the dashboard.
+        if self._heartbeat_task is not None:
+            self._heartbeat_task.cancel()
+            self._heartbeat_task = None
+        await super().close()
 
     async def setup_hook(self):
         cogs_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cogs")
@@ -192,6 +202,11 @@ async def on_ready():
 
     # Role changes made from the dashboard are picked up within one interval.
     bot.loop.create_task(_member_sync_loop())
+
+    # Singleton status row for the dashboard's bot panel (best effort, 60s). on_ready can fire
+    # again after a reconnect, so only start the writer when no live task exists.
+    if bot._heartbeat_task is None or bot._heartbeat_task.done():
+        bot._heartbeat_task = bot.loop.create_task(heartbeat_loop(bot, supabase))
 
     print("🚀 Bot is ready.")
 

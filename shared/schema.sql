@@ -429,3 +429,45 @@ UPDATE guilds
 -- editor); the dashboard keeps saving its server-config columns from the browser.
 -- Both the column-level grants and the RLS policies live in
 -- shared/migrations/2026-11-17-tenant-rls.sql (single source of truth).
+
+
+-- ----------------------------------------------------------------------------
+-- MIGRATION 2026-11-25: bot heartbeat, warning delivery trace, reset audit.
+-- Source of truth: shared/migrations/2026-11-25-heartbeat-and-warning-trace.sql
+-- Idempotent; safe to re-run.
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.bot_heartbeat (
+    id           INTEGER PRIMARY KEY DEFAULT 1,
+    last_seen_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    started_at   TIMESTAMP WITH TIME ZONE,
+    commit_sha   TEXT,
+    guild_count  INTEGER,
+    detail       JSONB,
+    CONSTRAINT bot_heartbeat_singleton CHECK (id = 1)
+);
+ALTER TABLE public.bot_heartbeat ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.bot_heartbeat FROM anon, authenticated;
+
+ALTER TABLE public.warnings ADD COLUMN IF NOT EXISTS ping_status TEXT;
+ALTER TABLE public.warnings ADD COLUMN IF NOT EXISTS ping_status_reason TEXT;
+ALTER TABLE public.warnings ADD COLUMN IF NOT EXISTS pinged_at TIMESTAMP WITH TIME ZONE;
+ALTER TABLE public.war_pings
+    ADD COLUMN IF NOT EXISTS warning_id BIGINT REFERENCES public.warnings(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS war_pings_warning_idx ON public.war_pings (warning_id);
+
+-- The dashboard may append staff-sourced audit rows (attack reset, corrections).
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_policies
+        WHERE schemaname = 'public' AND tablename = 'war_logs' AND policyname = 'war_logs_insert'
+    ) THEN
+        CREATE POLICY war_logs_insert ON public.war_logs
+            FOR INSERT TO authenticated
+            WITH CHECK (public.mla_can_write_guild(guild_id) AND source = 'staff');
+    END IF;
+END $$;
+
+-- The atomic issue/retry RPCs (public.issue_warning, public.retry_warning_ping)
+-- live only in the migration file named above; run it to install them.
+

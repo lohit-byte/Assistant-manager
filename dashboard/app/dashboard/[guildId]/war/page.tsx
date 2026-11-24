@@ -51,6 +51,8 @@ import {
   listWarLogs,
   nextMissingExcluded,
   nextPlayerAttackReset,
+  resetPlayerAttacks,
+  retryWarningPing,
   saveWarSettings,
   saveWarTeamRole,
   sendWarPing,
@@ -127,6 +129,25 @@ function warningStatusMeta(status: string | null | undefined): { label: string; 
   if (key === 'pending') return { label: 'Pending', tone: 'amber' }
   if (key === 'warned' || key === '') return { label: 'Warned', tone: 'green' }
   return { label: status ?? 'Warned', tone: 'slate' }
+}
+
+/**
+ * The bot's last delivery outcome for a warning ping (`warnings.ping_status`). `null` means the
+ * ping has not been queued yet (legacy/manual rows), so the Delivery column stays quiet.
+ */
+function warningPingMeta(status: string | null | undefined): { label: string; tone: Tone } | null {
+  const key = (status ?? '').trim().toLowerCase()
+  if (key === 'queued') return { label: 'Queued', tone: 'slate' }
+  if (key === 'sent') return { label: 'Sent', tone: 'green' }
+  if (key === 'skipped') return { label: 'Skipped', tone: 'amber' }
+  if (key === 'failed') return { label: 'Failed', tone: 'red' }
+  return null
+}
+
+/** Only a skipped or failed delivery can be re-queued (the RPC refuses the rest). */
+function warningPingRetryable(status: string | null | undefined): boolean {
+  const key = (status ?? '').trim().toLowerCase()
+  return key === 'skipped' || key === 'failed'
 }
 
 /** War list entries are `{ name, id }` objects now, but old rows may still hold plain strings. */
@@ -653,10 +674,9 @@ export default function WarPage() {
    * active war puts them back on the missing list so the bot chases them again. Optimistic, with
    * a rollback on failure — like the missing-list writer above.
    *
-   * Audit gap: `war_logs` has no INSERT policy for `authenticated`
-   * (shared/migrations/2026-11-17-tenant-rls.sql creates only `war_logs_select`), so the
-   * dashboard cannot record the signed negative correction row the bot writes for its own staff
-   * corrections. If that policy is added, insert `attacks: -previousAttacks` here.
+   * The writer records one negative `war_logs` row per alias before touching the war, so ratings
+   * and attendance stay in step with the cleared counts; a failed war update rolls the log rows
+   * back (live `war_logs_insert` policy: staff of the guild, `source='staff'`).
    */
   const resetAttacks = async (row: AttendanceRow) => {
     if (!channelId || !war) return
@@ -681,10 +701,11 @@ export default function WarPage() {
     })
     setBusy('reset')
     try {
-      await updateWar(createClient(), channelId, {
-        attack_counts: next.attackCounts,
-        missing_list: next.missingList,
-        missing_excluded: next.missingExcluded,
+      await resetPlayerAttacks(createClient(), channelId, {
+        war,
+        alias: row.alias,
+        discordId: row.discordId,
+        aliases,
       })
       await load('refresh')
       closeRowModal()
@@ -722,6 +743,9 @@ export default function WarPage() {
       attacks: null,
       required: null,
       warned_at: new Date().toISOString(),
+      ping_status: null,
+      ping_status_reason: null,
+      pinged_at: null,
       created_at: new Date().toISOString(),
     }
     setWarnings((current) => [optimistic, ...current])
@@ -886,6 +910,27 @@ export default function WarPage() {
     } catch (caught) {
       toast.error(
         'Could not issue the warning.',
+        caught instanceof Error ? caught.message : undefined,
+      )
+    } finally {
+      setPinging(null)
+    }
+  }
+
+  /* Re-queue a ping the bot skipped or failed to deliver, then reload its new delivery state. */
+  const retryWarningDelivery = async (warning: Warning) => {
+    const key = `warning:retry:${warning.id}`
+    setPinging(key)
+    try {
+      await retryWarningPing(createClient(), warning, null)
+      setWarnings(await listWarnings(createClient(), guildId))
+      toast.success(
+        'Warning ping re-queued.',
+        'The bot retries that war’s channel within about 20 seconds.',
+      )
+    } catch (caught) {
+      toast.error(
+        'Could not retry the warning ping.',
         caught instanceof Error ? caught.message : undefined,
       )
     } finally {
@@ -1069,6 +1114,23 @@ export default function WarPage() {
         },
       },
       {
+        key: 'delivery',
+        header: 'Delivery',
+        cell: (warning) => {
+          const ping = warningPingMeta(warning.ping_status)
+          if (!ping) return <span className="text-[12px] text-slate-600">—</span>
+          const reason = warning.ping_status_reason?.trim()
+          return (
+            <span className="flex flex-col gap-0.5">
+              <Badge tone={ping.tone}>{ping.label}</Badge>
+              {reason ? (
+                <span className="text-[12px] leading-4 text-slate-500">{reason}</span>
+              ) : null}
+            </span>
+          )
+        },
+      },
+      {
         key: 'attacks',
         header: 'Attacks',
         align: 'right',
@@ -1120,6 +1182,16 @@ export default function WarPage() {
                   busy={pinging === `warning:${warning.id}`}
                   onClick={() => void issueWarningFromList(warning)}
                 />
+              ) : null}
+              {warningPingRetryable(warning.ping_status) ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => void retryWarningDelivery(warning)}
+                  loading={pinging === `warning:retry:${warning.id}`}
+                >
+                  Retry
+                </Button>
               ) : null}
               <button
                 type="button"

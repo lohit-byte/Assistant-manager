@@ -1,8 +1,7 @@
 import Link from 'next/link'
 import { ArrowRight, Sparkles } from 'lucide-react'
-import { createClient, createServiceClient } from '@/lib/supabase/server'
+import { createClient } from '@/lib/supabase/server'
 import { getDiscordUserId } from '@/lib/discord'
-import { ensurePlayerTrial } from '@/lib/player-trial-server'
 import { isPassActive, isTrialPass, trialDaysLeft } from '@/lib/player-trial'
 import {
   getMazeWindows,
@@ -17,6 +16,7 @@ import { MAZE_WINDOWS, type MazeWindow } from '@/lib/constants'
 import MazeTimeline from '@/components/player/maze-timeline'
 import LocalDate from '@/components/player/local-date'
 import PlanPicker from '@/components/player/plan-picker'
+import TrialStartButton from '@/components/player/trial-start-button'
 import { PlayerMast } from '@/components/player/player-mast'
 import {
   AlertRow,
@@ -54,24 +54,22 @@ export default async function PlayerLandingPage() {
   const moments = mazeEvent ? mazeEventMoments(mazeEvent, mazeWindows) : []
   const nextEvent = islandEvents[0] ?? null
 
-  // The individual page is also the post-login landing: signing in with Discord
-  // here (the same account the bot sees in a DM) starts the one-time 7-day trial.
+  // The individual page is also the post-login landing. It never starts the trial on GET:
+  // prefetchers and crawlers would consume a player's one-time trial, so the signed-in CTA in
+  // the pass sheet POSTs /api/player/trial and the page refreshes with the new pass.
   const {
     data: { user },
   } = await supabase.auth.getUser()
   const discordId = getDiscordUserId(user)
   let activePass: PlayerPassRow | null = null
   let trialHistory = false
+  let hasPassHistory = false
   let trialDays: number | null = null
   if (discordId) {
     try {
-      await ensurePlayerTrial(createServiceClient(), discordId)
-    } catch {
-      // Service role not configured locally: the hub's /api/player/trial retries.
-    }
-    try {
       const passes = await listMyPasses(supabase, discordId)
       trialHistory = passes.some(isTrialPass)
+      hasPassHistory = passes.length > 0
       const now = new Date()
       activePass =
         passes
@@ -128,13 +126,18 @@ export default async function PlayerLandingPage() {
               ) : (
                 <>
                   <p className="text-[13px] leading-5 text-sheet-ink">
-                    Please subscribe to enable premium features.
+                    {hasPassHistory
+                      ? 'Please subscribe to enable premium features.'
+                      : 'Start your 7-day free trial — no card needed.'}
                   </p>
                   <p className="mt-1 text-[12px] leading-5 text-sheet-muted">
                     {trialHistory
                       ? 'Your 7-day trial has ended. Your island plans are saved and resume as soon as a Player Pass is active.'
-                      : 'Start the 7-day free trial below; no card is needed.'}
+                      : hasPassHistory
+                        ? 'Your Player Pass has ended. Your island plans are saved and resume as soon as a pass is active again.'
+                        : 'The 7-day free trial is a one-time start: no card is needed.'}
                   </p>
+                  {hasPassHistory ? null : <TrialStartButton />}
                 </>
               )}
               <Link href="/player/hub" className={sheetButtonClass('quiet', 'md', 'mt-4')}>

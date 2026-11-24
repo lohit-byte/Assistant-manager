@@ -183,3 +183,51 @@ def test_ping_cannot_target_another_servers_channel(clean_db):
     assert other_channel.messages == [], "a warning ping must never cross into another server"
     assert ctx.channel.messages == []
     assert db.rows("war_pings") == [], "the rejected row is still drained"
+
+def test_sent_warning_updates_its_warning_row(clean_db):
+    """A dashboard warning carries warning_id: record ping_status=sent."""
+    db = clean_db
+    db.seed("users", {"discord_id": DISCORD_ID})
+    db.seed("warnings", {"id": 55, "discord_id": DISCORD_ID, "ping_status": "queued"})
+    seed_war(db)
+    seed_ping(db, warning_id=55)
+    ctx = make_ctx(channel_id=CHANNEL)
+
+    run(WarTracker(ctx.bot)._drain_warning_pings())
+
+    row = db.one("warnings", id=55)
+    assert row["ping_status"] == "sent"
+    assert row["ping_status_reason"] is None
+    assert row["pinged_at"], "a sent ping must be stamped with its time"
+    assert db.rows("war_pings") == []
+
+
+def test_skipped_warning_records_the_reason_on_its_warning_row(clean_db):
+    """A skip keeps the queue row deleted but leaves a dashboard-visible reason."""
+    db = clean_db
+    db.seed("users", {"discord_id": DISCORD_ID})
+    db.seed("warnings", {"id": 56, "discord_id": DISCORD_ID, "ping_status": "queued"})
+    seed_ping(db, warning_id=56)  # no war in that channel -> skip
+    ctx = make_ctx(channel_id=CHANNEL)
+
+    run(WarTracker(ctx.bot)._drain_warning_pings())
+
+    row = db.one("warnings", id=56)
+    assert row["ping_status"] == "skipped"
+    assert row["ping_status_reason"] == "No war in that channel"
+    assert "pinged_at" not in row
+    assert db.rows("war_pings") == [], "the skipped row is still drained"
+
+
+def test_legacy_queue_row_without_warning_id_touches_no_warning(clean_db):
+    db = clean_db
+    db.seed("users", {"discord_id": DISCORD_ID})
+    seed_war(db)
+    seed_ping(db)  # no warning_id column value: a manual/legacy row
+    ctx = make_ctx(channel_id=CHANNEL)
+
+    run(WarTracker(ctx.bot)._drain_warning_pings())
+
+    assert len(ctx.channel.sent_messages) == 1
+    assert db.rows("warnings") == [], "legacy rows must not write warnings"
+
