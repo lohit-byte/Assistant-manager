@@ -1,6 +1,6 @@
 # Assistant Manager — Current Workflow Backbone
 
-Snapshot: 25 November 2026, Asia/Calcutta. Repository `/root/projects/Assistant-manager`, branch `main`, HEAD `93bd635` (clean tree). The live dashboard reports the same commit. This document describes the workflows exactly as the code behaves today; it contains no source code. When behaviour changes, update this file in the same change.
+Snapshot: 25 November 2026, Asia/Calcutta. Repository `/root/projects/Assistant-manager`, branch `main`. The code snapshot described here is `93bd635`; this document was added in `4fa8a49`. The live dashboard reported `93bd635` when the snapshot was taken. This document describes the workflows exactly as the code behaves today; it contains no source code. When behaviour changes, update this file in the same change.
 
 Audience: the owner/operator and anyone changing the bot, dashboard, database, pricing or alerts.
 
@@ -515,7 +515,7 @@ Bot host invite requirements: both privileged intents (message content and serve
 
 ## Appendix C — Snapshot evidence
 
-- Repository: branch `main`, HEAD `93bd635`, clean working tree.
+- Repository: branch `main`; code snapshot `93bd635`; this document added in `4fa8a49`.
 - Live dashboard health: `ok: true`, production, commit `93bd635...`.
 - Latest behaviour at this snapshot: attack-phase pings carry the private "I attacked" button; the public reaction path was removed.
 - Dashboard test suite and bot test suite are the local gates; no test counts are asserted here because they change independently of this document.
