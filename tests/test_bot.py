@@ -3738,3 +3738,28 @@ def test_attack_reminder_with_everyone_done_has_no_button_or_reaction(clean_db):
     assert channel.sent_kwargs[-1].get("view") is None
     assert channel.sent_messages[-1].reactions == []
     assert "everyone has done" in channel.sent_messages[-1].content.lower()
+
+
+def test_attack_phase_pings_carry_the_report_instructions(clean_db):
+    """Every attack-phase ping tells players how to report: typed or ✅ button."""
+    db = clean_db
+    now = datetime.now(timezone.utc)
+    start = now - timedelta(hours=36)
+    seed_alias(db, 200, "sam")
+    war = seed_war(db, war_start=start.isoformat(),
+                   missing_list=[{"name": "sam", "id": 200}])
+    _bot, guild, channel = _maze_bot()
+    guild.members.append(FakeMember(200, "Sam", guild=guild))
+    tracker = war_cog()
+    hint = ('🚨 After completing your 6/6 attacks, either type "attacks done" or '
+            "click the ✅ I attacked button to notify the bot. 🚨")
+
+    run(tracker.announce_attack(channel, start, war))
+    assert hint in "\n".join(content for content, _embed in channel.messages if content)
+
+    run(tracker.send_reminder(channel, war, start, "hours_12", "12h warning"))
+    assert hint in channel.last_text()
+
+    run(tracker.send_reminder(channel, war, start, "defence_30m",
+                              "Defence ends 30m warning"))
+    assert hint in channel.messages[-1][1].description

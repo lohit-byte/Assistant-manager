@@ -100,6 +100,13 @@ DIGITS_RE = re.compile(r"[0-9]{1,3}")
 WAR_END_TS_RE = re.compile(r"War ends:[*\s]*<t:(\d+):R>")
 
 
+def attack_report_hint(required=MAX_REQUIRED_ATTACKS):
+    """The line every attack-phase ping carries: how to report your attacks."""
+    needed = int(required or MAX_REQUIRED_ATTACKS)
+    return (f'🚨 After completing your {needed}/{needed} attacks, either type '
+            '"attacks done" or click the ✅ I attacked button to notify the bot. 🚨')
+
+
 def reminder_war_end(message):
     """War-end Unix timestamp carried by a reminder message's embed, or None."""
     embeds = getattr(message, "embeds", None)
@@ -1817,17 +1824,17 @@ class WarTracker(commands.Cog):
                 await asyncio.sleep(60)
 
     async def announce_attack(self, channel, start, war):
-        content = ("⚔️ **Attack phase started!** Use `attacks done` or the "
-                   "**✅ I attacked** button after attacking.")
+        guild_id = war.get("guild_id") or getattr(
+            getattr(channel, "guild", None), "id", None)
+        cfg = await get_settings(guild_id, getattr(channel, "id", None))
+        content = (f"⚔️ **Attack phase started!** "
+                   f"{attack_report_hint(cfg['attacks_required'])}")
         # The missing window opens 12h into the attack phase, so this 24h-left
         # announcement never carries a "Still to attack" roll: an empty (or
         # stale) list here would only confuse the team.
         now = datetime.now(timezone.utc)
         rest = []
         if missing_window_open(start, now):
-            guild_id = war.get("guild_id") or getattr(
-                getattr(channel, "guild", None), "id", None)
-            cfg = await get_settings(guild_id, getattr(channel, "id", None))
             missing = await self._owing_entries(war, cfg["attacks_required"])
             war = {**war, "missing_list": missing}
             # Full roll, then split: see send_reminder. This branch runs when the
@@ -1994,13 +2001,14 @@ class WarTracker(commands.Cog):
                 head, *rest = split_lines(roll) or [""]
                 content = (f"⏱️ **{title}!** {_players_text(missing)} still to attack:\n"
                            f"{head}\n"
-                           "Use `attacks done` or the **✅ I attacked** button after you attack.")
+                           f"{attack_report_hint(cfg['attacks_required'])}")
                 # The button/reaction only make sense while somebody still owes.
                 attack_view, reaction = self.attack_view, "✅"
             elif missing:
                 # Everybody still owed has no linked Discord member to tag.
                 content = (f"⏱️ **{title}!** {_players_text(missing)} still to attack — "
-                           "no linked Discord account to ping.")
+                           "no linked Discord account to ping.\n"
+                           f"{attack_report_hint(cfg['attacks_required'])}")
                 attack_view, reaction = self.attack_view, "✅"
             else:
                 content = (f"⏱️ **{title}!** Everyone has done their attacks. 🎉")
@@ -2030,12 +2038,14 @@ class WarTracker(commands.Cog):
             return sent
 
         missing = _sort_entries(war.get("missing_list") or [])
+        guild_id = war.get("guild_id") or getattr(getattr(channel, "guild", None), "id", None)
+        required = (await get_settings(guild_id, getattr(channel, "id", None)))["attacks_required"]
         embed = self.build_embed(war, channel=channel)
         embed.title = f"⏰ {label}"
         embed.description = (
             f"**War ends:** <t:{war_ts}:R>\n"
             f"**Missing attacks ({len(missing)})**: {join_names(missing) or 'None'}\n"
-            "Use `attacks done` or the **✅ I attacked** button after attacking."
+            f"{attack_report_hint(required)}"
         )
         return await self._send_ping(channel, f"⏰ **{label}**", embed, war=war)
 
