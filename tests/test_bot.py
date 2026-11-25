@@ -1165,6 +1165,8 @@ def test_war_12h_reminder_mentions_only_missing_players_not_the_team_role(clean_
     assert "<@&777>" not in content, "attack reminders must not ping the whole team"
     assert channel.sent_kwargs[-1]["allowed_mentions"].roles is False
     assert "12 hours left" in content
+    assert "War started" not in content, (
+        "scheduled attack reminders must not carry the staff warning's war-start line")
     assert "@everyone" not in content
 
 

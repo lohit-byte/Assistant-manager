@@ -1355,8 +1355,11 @@ export interface WarPingTarget {
 }
 
 /**
- * Warning ping: record the warning, then queue a war-channel @mention for the bot to post.
- * Both rows are written from one click so the dashboard and the Discord warning list agree.
+ * Warning ping: record the warning and queue the bot's one-player @mention in one
+ * transaction (`issue_manual_warning`). The single write also stores the war snapshot and
+ * links the queue row to the warning, so a half-failure cannot record a warning the player
+ * never received and the Delivery column/Retry keep working for bell-issued warnings.
+ * Recording a warning without pinging (the drawer's "Record warning") stays a plain insert.
  */
 export async function sendWarPing(
   supabase: SupabaseClient,
@@ -1365,23 +1368,29 @@ export async function sendWarPing(
   requestedBy: string | null,
 ): Promise<void> {
   const discordId = String(target.discordId).replace(/\D/g, '')
-  const reason = `Warning ping — ${target.attacks}/${target.required} attacks reported`
-
-  // Same warning row the drawer's "Warn player" records; only the messaging differs.
-  await addWarning(supabase, guildId, discordId, reason, requestedBy)
-
-  const { error } = await supabase.from('war_pings').insert({
-    guild_id: guildId,
-    channel_id: target.channelId,
-    war_start: target.warStart ?? null,
-    discord_id: discordId,
-    alias_name: target.aliasName,
-    attacks: target.attacks,
-    required: target.required,
-    reason,
-    requested_by: requestedBy,
+  const { error } = await supabase.rpc('issue_manual_warning', {
+    // Discord ids exceed 2^53: send snowflakes as text and let the bigint parameter cast them.
+    p_guild_id: guildId,
+    p_channel_id: target.channelId,
+    p_war_start: target.warStart ?? null,
+    p_discord_id: discordId,
+    p_alias_name: target.aliasName,
+    p_attacks: target.attacks,
+    p_required: target.required,
+    p_reason: `Warning ping — ${target.attacks}/${target.required} attacks reported`,
+    p_requested_by: requestedBy ?? null,
   })
-  throwIfError(error, 'Could not send the warning ping')
+  if (!error) return
+
+  // SQLSTATE/hint from the RPC: P0002/already_issued and 22023/missing_war.
+  const hint = (error.hint ?? '').trim().toLowerCase()
+  if (hint === 'already_issued' || error.code === 'P0002') {
+    throw new Error('That player already has a warning for this war.')
+  }
+  if (hint === 'missing_war' || error.code === '22023') {
+    throw new Error('This war has no start time yet, so the warning cannot be recorded.')
+  }
+  throw new Error('Could not send the warning ping.')
 }
 
 /**

@@ -549,14 +549,18 @@ def _short(text, limit):
     return text if len(text) <= limit else text[:limit - 1] + "…"
 
 
-def warning_ping_content(row, war_end, ended=False):
+def warning_ping_content(row, war_end, ended=False, war_start=None):
     """The one-player warning the dashboard's "send warning ping" action posts.
 
     Kept pure so the exact wording is testable offline: the player's mention,
-    their alias and progress, and the war's end as a Discord relative
-    timestamp. Nothing else is mentioned (no @here, no team role). A warning
-    issued after the war ended (from the persistent warning list) keeps the same
-    wording and only swaps the countdown tail for "The war has ended.".
+    their alias and progress, the war's start as a Discord full timestamp (so a
+    warning issued after the war ended still names which war it belongs to),
+    and the war's end as a relative timestamp. Nothing else is mentioned (no
+    @here, no team role). A warning issued after the war ended (from the
+    persistent warning list) keeps the same wording and only swaps the
+    countdown tail for "The war has ended.". This builder is used only for
+    staff-triggered warnings — the scheduled attack reminders are built
+    elsewhere and never carry the war-start line.
     """
     # Never let a crafted alias inject a second mention into a warning.
     alias = _short(discord.utils.escape_mentions(row.get("alias_name") or "unknown"), 100)
@@ -564,6 +568,8 @@ def warning_ping_content(row, war_end, ended=False):
     required = row.get("required")
     progress = f"{attacks}/{int(required)}" if required else str(attacks)
     stamp = int(war_end.timestamp()) if war_end else None
+    start_stamp = int(war_start.timestamp()) if war_start else None
+    start_line = f"War started <t:{start_stamp}:f>. " if start_stamp else ""
     if ended:
         tail = "The war has ended."
     elif stamp:
@@ -572,7 +578,7 @@ def warning_ping_content(row, war_end, ended=False):
         tail = "The war is ending"
     return (
         f"⚠️ <@{int(row['discord_id'])}> — **{alias}** has {progress} attacks "
-        f"logged. {tail} — complete your attacks!"
+        f"logged. {start_line}{tail} — complete your attacks!"
     )
 
 
@@ -1790,7 +1796,7 @@ class WarTracker(commands.Cog):
             return False, "Missing war start"
         ended = datetime.now(timezone.utc) >= start + WAR
 
-        content = warning_ping_content(row, start + WAR, ended=ended)
+        content = warning_ping_content(row, start + WAR, ended=ended, war_start=start)
         # A warning names one player only: no team-role or @here ping goes out.
         war = {**war, "team_role_id": None}
         ok = await self._send_ping(

@@ -247,17 +247,18 @@ Pop-up timing: the question view lasts 15 minutes; the count modal lasts 5 minut
 Two warning sources share one persistent table:
 
 1. **War-end pending rows** — created automatically after the war-end lead ping, one per still-missing player, with a snapshot of alias, attacks, requirement, channel and war start. They survive the war and start as pending.
-2. **Manual warnings** — created from the dashboard or by staff command with a reason and issuer. They start as already warned.
+2. **Manual warnings** — created from the dashboard or by staff command with a reason and issuer. They start as already warned. The dashboard has two manual actions: the War page bell records the warning **and** queues its one-player ping in one transaction, while the drawer's **Record warning** stores the row with no ping at all.
 
 Lifecycle:
 
 - Pending → staff choose **Issue warning** on the dashboard. Issuing runs one database function (`issue_warning`) in one transaction: it marks the row warned with a timestamp and delivery status `queued`, and inserts the warning-ping queue row carrying the warning id. An already-issued row is refused, and so is a row with no war channel or war start.
+- The War page bell (**Warn player** beside a player who still owes) runs one database function (`issue_manual_warning`) in one transaction: it writes the warning with its channel/war-start snapshot, inserts the queue row carrying the warning id, and sets `ping_status='queued'`. A second ping for the same player and war is refused (`already_issued`), and a war without a start is refused (`missing_war`), so a half-saved warning or a duplicate @mention is impossible. The drawer's **Record warning** remains a plain insert with no queue row.
 - The bot drains the queue every 20 seconds, up to five rows per pass. It claims a row by deleting it before sending, so two workers cannot post the same warning and a crash cannot leave it queued.
-- A queued warning posts in the named war channel, mentioning only the player — never the team role or everyone. It still posts after the war has ended, with an "war has ended" tail.
+- A queued warning posts in the named war channel, mentioning only the player — never the team role or everyone. It still posts after the war has ended, with an "war has ended" tail. The text names the war start as a full Discord timestamp (`<t:…:f>`) so players can tell which war the warning belongs to; scheduled attack reminders are built elsewhere and never carry that line.
 - The bot records the outcome back on the warning row: **sent** (with the time), **skipped** with a reason when the channel no longer exists, is in another server, the plan is inactive, the channel has no war, the war start is missing, or the queue row is malformed, and **failed** when Discord rejects the message or an unexpected send error occurs. The queue row is still deleted after every attempt, so one stale warning cannot block the queue.
 - A skipped or failed row keeps its warned status; its delivery trace says what happened. The dashboard War page shows a **Delivery** column with that chip and reason, and a **Retry** action for skipped or failed rows. Retry re-queues the ping in the same one-transaction pattern; any other state is refused.
 - The manual bot warning command additionally DMs the warned player. Closed DMs do not break the command. It requires an alias and global staff permission.
-- Staff can list and remove warnings by id; the dashboard can delete manual rows. Warning history is intentionally kept after a war. The dashboard's **Warn player** drawer still records the manual warning and queues its ping as two separate writes — see Known drift.
+- Staff can list and remove warnings by id; the dashboard can delete manual rows. Warning history is intentionally kept after a war.
 
 ## 4.7 Maze Island
 
@@ -433,7 +434,6 @@ The dashboard has no equivalent loop. If it needs the bot to do something, it wr
 
 These are current-state facts worth knowing before changing anything:
 
-- **Warning drawer is not atomic:** the dashboard's **Warn player** drawer records the manual warning and queues its ping as two separate writes. Only the persistent-list **Issue warning** and **Retry** actions use the single-transaction database functions; a half-failure in the drawer can leave one write without the other.
 - **Schema migrations are runner-applied:** `shared/apply-migrations.sh` applies every file in `shared/migrations/` that is not yet recorded in `public.schema_migrations`, in filename order, and stops at the first error. `--dry-run` lists pending files; `--bootstrap` marks a hand-migrated database as current once. The health endpoint reports `schema.version` (from `public.schema_version()`) against the version the deploy expects (`dashboard/lib/schema.ts`), and the operator console warns on a mismatch, so a deploy that lands before its migration is visible instead of silent. The app still has fallbacks for a missing column, but the database is upgraded by the runner, not by hand.
 - **Deploy is split:** pushing `main` auto-deploys the dashboard, but the bot host must be restarted to pull the push. Restarting without pushing re-runs the old commit; the operator page flags a bot/dashboard commit mismatch.
 - **One war length:** the 48-hour, 24-hour-phase model is hard-coded. There is no configuration for a different war length.

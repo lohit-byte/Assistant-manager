@@ -67,6 +67,8 @@ def test_active_war_posts_one_player_warning_and_clears_the_queue(clean_db):
     assert "attacks" in content
     assert "2/6" in content
     assert "<t:" in content and ":R>" in content, "war end must be a relative timestamp"
+    assert "War started" in content and ":f>" in content, (
+        "a staff-issued warning must name the war start as a full timestamp")
     assert "@here" not in content and "@everyone" not in content
 
     # Only the named player may be pinged: not @here and not the team role.
@@ -93,6 +95,8 @@ def test_ended_war_still_posts_the_warning_from_the_persistent_list(clean_db):
     content, _embed = ctx.channel.messages[0]
     assert f"<@{DISCORD_ID}>" in content
     assert "war has ended" in content.lower()
+    assert "War started" in content and ":f>" in content, (
+        "the warning must still name which war it belongs to after the war ended")
     assert db.rows("war_pings") == []
 
 
