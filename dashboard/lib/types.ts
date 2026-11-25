@@ -100,8 +100,11 @@ export interface Warning {
   discord_id: Id
   reason: string | null
   issued_by: Id | null
-  /** `pending` = waiting for staff; `warned` = the warning (ping) has been issued. */
-  status: 'pending' | 'warned' | string | null
+  /**
+   * `pending` = waiting for staff; `warned` = the warning (ping) has been issued;
+   * `cleared` = staff overturned it (e.g. the player attacked in the game but never reported).
+   */
+  status: 'pending' | 'warned' | 'cleared' | string | null
   /** `war_end` = auto-forwarded from a finished war; `manual` = recorded by staff. */
   source: 'manual' | 'war_end' | string | null
   /** War channel the warning ping goes to (NULL for legacy manual warnings). */
@@ -115,6 +118,12 @@ export interface Warning {
   required: number | null
   /** When the warning ping was issued. */
   warned_at: string | null
+  /** When staff cleared the row (null until then). */
+  cleared_at: string | null
+  /** Discord id of the staff member who cleared it. */
+  cleared_by: Id | null
+  /** Why it was cleared — kept next to the original reason. */
+  cleared_reason: string | null
   /**
    * Delivery state of the warning ping written by the bot:
    * `queued` after issue, then `sent` / `skipped` / `failed`.

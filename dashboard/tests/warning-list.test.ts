@@ -52,6 +52,9 @@ function warning(id: number, status: string | null, created_at: string | null): 
     attacks: null,
     required: null,
     warned_at: null,
+    cleared_at: null,
+    cleared_by: null,
+    cleared_reason: null,
     ping_status: null,
     ping_status_reason: null,
     pinged_at: null,
@@ -64,6 +67,8 @@ test('warningStatusRank puts pending before warned and legacy rows', () => {
   assert.equal(helpers.warningStatusRank('warned'), 1)
   assert.equal(helpers.warningStatusRank(null), 1)
   assert.equal(helpers.warningStatusRank(undefined), 1)
+  // A cleared warning is history: it sits below the two live states.
+  assert.equal(helpers.warningStatusRank('cleared'), 2)
 })
 
 test('sortWarningsForList shows pending first, then newest first in each group', () => {

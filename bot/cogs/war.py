@@ -3339,19 +3339,23 @@ class WarTracker(commands.Cog):
 
             if action == "list" and not target:
                 res = await asyncio.to_thread(
-                    supabase.table("warnings").select("id, discord_id, reason")
-                    .eq("guild_id", ctx.guild.id).order("created_at", desc=True).limit(15).execute
+                    supabase.table("warnings").select("id, discord_id, reason, status")
+                    .eq("guild_id", ctx.guild.id).order("created_at", desc=True).limit(30).execute
                 )
-                if not res.data:
+                # A cleared warning was overturned (the player attacked in the game but never
+                # reported it). The dashboard keeps it as history; the Discord list is live only.
+                rows = [row for row in (res.data or [])
+                        if str(row.get("status") or "").strip().lower() != "cleared"][:15]
+                if not rows:
                     return await ctx.send("✅ No warnings recorded for this server.")
-                embed = discord.Embed(title=f"⚠️ Warnings ({len(res.data)})", color=discord.Color.red())
+                embed = discord.Embed(title=f"⚠️ Warnings ({len(rows)})", color=discord.Color.red())
                 # Players are shown by alias, never by Discord id or mention. The
                 # ticket number stays: `!warning remove <id>` needs it.
                 aliases = {}
                 for discord_id in {w["discord_id"] for w in res.data}:
                     aliases[discord_id] = await asyncio.to_thread(
                         get_player_alias, ctx.guild.id, discord_id)
-                for w in res.data:
+                for w in rows:
                     who = aliases.get(w["discord_id"]) or "No alias"
                     embed.add_field(name=f"ID {w['id']} · {who}",
                                     value=_short(w.get("reason"), 300), inline=False)
@@ -3393,11 +3397,13 @@ class WarTracker(commands.Cog):
                 res = await asyncio.to_thread(
                     supabase.table("warnings").select("*")
                     .eq("guild_id", ctx.guild.id).eq("discord_id", member.id)
-                    .order("created_at", desc=True).limit(10).execute
+                    .order("created_at", desc=True).limit(20).execute
                 )
-                if not res.data: return await ctx.send(f"✅ **{member.display_name}** has no warnings.")
+                rows = [row for row in (res.data or [])
+                        if str(row.get("status") or "").strip().lower() != "cleared"][:10]
+                if not rows: return await ctx.send(f"✅ **{member.display_name}** has no warnings.")
                 embed = discord.Embed(title=f"Warnings for {member.display_name}", color=discord.Color.red())
-                for w in res.data:
+                for w in rows:
                     embed.add_field(name=f"ID {w['id']}", value=_short(w.get("reason"), 500), inline=False)
                 await ctx.send(embed=embed)
         except Exception as e:

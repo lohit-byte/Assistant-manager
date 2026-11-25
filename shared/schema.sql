@@ -57,7 +57,7 @@ CREATE TABLE warnings (
     discord_id BIGINT REFERENCES users(discord_id) ON DELETE CASCADE,
     reason TEXT,
     issued_by BIGINT, -- Discord ID of the staff member
-    status TEXT DEFAULT 'warned', -- 'pending' (war-end forward) | 'warned' (issued)
+    status TEXT DEFAULT 'warned', -- 'pending' (war-end forward) | 'warned' (issued) | 'cleared' (overturned)
     source TEXT DEFAULT 'manual', -- 'manual' | 'war_end'
     channel_id BIGINT, -- war channel the warning ping goes to
     war_start TIMESTAMP WITH TIME ZONE, -- the war that produced the row
@@ -65,6 +65,9 @@ CREATE TABLE warnings (
     attacks INTEGER,
     required INTEGER,
     warned_at TIMESTAMP WITH TIME ZONE,
+    cleared_at TIMESTAMP WITH TIME ZONE, -- staff overturning the warning
+    cleared_by BIGINT, -- discord id of that staff member
+    cleared_reason TEXT, -- why (e.g. 'Attacked in game, never reported')
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 CREATE UNIQUE INDEX warnings_war_player_key

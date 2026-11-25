@@ -1292,9 +1292,184 @@ export async function resetPlayerAttacks(
   return next
 }
 
-/** Pending warnings first: they are the staff work queue. */
+/* ---------------------------------------------- staff attack override */
+
+export interface RecordPlayerAttacksInput {
+  war: War | null
+  /** Display alias of the attendance row. */
+  alias: string
+  /** Discord id of the row; null for a legacy name-only row. */
+  discordId: Id | null
+  /** Every alias of that Discord user, so all their count keys fold into one total. */
+  aliases: Array<Pick<Alias, 'alias_name' | 'discord_id'>>
+  /** Attacks the player really did in the game (staff read them off the game). */
+  attacks: number
+  /** `war_settings.attacks_required`; 0 means no cap. */
+  required: number
+}
+
+export interface RecordPlayerAttacksResult {
+  /** `attack_counts` with the player's aliases folded into the displayed one. */
+  attackCounts: Record<string, number>
+  missingList: WarEntry[]
+  missingExcluded: WarEntry[]
+  previousAttacks: number
+  /** Saved total, clamped to [0, required]. */
+  attacks: number
+  /** Signed `war_logs` rows for the difference (empty when nothing changed). */
+  auditRows: AttackResetAuditRow[]
+}
+
+/**
+ * State after staff correct a player's attacks because the player attacked in the game but never
+ * told the bot. Pure: mirrors the bot's `set_player_total` (every alias key folds into the displayed
+ * alias, the total is capped at the requirement) so the war board, the log and the bot agree.
+ *
+ * At the requirement the player comes off `missing_list` and their `missing_excluded` entry is
+ * dropped — the exclusion only existed because staff cleared a list the bot kept refilling, and a
+ * credited player cannot be re-added by the next war check. A partial total leaves the missing
+ * list alone but still clears the exclusion, so the bot chases them again.
+ */
+export function nextPlayerAttackOverride(
+  input: RecordPlayerAttacksInput,
+): RecordPlayerAttacksResult {
+  const war = input.war
+  const key = (input.alias ?? '').trim().toLowerCase()
+  const rawId = input.discordId === null || input.discordId === undefined ? '' : String(input.discordId).trim()
+  const discordId: Id | null = rawId === '' ? null : (rawId as Id)
+  const { attackCounts, previousAttacks } = splitPlayerAttackCounts(input)
+
+  const names = new Set<string>()
+  if (key) names.add(key)
+  for (const entry of input.aliases ?? []) {
+    if (!entry) continue
+    if (discordId !== null && String(entry.discord_id).trim() === discordId) {
+      names.add(entry.alias_name.trim().toLowerCase())
+    }
+  }
+
+  const cap = Math.max(0, Math.trunc(Number(input.required) || 0))
+  let attacks = Math.max(0, Math.trunc(Number(input.attacks) || 0))
+  if (cap) attacks = Math.min(attacks, cap)
+  if (key) attackCounts[key] = attacks
+
+  const mine = (entry: WarEntry): boolean => {
+    if (discordId !== null && entry.id !== undefined && String(entry.id).trim() === discordId) {
+      return true
+    }
+    return names.has(entry.name.trim().toLowerCase())
+  }
+  const complete = cap > 0 && attacks >= cap
+  const missingList = normaliseWarEntries(war?.missing_list).filter(
+    (entry) => !(complete && mine(entry)),
+  )
+  const missingExcluded = normaliseWarEntries(war?.missing_excluded).filter((entry) => !mine(entry))
+
+  const delta = attacks - previousAttacks
+  const auditRows: AttackResetAuditRow[] = []
+  if (war && key && delta !== 0) {
+    auditRows.push({
+      guild_id: war.guild_id,
+      channel_id: war.channel_id,
+      war_start: war.war_start,
+      discord_id: discordId,
+      player_name: key,
+      attacks: delta,
+      source: 'staff',
+    })
+  }
+
+  return { attackCounts, missingList, missingExcluded, previousAttacks, attacks, auditRows }
+}
+
+/**
+ * Apply the override with the audit trail: live counts/lists first, then one signed `war_logs` row.
+ * If the log write fails the war is put back, so the board never shows a correction the log
+ * cannot explain. `war_logs` rows are append-only for staff (SELECT + INSERT), like the reset.
+ */
+export async function recordStaffAttacks(
+  supabase: SupabaseClient,
+  channelId: string,
+  input: RecordPlayerAttacksInput,
+): Promise<RecordPlayerAttacksResult> {
+  const next = nextPlayerAttackOverride(input)
+
+  await updateWar(supabase, channelId, {
+    attack_counts: next.attackCounts,
+    missing_list: next.missingList,
+    missing_excluded: next.missingExcluded,
+  })
+  if (next.auditRows.length === 0) return next
+
+  try {
+    const { error } = await supabase.from('war_logs').insert(next.auditRows)
+    throwIfError(error, 'Could not record the attack override in the log')
+  } catch (caught) {
+    try {
+      await updateWar(supabase, channelId, {
+        attack_counts: input.war?.attack_counts ?? {},
+        missing_list: input.war?.missing_list ?? [],
+        missing_excluded: input.war?.missing_excluded ?? [],
+      })
+    } catch {
+      // Both writes failed: surface the audit error, the operator retries after the database is back.
+    }
+    throw caught
+  }
+
+  return next
+}
+
+/* ---------------------------------------------- warning clearing */
+
+export interface ClearWarningOptions {
+  /** Discord id of the staff member clearing the row (null when the session has none). */
+  clearedBy: Id | null
+  /** Why it was cleared, e.g. "Attacked in game, never reported". */
+  reason: string
+}
+
+/**
+ * Mark a warning as cleared instead of deleting it: the row keeps its reason and gains who cleared
+ * it and why, so the Warnings tab shows the correction rather than losing the history. Any ping
+ * still sitting in `war_pings` for that warning is dropped — a cleared player must not be
+ * @mentioned by a queued ping.
+ */
+export async function clearWarning(
+  supabase: SupabaseClient,
+  guildId: string,
+  id: number,
+  options: ClearWarningOptions,
+): Promise<void> {
+  const reason = (options.reason ?? '').trim()
+  const rawId =
+    options.clearedBy === null || options.clearedBy === undefined
+      ? ''
+      : String(options.clearedBy).trim()
+  const clearedBy: Id | null = rawId === '' ? null : (rawId as Id)
+
+  const { error } = await supabase
+    .from('warnings')
+    .update({
+      status: 'cleared',
+      cleared_at: new Date().toISOString(),
+      cleared_by: clearedBy,
+      cleared_reason: reason || null,
+    })
+    .eq('id', id)
+    .eq('guild_id', guildId)
+  throwIfError(error, 'Could not clear the warning')
+
+  const { error: pingError } = await supabase.from('war_pings').delete().eq('warning_id', id)
+  throwIfError(pingError, 'Could not clear the warning')
+}
+
+/** Live warnings first — pending, then warned; cleared rows are history. */
 export function warningStatusRank(status: string | null | undefined): number {
-  return status === 'pending' ? 0 : 1
+  const key = (status ?? '').trim().toLowerCase()
+  if (key === 'pending') return 0
+  if (key === 'cleared') return 2
+  return 1
 }
 /** Pending first, then newest first within each status. */
 export function sortWarningsForList(warnings: Warning[]): Warning[] {

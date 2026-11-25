@@ -7,7 +7,7 @@
  * not match this constant. Bump this line in the same commit that adds a
  * migration file.
  */
-export const EXPECTED_SCHEMA_VERSION = '2026-11-25T09-50-atomic-warning-ping.sql'
+export const EXPECTED_SCHEMA_VERSION = '2026-11-25T13-40-warning-cleared.sql'
 
 /** Result of reading `public.schema_version()` for the operator console. */
 export interface SchemaHealth {

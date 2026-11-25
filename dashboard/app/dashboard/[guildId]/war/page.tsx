@@ -41,6 +41,7 @@ import { ConfirmDialog, Modal, Tabs } from '@/components/overlays'
 import {
   addWarning,
   clampAttacksRequired,
+  clearWarning,
   deleteWarning,
   getWar,
   getWarSettings,
@@ -51,6 +52,7 @@ import {
   listWarLogs,
   nextMissingExcluded,
   nextPlayerAttackReset,
+  recordStaffAttacks,
   resetPlayerAttacks,
   retryWarningPing,
   saveWarSettings,
@@ -67,6 +69,7 @@ import {
   type AttendanceStatus,
 } from '@/lib/attendance'
 import { computeRatings, type RatingRow } from '@/lib/rating'
+import { discordIdFromSession } from '@/lib/discord'
 import { createClient } from '@/lib/supabase/client'
 import { useToast } from '@/lib/toast'
 import {
@@ -123,12 +126,29 @@ const ATTENDANCE_STATUS: Record<AttendanceStatus, { label: string; tone: Tone }>
   excused: { label: 'Excused', tone: 'blue' },
 }
 
-/** A warning forwarded at war end is `pending` until staff issue it, then `warned`. */
+/**
+ * A warning forwarded at war end is `pending` until staff issue it, then `warned`.
+ * `cleared` is staff overturning it — most often because the player did attack in the game but
+ * never told the bot.
+ */
 function warningStatusMeta(status: string | null | undefined): { label: string; tone: Tone } {
   const key = (status ?? '').trim().toLowerCase()
   if (key === 'pending') return { label: 'Pending', tone: 'amber' }
+  if (key === 'cleared') return { label: 'Cleared', tone: 'slate' }
   if (key === 'warned' || key === '') return { label: 'Warned', tone: 'green' }
   return { label: status ?? 'Warned', tone: 'slate' }
+}
+
+/** Default note stored when staff clear a warning the game proved wrong. */
+const ATTACKED_IN_GAME_REASON = 'Attacked in game — never reported to the bot'
+
+/** Two `war_start` spellings for the same instant (`Z` vs `+00:00`), or both missing. */
+function sameWarStart(left: string | null | undefined, right: string | null | undefined): boolean {
+  if (!left || !right) return false
+  const a = Date.parse(left)
+  const b = Date.parse(right)
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return false
+  return a === b
 }
 
 /**
@@ -252,6 +272,11 @@ export default function WarPage() {
   const [rowModal, setRowModal] = useState<AttendanceRow | null>(null)
   const [rowWarnOpen, setRowWarnOpen] = useState(false)
   const [rowWarnReason, setRowWarnReason] = useState('')
+  const [rowAttackedOpen, setRowAttackedOpen] = useState(false)
+  const [rowAttackedCount, setRowAttackedCount] = useState('')
+  const [clearTarget, setClearTarget] = useState<Warning | null>(null)
+  const [clearReason, setClearReason] = useState('')
+  const [viewerDiscordId, setViewerDiscordId] = useState<string | null>(null)
   const [warningModalOpen, setWarningModalOpen] = useState(false)
   const [warningId, setWarningId] = useState('')
   const [warningReason, setWarningReason] = useState('')
@@ -282,6 +307,10 @@ export default function WarPage() {
       setFeedback(null)
       const supabase = createClient()
       try {
+        void supabase.auth
+          .getSession()
+          .then(({ data }) => setViewerDiscordId(discordIdFromSession(data.session?.user)))
+          .catch(() => setViewerDiscordId(null))
         // Fetch Global Settings, Warnings, and Aliases
         const [nextSettings, nextWarnings, nextAliases] = await Promise.all([
           getWarSettings(supabase, guildId),
@@ -449,6 +478,8 @@ export default function WarPage() {
     setRowModal(null)
     setRowWarnOpen(false)
     setRowWarnReason('')
+    setRowAttackedOpen(false)
+    setRowAttackedCount('')
     setConfirmReset(false)
   }
 
@@ -727,6 +758,94 @@ export default function WarPage() {
     }
   }
 
+  /**
+   * Staff correction for "the player attacked in the game but never told the bot": records the
+   * attacks with a `source='staff'` audit row, takes them off the missing list (the bot's next war
+   * check sees the credited count, so it cannot re-add them) and clears the war-end warning row the
+   * bot already forwarded for this war, if there is one.
+   */
+  const recordAttackedInGame = async (row: AttendanceRow) => {
+    if (!channelId || !war) return
+    const parsed = Number.parseInt(rowAttackedCount.trim(), 10)
+    const attacks = Number.isFinite(parsed) ? Math.max(0, parsed) : required
+    // The bot forwarded a warning row only for this war; a rename-safe match needs the start.
+    const forwarded = warnings.find(
+      (warning) =>
+        (warning.status ?? '').trim().toLowerCase() !== 'cleared' &&
+        (warning.source ?? '').trim().toLowerCase() === 'war_end' &&
+        String(warning.channel_id ?? '') === channelId &&
+        String(warning.discord_id ?? '') === String(row.discordId ?? '') &&
+        sameWarStart(warning.war_start, war.war_start),
+    )
+    setBusy('override')
+    try {
+      const result = await recordStaffAttacks(createClient(), channelId, {
+        war,
+        alias: row.alias,
+        discordId: row.discordId,
+        aliases,
+        attacks,
+        required,
+      })
+      // The attacks are the correction; a warning row failing to clear afterwards must not
+      // make the operator think nothing was saved.
+      let warningCleared = false
+      if (forwarded) {
+        try {
+          await clearWarning(createClient(), guildId, forwarded.id, {
+            clearedBy: viewerDiscordId,
+            reason: ATTACKED_IN_GAME_REASON,
+          })
+          warningCleared = true
+        } catch {
+          warningCleared = false
+        }
+      }
+      await load('refresh')
+      closeRowModal()
+      toast.success(
+        `${row.alias}: ${result.attacks}/${required || result.attacks} attacks recorded.`,
+        forwarded && !warningCleared
+          ? 'Off the missing list, but the pending warning could not be cleared — clear it from the Warnings tab.'
+          : forwarded
+            ? 'Off the missing list and the pending warning is cleared.'
+            : 'Off the missing list — the bot stops chasing them.',
+      )
+    } catch (caught) {
+      toast.error(
+        'Could not record the attacks.',
+        caught instanceof Error ? caught.message : undefined,
+      )
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  /** Clear a warning without deleting its history: who cleared it and why stay on the row. */
+  const clearWarningRow = async (warning: Warning) => {
+    setBusy(`clear:${warning.id}`)
+    try {
+      await clearWarning(createClient(), guildId, warning.id, {
+        clearedBy: viewerDiscordId,
+        reason: clearReason.trim() || ATTACKED_IN_GAME_REASON,
+      })
+      setWarnings(await listWarnings(createClient(), guildId))
+      setClearTarget(null)
+      setClearReason('')
+      toast.success(
+        'Warning cleared.',
+        'The row stays in this list with who cleared it and why.',
+      )
+    } catch (caught) {
+      toast.error(
+        'Could not clear the warning.',
+        caught instanceof Error ? caught.message : undefined,
+      )
+    } finally {
+      setBusy(null)
+    }
+  }
+
   const recordWarning = async (discordId: Id, reason: string, label: string) => {
     const snapshot = warnings
     const optimistic: Warning = {
@@ -743,6 +862,9 @@ export default function WarPage() {
       attacks: null,
       required: null,
       warned_at: new Date().toISOString(),
+      cleared_at: null,
+      cleared_by: null,
+      cleared_reason: null,
       ping_status: null,
       ping_status_reason: null,
       pinged_at: null,
@@ -1085,6 +1207,13 @@ export default function WarPage() {
       },
   ]
 
+  /** A staff member's roster alias when they have one; Discord ids are not shown to staff. */
+  const staffLabel = (id: Id | null | undefined): string | null => {
+    if (id === null || id === undefined || String(id).trim() === '') return null
+    const match = aliases.find((alias) => String(alias.discord_id) === String(id))
+    return match?.alias_name ?? 'a staff member'
+  }
+
   const warningColumns: Column<Warning>[] = (() => {
     const columns: Column<Warning>[] = [
       {
@@ -1106,10 +1235,19 @@ export default function WarPage() {
         value: (warning) => warningStatusRank(warning.status),
         cell: (warning) => {
           const meta = warningStatusMeta(warning.status)
+          const cleared = (warning.status ?? '').trim().toLowerCase() === 'cleared'
           return (
-            <Badge tone={meta.tone} dot={meta.label === 'Pending'}>
-              {meta.label}
-            </Badge>
+            <span className="flex flex-col gap-0.5">
+              <Badge tone={meta.tone} dot={meta.label === 'Pending'}>
+                {meta.label}
+              </Badge>
+              {cleared ? (
+                <span className="text-[11.5px] leading-4 text-slate-500">
+                  {warning.cleared_reason?.trim() || 'Cleared by staff'}
+                  {staffLabel(warning.cleared_by) ? ` · ${staffLabel(warning.cleared_by)}` : ''}
+                </span>
+              ) : null}
+            </span>
           )
         },
       },
@@ -1182,6 +1320,19 @@ export default function WarPage() {
                   busy={pinging === `warning:${warning.id}`}
                   onClick={() => void issueWarningFromList(warning)}
                 />
+              ) : null}
+              {(warning.status ?? '').trim().toLowerCase() !== 'cleared' ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setClearTarget(warning)
+                    setClearReason(ATTACKED_IN_GAME_REASON)
+                  }}
+                  loading={busy === `clear:${warning.id}`}
+                >
+                  Clear
+                </Button>
               ) : null}
               {warningPingRetryable(warning.ping_status) ? (
                 <Button
@@ -2148,6 +2299,20 @@ export default function WarPage() {
                     <Button
                       size="sm"
                       variant="secondary"
+                      onClick={() => {
+                        setRowWarnOpen(false)
+                        setRowAttackedOpen((open) => !open)
+                        setRowAttackedCount(String(required || ''))
+                      }}
+                      aria-expanded={rowAttackedOpen}
+                    >
+                      Attacked in game
+                    </Button>
+                  ) : null}
+                  {isStaff ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
                       onClick={() => setRowWarnOpen((open) => !open)}
                       aria-expanded={rowWarnOpen}
                     >
@@ -2179,6 +2344,36 @@ export default function WarPage() {
                   <p className="text-[11.5px] leading-4 text-slate-500">
                     Cannot add: {addToMissingBlockReason(rowModal)}
                   </p>
+                ) : null}
+                {isStaff && rowAttackedOpen ? (
+                  <div className="space-y-2 border-t border-white/[0.07] pt-3">
+                    <Field
+                      label="Attacks done in the game"
+                      hint="For a player who attacked but never told the bot. It credits the attacks, takes them off the missing list and clears the pending warning for this war."
+                    >
+                      <TextInput
+                        inputMode="numeric"
+                        value={rowAttackedCount}
+                        onChange={(event) => setRowAttackedCount(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault()
+                            if (rowModal) void recordAttackedInGame(rowModal)
+                          }
+                        }}
+                        placeholder={String(required || 1)}
+                      />
+                    </Field>
+                    <div className="flex justify-end">
+                      <Button
+                        size="sm"
+                        onClick={() => void recordAttackedInGame(rowModal)}
+                        loading={busy === 'override'}
+                      >
+                        Record attacks
+                      </Button>
+                    </div>
+                  </div>
                 ) : null}
                 {isStaff && rowWarnOpen ? (
                   <div className="space-y-2 border-t border-white/[0.07] pt-3">
@@ -2261,6 +2456,56 @@ export default function WarPage() {
           {aliases.length === 0 ? (
             <p className="text-[11.5px] leading-4 text-warn-300">
               No aliases yet — add players with !alias add first.
+            </p>
+          ) : null}
+        </div>
+      </Modal>
+
+      {/* Clear a warning in place: the row stays, with who cleared it and why. */}
+      <Modal
+        open={clearTarget !== null}
+        onClose={() => setClearTarget(null)}
+        title={
+          clearTarget
+            ? `Clear warning for ${playerLabel(clearTarget.alias_name, aliases, clearTarget.discord_id)}?`
+            : 'Clear warning'
+        }
+        description="Use this when the warning is wrong — most often because the player attacked in the game but never told the bot. The row stays in this list as history."
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setClearTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={() => clearTarget && void clearWarningRow(clearTarget)}
+              loading={clearTarget !== null && busy === `clear:${clearTarget.id}`}
+            >
+              Clear warning
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <Field
+            label="Why is it being cleared?"
+            hint="Kept on the row beside the original reason, so the correction is auditable."
+          >
+            <TextInput
+              value={clearReason}
+              onChange={(event) => setClearReason(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault()
+                  if (clearTarget) void clearWarningRow(clearTarget)
+                }
+              }}
+              placeholder={ATTACKED_IN_GAME_REASON}
+            />
+          </Field>
+          {clearTarget?.status === 'pending' ? (
+            <p className="text-[11.5px] leading-4 text-slate-500">
+              This one was never issued, so no ping goes out — and any ping still queued is dropped.
             </p>
           ) : null}
         </div>
