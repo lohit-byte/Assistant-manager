@@ -112,7 +112,10 @@ DROP POLICY IF EXISTS race_sheets_write ON public.race_sheets;
 
 CREATE POLICY race_sheets_select ON public.race_sheets
     FOR SELECT TO authenticated
-    USING (public.mla_can_access_guild(guild_id));
+    USING (
+        public.mla_is_guild_staff(guild_id)
+        OR public.mla_is_guild_captain(guild_id)
+    );
 
 CREATE POLICY race_sheets_write ON public.race_sheets
     FOR ALL TO authenticated
