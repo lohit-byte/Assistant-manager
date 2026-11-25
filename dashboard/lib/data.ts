@@ -22,6 +22,7 @@ import type {
   WarSettings,
   Warning,
 } from './types'
+import type { RaceIgnore, RacePing, RacePingState, RaceSheet, RaceSheetNode, RaceState } from './types'
 
 function throwIfError(error: { message: string; code?: string } | null, context: string): void {
   if (!error) return
@@ -648,6 +649,8 @@ export interface TeamValues {
   name: string
   war_channel_id: string | null
   team_role_id: string | null
+  race_channel_id?: string | null
+  race_role_id?: string | null
 }
 
 type WriteError = { message: string; code?: string; details?: string | null } | null
@@ -657,6 +660,9 @@ function throwTeamWriteError(error: WriteError, context: string): void {
   if (!error) return
   if (error.code === '23505') {
     const text = `${error.message ?? ''} ${error.details ?? ''}`
+    if (/race_channel/i.test(text)) {
+      throw new Error('That race channel is already linked to another team.')
+    }
     if (/war_channel/i.test(text)) {
       throw new Error('That war channel is already linked to another team.')
     }
@@ -717,12 +723,16 @@ export async function createTeam(
 
   const warChannelId = cleanSnowflake(values.war_channel_id)
   const teamRoleId = cleanSnowflake(values.team_role_id)
+  const raceChannelId = cleanSnowflake(values.race_channel_id ?? null)
+  const raceRoleId = cleanSnowflake(values.race_role_id ?? null)
 
   const { error } = await supabase.from('teams').insert({
     guild_id: guildId,
     name,
     war_channel_id: warChannelId,
     team_role_id: teamRoleId,
+    race_channel_id: raceChannelId,
+    race_role_id: raceRoleId,
   })
   throwTeamWriteError(error, 'Could not create the team')
 
@@ -745,6 +755,8 @@ export async function saveTeam(
 
   const warChannelId = cleanSnowflake(values.war_channel_id)
   const teamRoleId = cleanSnowflake(values.team_role_id)
+  const raceChannelId = cleanSnowflake(values.race_channel_id ?? null)
+  const raceRoleId = cleanSnowflake(values.race_role_id ?? null)
 
   const { error } = await supabase
     .from('teams')
@@ -752,6 +764,8 @@ export async function saveTeam(
       name,
       war_channel_id: warChannelId,
       team_role_id: teamRoleId,
+      race_channel_id: raceChannelId,
+      race_role_id: raceRoleId,
     })
     .eq('id', team.id)
   throwTeamWriteError(error, 'Could not save the team')
@@ -1725,4 +1739,282 @@ export async function getGuildSummary(
     aliases: aliasRows.status === 'fulfilled' ? aliasRows.value : [],
     warnings: warnings.status === 'fulfilled' ? warnings.value : [],
   }
+}
+
+/* ------------------------------------------------------------------- race */
+
+function raceNumber(value: unknown, fallback = 0): number {
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : fallback
+}
+
+function raceNumberOrNull(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+function raceStringOrNull(value: unknown): string | null {
+  if (value === null || value === undefined) return null
+  return String(value)
+}
+
+function raceContributors(value: unknown): string[] {
+  return Array.isArray(value) ? value.map((id) => String(id)) : []
+}
+
+function raceTimezoneRoles(value: unknown): Record<string, number> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const roles: Record<string, number> = {}
+  for (const [roleId, offset] of Object.entries(value as Record<string, unknown>)) {
+    const minutes = Number(offset)
+    if (Number.isFinite(minutes)) roles[roleId] = minutes
+  }
+  return roles
+}
+
+/** Cast one `race_state` row into the string-id/number shape the page expects. */
+function normaliseRaceState(row: unknown): RaceState | null {
+  if (!row) return null
+  const value = row as Record<string, unknown>
+  return {
+    guild_id: String(value.guild_id ?? ''),
+    channel_id: String(value.channel_id ?? ''),
+    team_id: raceNumberOrNull(value.team_id),
+    is_active: Boolean(value.is_active),
+    lap: raceNumber(value.lap),
+    node: raceNumber(value.node),
+    node_started_at: raceStringOrNull(value.node_started_at),
+    sheet_name: raceStringOrNull(value.sheet_name),
+    ofa_task: raceStringOrNull(value.ofa_task),
+    ofa_target: raceStringOrNull(value.ofa_target),
+    ofa_holder_id: raceStringOrNull(value.ofa_holder_id),
+    ofa_done: Boolean(value.ofa_done),
+    dyp_task: raceStringOrNull(value.dyp_task),
+    dyp_target: raceNumber(value.dyp_target),
+    dyp_progress: raceNumber(value.dyp_progress),
+    dyp_contributors: raceContributors(value.dyp_contributors),
+    je_task: raceStringOrNull(value.je_task),
+    je_target: raceStringOrNull(value.je_target),
+    je_progress: value.je_progress === null || value.je_progress === undefined ? '0' : String(value.je_progress),
+    je_done: Boolean(value.je_done),
+    ping_enabled: Boolean(value.ping_enabled),
+    ping_interval_minutes: raceNumber(value.ping_interval_minutes, 60),
+    quiet_start_hour: raceNumber(value.quiet_start_hour, 8),
+    quiet_end_hour: raceNumber(value.quiet_end_hour, 23),
+    ping_ofa: Boolean(value.ping_ofa),
+    ping_je: Boolean(value.ping_je),
+    timezone_roles: raceTimezoneRoles(value.timezone_roles),
+    ping_requested_at: raceStringOrNull(value.ping_requested_at),
+    updated_at: raceStringOrNull(value.updated_at),
+  }
+}
+
+function normaliseRaceSheet(row: unknown): RaceSheet {
+  const value = (row ?? {}) as Record<string, unknown>
+  return {
+    guild_id: String(value.guild_id ?? ''),
+    name: String(value.name ?? ''),
+    nodes: (value.nodes ?? {}) as Record<string, RaceSheetNode>,
+    updated_at: raceStringOrNull(value.updated_at),
+  }
+}
+
+/** The live Race board for one race channel, or null when it has none yet. */
+export async function getRaceState(
+  supabase: SupabaseClient,
+  channelId: string,
+): Promise<RaceState | null> {
+  const { data, error } = await supabase
+    .from('race_state')
+    .select('*')
+    .eq('channel_id', channelId)
+    .limit(1)
+    .maybeSingle()
+
+  throwIfError(error, 'Could not load the race board')
+  return normaliseRaceState(data)
+}
+
+/** Every Race board in a server (one row per race channel). */
+export async function listRaceStates(
+  supabase: SupabaseClient,
+  guildId: string,
+): Promise<RaceState[]> {
+  const { data, error } = await supabase
+    .from('race_state')
+    .select('*')
+    .eq('guild_id', guildId)
+    .order('channel_id')
+
+  throwIfError(error, 'Could not load the race boards')
+  return ((data as unknown[] | null) ?? [])
+    .map((row) => normaliseRaceState(row))
+    .filter((row): row is RaceState => row !== null)
+}
+
+/**
+ * Upsert one Race board (the channel is the identity) and return the saved row.
+ * Numeric Discord ids stay strings here; Postgres casts them to BIGINT.
+ */
+export async function saveRaceState(
+  supabase: SupabaseClient,
+  patch: Partial<RaceState> & { guild_id: string; channel_id: string },
+): Promise<RaceState> {
+  const { data, error } = await supabase
+    .from('race_state')
+    .upsert(
+      { ...patch, updated_at: patch.updated_at ?? new Date().toISOString() },
+      { onConflict: 'channel_id' },
+    )
+    .select('*')
+    .single()
+
+  throwIfError(error, 'Could not save the race board')
+  const state = normaliseRaceState(data)
+  if (!state) throw new Error('Could not save the race board: the server returned no row.')
+  return state
+}
+
+/** Every node sheet saved for a server. */
+export async function listRaceSheets(
+  supabase: SupabaseClient,
+  guildId: string,
+): Promise<RaceSheet[]> {
+  const { data, error } = await supabase
+    .from('race_sheets')
+    .select('*')
+    .eq('guild_id', guildId)
+    .order('name')
+
+  throwIfError(error, 'Could not load the race sheets')
+  return ((data as unknown[] | null) ?? []).map((row) => normaliseRaceSheet(row))
+}
+
+/** Upsert a node sheet on (guild_id, name) and return the saved row. */
+export async function saveRaceSheet(
+  supabase: SupabaseClient,
+  sheet: { guild_id: string; name: string; nodes: Record<string, RaceSheetNode> },
+): Promise<RaceSheet> {
+  const { data, error } = await supabase
+    .from('race_sheets')
+    .upsert(
+      { guild_id: sheet.guild_id, name: sheet.name, nodes: sheet.nodes, updated_at: new Date().toISOString() },
+      { onConflict: 'guild_id,name' },
+    )
+    .select('*')
+    .single()
+
+  throwIfError(error, 'Could not save the race sheet')
+  return normaliseRaceSheet(data)
+}
+
+export async function deleteRaceSheet(
+  supabase: SupabaseClient,
+  guildId: string,
+  name: string,
+): Promise<void> {
+  const { error } = await supabase
+    .from('race_sheets')
+    .delete()
+    .eq('guild_id', guildId)
+    .eq('name', name)
+  throwIfError(error, 'Could not delete the race sheet')
+}
+
+/** Last-ping bookkeeping for a race channel's players. */
+export async function listRacePingState(
+  supabase: SupabaseClient,
+  channelId: string,
+): Promise<RacePingState[]> {
+  const { data, error } = await supabase
+    .from('race_ping_state')
+    .select('*')
+    .eq('channel_id', channelId)
+
+  throwIfError(error, 'Could not load the race ping history')
+  return ((data as Record<string, unknown>[] | null) ?? []).map((row) => ({
+    guild_id: String(row.guild_id ?? ''),
+    channel_id: String(row.channel_id ?? ''),
+    discord_id: String(row.discord_id ?? ''),
+    node_key: String(row.node_key ?? ''),
+    last_ping_at: String(row.last_ping_at ?? ''),
+    ping_count: raceNumber(row.ping_count),
+  }))
+}
+
+/** Players currently muted for Race pings in a server. */
+export async function listRaceIgnores(
+  supabase: SupabaseClient,
+  guildId: string,
+): Promise<RaceIgnore[]> {
+  const { data, error } = await supabase
+    .from('race_ignores')
+    .select('*')
+    .eq('guild_id', guildId)
+    .order('until')
+
+  throwIfError(error, 'Could not load the race mutes')
+  return ((data as Record<string, unknown>[] | null) ?? []).map((row) => ({
+    guild_id: String(row.guild_id ?? ''),
+    discord_id: String(row.discord_id ?? ''),
+    until: String(row.until ?? ''),
+  }))
+}
+
+/* ------------------------------------------------------- race pings + ignores */
+
+/** Per-player ping requests queued from the Race page; the bot drains them. */
+export async function listRacePings(
+  supabase: SupabaseClient,
+  channelId: string,
+): Promise<RacePing[]> {
+  const { data, error } = await supabase
+    .from('race_pings')
+    .select('*')
+    .eq('channel_id', channelId)
+    .order('created_at')
+
+  throwIfError(error, 'Could not load race pings')
+  return (data as RacePing[] | null) ?? []
+}
+
+/** Ask the bot to ping one player on its next tick. */
+export async function queueRacePing(
+  supabase: SupabaseClient,
+  entry: { guild_id: string; channel_id: string; discord_id: string; requested_by?: string | null; kind?: string },
+): Promise<void> {
+  const { error } = await supabase.from('race_pings').insert({
+    guild_id: entry.guild_id,
+    channel_id: entry.channel_id,
+    discord_id: entry.discord_id,
+    kind: entry.kind ?? 'dyp',
+    requested_by: entry.requested_by ?? null,
+  })
+  throwIfError(error, 'Could not queue the race ping')
+}
+
+/** Mute one player's race pings until a moment (staff action from the Race page). */
+export async function saveRaceIgnore(
+  supabase: SupabaseClient,
+  entry: { guild_id: string; discord_id: string; until: string },
+): Promise<void> {
+  const { error } = await supabase.from('race_ignores').upsert(
+    { guild_id: entry.guild_id, discord_id: entry.discord_id, until: entry.until },
+    { onConflict: 'guild_id,discord_id' },
+  )
+  throwIfError(error, 'Could not mute race pings for that player')
+}
+
+export async function deleteRaceIgnore(
+  supabase: SupabaseClient,
+  guildId: string,
+  discordId: string,
+): Promise<void> {
+  const { error } = await supabase
+    .from('race_ignores')
+    .delete()
+    .eq('guild_id', guildId)
+    .eq('discord_id', discordId)
+  throwIfError(error, 'Could not unmute race pings for that player')
 }

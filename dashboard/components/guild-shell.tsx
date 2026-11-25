@@ -20,6 +20,7 @@ import {
   Crown,
   ExternalLink,
   Eye,
+  Flag,
   HelpCircle,
   LayoutDashboard,
   LifeBuoy,
@@ -111,6 +112,7 @@ const NAV_GROUPS = [
         hint: 'War clock, attendance and setup status',
       },
       { name: 'War', segment: '/war', icon: Swords, hint: 'War clock, attacks, warnings and rating' },
+      { name: 'Race', segment: '/race', icon: Flag, hint: 'Race nodes, DYP targets and reminder pings' },
       { name: 'Maze', segment: '/maze', icon: Map, hint: 'Maze schedule and discount alerts' },
     ],
   },
@@ -146,7 +148,7 @@ const STAFF_ONLY_SEGMENTS = new Set(['/aliases', '/billing', '/setup'])
 
 // Captains can only act on their own team's channels. Settings stays available because the
 // appearance preference is personal, not server configuration.
-const CAPTAIN_SEGMENTS = new Set(['', '/war', '/settings'])
+const CAPTAIN_SEGMENTS = new Set(['', '/war', '/race', '/settings'])
 
 const SIDEBAR_STORAGE_KEY = 'legends-sidebar-collapsed'
 

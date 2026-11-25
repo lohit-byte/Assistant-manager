@@ -51,6 +51,8 @@ interface TeamDraft {
   name: string
   war_channel_id: string
   team_role_id: string
+  race_channel_id: string
+  race_role_id: string
 }
 
 interface EditorState {
@@ -82,6 +84,8 @@ function valuesFromTeam(team?: Team | null): TeamDraft {
     name: team?.name ?? '',
     war_channel_id: channel(team?.war_channel_id ?? null),
     team_role_id: channel(team?.team_role_id ?? null),
+    race_channel_id: channel(team?.race_channel_id ?? null),
+    race_role_id: channel(team?.race_role_id ?? null),
   }
 }
 
@@ -164,6 +168,8 @@ export function TeamSetup({
         name: `Team ${teams.length + 1}`,
         war_channel_id: prefill?.war ?? '',
         team_role_id: '',
+        race_channel_id: '',
+        race_role_id: '',
       },
     })
   }
@@ -220,7 +226,9 @@ export function TeamSetup({
     const name = values.name.trim()
     const channelError =
       validateChannelId(values.war_channel_id, 'War channel ID') ??
-      validateChannelId(values.team_role_id, 'Team role ID')
+      validateChannelId(values.team_role_id, 'Team role ID') ??
+      validateChannelId(values.race_channel_id, 'Race channel ID') ??
+      validateChannelId(values.race_role_id, 'Race role ID')
     if (!name || channelError) {
       setFeedback({ tone: 'red', text: channelError ?? 'Enter a team name.' })
       return
@@ -357,6 +365,38 @@ export function TeamSetup({
               className="data-mono"
             />
           </Field>
+        </div>
+
+        <div className="space-y-3 border-t border-white/[0.07] pt-4">
+          <div>
+            <p className="mono-label">Race</p>
+            <p className="mt-1 text-[11.5px] leading-4 text-slate-500">
+              Optional. Race reminders go to the race channel and ping the race role; both fall back
+              to the war channel and team role when empty.
+            </p>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Race channel ID" htmlFor="race-channel-id" hint="Leave empty to use the war channel">
+              <TextInput
+                id="race-channel-id"
+                value={drafts.race_channel_id}
+                onChange={(event) => updateDraft({ race_channel_id: event.target.value })}
+                placeholder="Channel ID"
+                inputMode="numeric"
+                className="data-mono"
+              />
+            </Field>
+            <Field label="Race role ID" htmlFor="race-role-id" hint="Leave empty to use the team role">
+              <TextInput
+                id="race-role-id"
+                value={drafts.race_role_id}
+                onChange={(event) => updateDraft({ race_role_id: event.target.value })}
+                placeholder="Role ID"
+                inputMode="numeric"
+                className="data-mono"
+              />
+            </Field>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -633,6 +673,17 @@ export function TeamSetup({
                               </span>
                             ) : (
                               <span className="text-warn-300">not linked</span>
+                            )}
+                          </span>
+                          <span>
+                            Race{' '}
+                            {team.race_channel_id || team.race_role_id ? (
+                              <span className="data-mono text-slate-400">
+                                {team.race_channel_id ? String(team.race_channel_id) : 'war'}
+                                {team.race_role_id ? ` · role ${String(team.race_role_id)}` : ''}
+                              </span>
+                            ) : (
+                              <span className="text-slate-500">same as war</span>
                             )}
                           </span>
                           <span>

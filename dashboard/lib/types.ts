@@ -146,6 +146,10 @@ export interface Team {
   name: string
   war_channel_id: Id | null
   team_role_id: Id | null
+  /** Optional dedicated race channel; falls back to the war channel. */
+  race_channel_id?: Id | null
+  /** Optional race member role; falls back to the team role. */
+  race_role_id?: Id | null
   created_at: string | null
 }
 
@@ -166,5 +170,86 @@ export interface WarLog {
   player_name: string | null
   attacks: number
   source: string
+  created_at: string | null
+}
+
+/* ------------------------------------------------------------------- race */
+
+/** The three task texts of one race node. */
+export interface RaceSheetNode {
+  ofa: string
+  dyp: string
+  je: string
+}
+
+/**
+ * One live Race board, keyed by its race channel. Discord ids stay strings so a
+ * 16+ digit snowflake survives the JSON round-trip unchanged.
+ */
+export interface RaceState {
+  guild_id: string
+  channel_id: string
+  team_id: number | null
+  is_active: boolean
+  lap: number
+  node: number
+  node_started_at: string | null
+  sheet_name: string | null
+  ofa_task: string | null
+  ofa_target: string | null
+  ofa_holder_id: string | null
+  ofa_done: boolean
+  dyp_task: string | null
+  dyp_target: number
+  dyp_progress: number
+  dyp_contributors: string[]
+  je_task: string | null
+  je_target: string | null
+  je_progress: string
+  je_done: boolean
+  ping_enabled: boolean
+  ping_interval_minutes: number
+  quiet_start_hour: number
+  quiet_end_hour: number
+  ping_ofa: boolean
+  ping_je: boolean
+  timezone_roles: Record<string, number>
+  ping_requested_at: string | null
+  updated_at: string | null
+}
+
+/** A per-server node sheet: {"lap.node": {ofa,dyp,je}} task text. */
+export interface RaceSheet {
+  guild_id: string
+  name: string
+  nodes: Record<string, RaceSheetNode>
+  updated_at: string | null
+}
+
+/** Last DYP ping per player per lap.node (the bot caps 2 pings per node). */
+export interface RacePingState {
+  guild_id: string
+  channel_id: string
+  discord_id: string
+  node_key: string
+  last_ping_at: string
+  ping_count: number
+}
+
+/** A player who muted Race pings with !ignore until the given time. */
+export interface RaceIgnore {
+  guild_id: string
+  discord_id: string
+  until: string
+}
+
+/** A staff "ping this player" request; the bot drains the queue on its next tick. */
+export interface RacePing {
+  id: number
+  guild_id: string
+  channel_id: string
+  discord_id: string
+  kind: string
+  requested_by: string | null
   created_at: string | null
 }
