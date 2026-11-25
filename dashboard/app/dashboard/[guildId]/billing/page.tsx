@@ -349,7 +349,7 @@ function BillingContent() {
         title="Billing"
         description={
           isPremium
-            ? 'Your plan is active. Paid time stacks on the current term.'
+            ? 'Your plan is active. Unused paid time converts into extra days of a new plan.'
             : trialActive
               ? `Trial running. ${daysLeft} day${daysLeft === 1 ? '' : 's'} left — no card needed.`
               : 'Tracking is paused for this server. Your history and roster are kept.'
@@ -562,7 +562,7 @@ function BillingContent() {
           confirmPlan
             ? `Switching to ${confirmPlan.name} lowers this server to ${teamLimitLabel(
                 confirmPlan.max_teams,
-              )} team${confirmPlan.max_teams === 1 ? '' : 's'} immediately; paid time still stacks.`
+              )} team${confirmPlan.max_teams === 1 ? '' : 's'} immediately; the unused value of your current term converts into extra days.`
             : ''
         }
         confirmLabel="Switch plan"
@@ -607,7 +607,7 @@ function PlanCard({
         : `Keep my war board · ${total}/${plan.cadence}`
 
   const reassurance = isPremium
-    ? ['Paid time stacks on the current term', 'Your history is kept', 'Card details stay with the provider']
+    ? ['Unused time converts into extra days', 'Your history is kept', 'Card details stay with the provider']
     : trialActive && trialEnd
       ? [
           'No card needed during trial',

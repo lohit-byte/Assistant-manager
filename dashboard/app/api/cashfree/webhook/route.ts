@@ -2,12 +2,12 @@ import { NextResponse } from 'next/server'
 import crypto from 'crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { PRICING_PLANS } from '@/lib/pricing'
-import { buildSubscriptionUpsert, planFromCashfreeCode } from '@/lib/plans'
-import { upsertGuildSubscription } from '@/lib/subscription'
+import { planFromCashfreeCode } from '@/lib/plans'
+import { applyGuildSubscription } from '@/lib/subscription'
 import { createServiceClient } from '@/lib/supabase/server'
 import { claimOrder, releaseOrder } from '@/lib/orders'
 import { cashfreeRefundOrderId, revokeCashfreeOrder } from '@/lib/payment-lifecycle'
-import { passExpiry } from '@/lib/paddle'
+import { grantStackedPass } from '@/lib/player-data'
 import {
   parsePlayerOrderId,
   playerAmount,
@@ -156,15 +156,16 @@ export async function POST(request: Request) {
     }
 
     try {
-      const { data: existing } = await supabaseAdmin()
-        .from('guilds')
-        .select('premium_ends_at, last_order_id')
-        .eq('guild_id', guildId)
-        .maybeSingle()
-
-      const update = buildSubscriptionUpsert(existing ?? null, planId, orderId)
-      await upsertGuildSubscription(supabaseAdmin(), guildId, update)
-      console.log(`✅ Upgraded guild ${guildId} to ${planId} until ${update.premium_ends_at}`)
+      // A second purchase stacks; compare-and-set keeps concurrent deliveries
+      // from overwriting each other's paid time.
+      const update = await applyGuildSubscription(supabaseAdmin(), guildId, {
+        planId,
+        orderId,
+        currency,
+      })
+      console.log(
+        `✅ Stacked guild ${guildId} to ${planId} until ${update?.premium_ends_at ?? 'lifetime'}`,
+      )
     } catch (error) {
       // Release the claim so Cashfree's retry can grant the paid order.
       await releaseOrder(supabaseAdmin(), 'cashfree', orderId)
@@ -213,25 +214,24 @@ async function activatePlayerPass(
   if (!claimed) return
 
   try {
-    const startsAt = new Date()
-    const { error } = await supabaseAdmin()
-      .from('player_passes')
-      .insert({
-        discord_id: ref.discordId,
-        kind: ref.planKey,
-        status: 'active',
-        source: 'cashfree',
-        external_ref: orderId,
-        external_customer_id: order.customer_details?.customer_id ?? `p${ref.discordId}`,
-        starts_at: startsAt.toISOString(),
-        expires_at: passExpiry(ref.planKey, startsAt).toISOString(),
-      })
-
-    // The (source, external_ref) unique index makes the grant idempotent too.
-    if (error && error.code !== '23505') {
-      throw new Error(`Could not activate Player Pass: ${error.message}`)
+    // A second pass bought before the current one ends stacks on top of it; a
+    // retried delivery of the same order is a no-op (returns null).
+    const window = await grantStackedPass(supabaseAdmin(), {
+      discordId: ref.discordId,
+      planKey: ref.planKey,
+      source: 'cashfree',
+      externalRef: orderId,
+      customerId: order.customer_details?.customer_id ?? `p${ref.discordId}`,
+      currency: 'INR',
+      now: new Date(),
+    })
+    if (!window) {
+      console.log('Cashfree Player Pass already granted; replay ignored', orderId)
+      return
     }
-    console.log(`✅ Cashfree Player Pass active for ${ref.discordId} (${ref.planKey})`)
+    console.log(
+      `✅ Cashfree Player Pass active for ${ref.discordId} (${ref.planKey}) until ${window.expiresAt ?? 'lifetime'}`,
+    )
   } catch (error) {
     // Cashfree retries a delivery for up to a day: release the claim so the
     // retry can grant the order instead of losing a paid pass.

@@ -1,4 +1,4 @@
-import { PRICING_PLANS, UNLIMITED_TEAMS, type PlanId, type PricingPlan } from './pricing'
+import { PRICING_PLANS, UNLIMITED_TEAMS, type PlanId } from './pricing.ts'
 
 export { UNLIMITED_TEAMS }
 
@@ -19,16 +19,11 @@ export interface GuildAccessFields extends GuildPlanFields {
   trial_ends_at?: string | null
 }
 
-export interface SubscriptionState {
-  premium_ends_at?: string | null
-  last_order_id?: string | null
-}
-
 export interface SubscriptionUpdate {
   plan: PlanId
   max_teams: number
   premium_status: 'premium'
-  premium_ends_at: string
+  premium_ends_at: string | null
   last_order_id: string
   last_renewal_ping: 0
 }
@@ -126,27 +121,4 @@ export function planFromPaddleItems(
     if (paid) return paid.id
   }
   return planById(customDataPlanId)
-}
-
-/** Paid terms stack from the later of "now" and an active end date. */
-export function buildSubscriptionUpsert(
-  existing: SubscriptionState | null,
-  planId: PlanId,
-  orderId: string,
-  now: Date = new Date(),
-): SubscriptionUpdate {
-  const plan = PRICING_PLANS.find((item) => item.id === planId) as PricingPlan
-  const days = plan.cadence === 'year' ? 365 : 30
-  const currentEnd = parseDate(existing?.premium_ends_at)
-  const base = currentEnd && currentEnd.getTime() > now.getTime() ? currentEnd : now
-  const end = new Date(base.getTime() + days * 24 * 60 * 60 * 1000)
-
-  return {
-    plan: plan.id,
-    max_teams: PLAN_TEAMS[plan.id],
-    premium_status: 'premium',
-    premium_ends_at: end.toISOString(),
-    last_order_id: orderId,
-    last_renewal_ping: 0,
-  }
 }

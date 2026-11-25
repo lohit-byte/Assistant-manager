@@ -1,9 +1,11 @@
 import { NextResponse } from 'next/server'
 import { Paddle, Environment, EventName } from '@paddle/paddle-node-sdk'
-import { buildSubscriptionUpsert, planFromPaddleItems } from '@/lib/plans'
-import { upsertGuildSubscription } from '@/lib/subscription'
+import { planFromPaddleItems } from '@/lib/plans'
+import type { PlanId } from '@/lib/pricing'
+import { applyGuildSubscription } from '@/lib/subscription'
 import { createServiceClient } from '@/lib/supabase/server'
-import { passExpiry, paddlePlanFromCustomData, verifyGuildPurchase } from '@/lib/paddle'
+import { paddlePlanFromCustomData, verifyGuildPurchase } from '@/lib/paddle'
+import { grantStackedPass } from '@/lib/player-data'
 import { claimOrder, releaseOrder } from '@/lib/orders'
 import {
   paddleRevocationTarget,
@@ -212,25 +214,45 @@ async function activatePlayerPass(
     return
   }
 
-  const startsAt = transaction.createdAt ? new Date(transaction.createdAt) : new Date()
   const supabase = createServiceClient()
-  const { error } = await supabase.from('player_passes').insert({
-    discord_id: parsed.discordId,
-    kind: parsed.planKey,
-    status: 'active',
-    source: 'paddle',
-    external_ref: transaction.id,
-    external_customer_id: transaction.customerId ?? null,
-    starts_at: startsAt.toISOString(),
-    expires_at: passExpiry(parsed.planKey, startsAt).toISOString(),
-  })
 
-  // Paddle retries webhooks; the (source, external_ref) unique index makes it idempotent.
-  // Any other failure must throw so Paddle retries instead of losing a paid pass.
-  if (error && error.code !== '23505') {
-    throw new Error(`Could not activate Player Pass: ${error.message}`)
+  // Claim the transaction first (same contract as a server-plan purchase): one
+  // row in `processed_orders` makes the delivery idempotent and records that
+  // this pass was paid for.
+  const claimed = await claimOrder(supabase, {
+    provider: 'paddle',
+    orderId: transaction.id,
+    discordId: parsed.discordId,
+    currency: 'USD',
+  })
+  if (!claimed) return
+
+  // A second pass bought before the current one ends stacks on top of it: the
+  // remaining paid value converts into days of the plan just bought. A retried
+  // delivery of the same transaction is a no-op (returns null).
+  let window: Awaited<ReturnType<typeof grantStackedPass>>
+  try {
+    window = await grantStackedPass(supabase, {
+      discordId: parsed.discordId,
+      planKey: parsed.planKey,
+      source: 'paddle',
+      externalRef: transaction.id,
+      customerId: transaction.customerId ?? null,
+      currency: 'USD',
+      now: new Date(),
+    })
+  } catch (error) {
+    // Let Paddle retry instead of losing a paid pass.
+    await releaseOrder(supabase, 'paddle', transaction.id)
+    throw error
   }
-  console.log(`✅ Paddle Player Pass active for ${parsed.discordId} (${parsed.planKey})`)
+  if (!window) {
+    console.log('Paddle Player Pass already granted; replay ignored', transaction.id)
+    return
+  }
+  console.log(
+    `✅ Paddle Player Pass active for ${parsed.discordId} (${parsed.planKey}) until ${window.expiresAt ?? 'lifetime'}`,
+  )
 }
 
 function findPriceId(items: unknown): string | null {
@@ -259,22 +281,58 @@ async function activateGuildSubscription(
   },
   customData: CustomData,
 ) {
-  // The paid price is authoritative. A transaction that carries a price id which is
-  // not a configured team price is refused outright: a player-price checkout with a
-  // forged `customData.planId` must never upgrade a guild. Only a transaction with no
-  // price id at all (e.g. a manual/one-off invoice, which the browser cannot create)
-  // may fall back to customData.
+  // The paid price is authoritative: the only way to know what was bought is the
+  // price id on the transaction. `custom_data` is browser-settable, so a guild
+  // grant always needs either our staff-signed intent or a stored subscription
+  // mapping; there is no unsigned fallback.
   const paidPlan = planFromPaddleItems(transaction.items as never, null)
   const paidPriceId = findPriceId(transaction.items)
-  const fallbackPlan = paidPriceId ? null : planFromPaddleItems([], customData?.planId)
+  const intent = verifyGuildPurchase((customData ?? {}) as Record<string, unknown>)
 
-  // A checkout opened with the public client token can name any `customData.guildId`.
-  // Only a guild prepared by /api/paddle/guild-intent (staff-checked) carries our
-  // signature, so a price-bearing transaction must have one.
-  const intent = paidPriceId
-    ? verifyGuildPurchase((customData ?? {}) as Record<string, unknown>)
-    : null
-  if (paidPriceId && !intent) {
+  const supabase = createServiceClient()
+
+  let guildId: string | null = null
+  let planId: PlanId | null = null
+
+  if (intent) {
+    guildId = intent.guildId
+    if (paidPriceId) {
+      // A price-bearing transaction must carry a configured team price. A
+      // player-price checkout with a forged/signed intent must never upgrade a
+      // guild, so an unrecognised price is refused instead of falling back.
+      if (!paidPlan) {
+        console.error(
+          'Paddle webhook: transaction price is not a known team plan, ignoring',
+          transaction.id,
+          paidPriceId,
+        )
+        return
+      }
+      planId = paidPlan
+    } else {
+      // Price-less manual invoice (which the browser cannot create): the signed
+      // plan is the only source of truth.
+      planId = intent.planId
+    }
+  } else if (paidPriceId && transaction.subscriptionId) {
+    // Renewal: Paddle copies the original custom_data onto the subscription and
+    // its renewals, so the signed intent is older than its 24h TTL by the second
+    // period. The subscription -> guild mapping recorded when the plan was first
+    // granted is what proves which guild this renewal belongs to, and the price
+    // id still proves what was paid.
+    const mappedGuild = await guildForCanceledSubscription(supabase, transaction.subscriptionId, {})
+    if (!paidPlan || !mappedGuild) {
+      console.warn(
+        'Paddle webhook: renewal has no known guild or team price, ignoring',
+        transaction.id,
+        transaction.subscriptionId,
+      )
+      return
+    }
+    guildId = mappedGuild
+    planId = paidPlan
+    console.log(`Paddle webhook: renewal ${transaction.id} for guild ${guildId} (${paidPlan})`)
+  } else {
     console.warn(
       'Paddle webhook: guild transaction has no valid staff intent, ignoring',
       transaction.id,
@@ -282,13 +340,11 @@ async function activateGuildSubscription(
     return
   }
 
-  const guildId = intent?.guildId ?? customData?.guildId
   if (!guildId || !/^\d+$/.test(String(guildId))) {
     console.warn('Paddle webhook: transaction has no valid guildId, ignoring', transaction.id)
     return
   }
 
-  const planId = paidPlan ?? fallbackPlan
   if (!planId) {
     console.error(
       'Paddle webhook: transaction price is not a known team plan, ignoring',
@@ -297,15 +353,6 @@ async function activateGuildSubscription(
     )
     return
   }
-  if (!paidPlan) {
-    console.warn(
-      'Paddle webhook: no recognised price on transaction, using customData plan',
-      transaction.id,
-      planId,
-    )
-  }
-
-  const supabase = createServiceClient()
 
   // Claim the transaction id before granting anything: Paddle retries deliveries
   // and a captured one can be re-sent, which must not extend the plan twice.
@@ -317,17 +364,16 @@ async function activateGuildSubscription(
   if (!claimed) return
 
   try {
-    const { data: existing } = await supabase
-      .from('guilds')
-      .select('premium_ends_at, last_order_id')
-      .eq('guild_id', guildId)
-      .maybeSingle()
-
-    const update = buildSubscriptionUpsert(existing ?? null, planId, transaction.id)
-    await upsertGuildSubscription(supabase, guildId, update)
+    // Paid time stacks with value-proration; the write is compare-and-set so a
+    // second delivery landing at the same time cannot overwrite this purchase.
+    const update = await applyGuildSubscription(supabase, guildId, {
+      planId,
+      orderId: transaction.id,
+      currency: 'USD',
+    })
 
     console.log(
-      `✅ Paddle Payment Success: upgraded guild ${guildId} (${planId}) until ${update.premium_ends_at}`,
+      `✅ Paddle Payment Success: stacked guild ${guildId} (${planId}) until ${update?.premium_ends_at ?? 'lifetime'}`,
     )
 
     // Record the subscription -> guild mapping so a later subscription.canceled

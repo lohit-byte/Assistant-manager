@@ -503,7 +503,8 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('2026-11-18-war-warning-list.sql'),
     ('2026-11-19-retire-race-tables.sql'),
     ('2026-11-21-revoke-public-execute.sql'),
-    ('2026-11-25-heartbeat-and-warning-trace.sql')
+    ('2026-11-25-heartbeat-and-warning-trace.sql'),
+    ('2026-11-25-player-pass-stacking.sql')
 ON CONFLICT (version) DO NOTHING;
 
 CREATE OR REPLACE FUNCTION public.schema_version()
@@ -615,3 +616,62 @@ REVOKE ALL ON FUNCTION public.issue_manual_warning(
 GRANT EXECUTE ON FUNCTION public.issue_manual_warning(
     BIGINT, BIGINT, TIMESTAMP WITH TIME ZONE, BIGINT, TEXT, INTEGER, INTEGER, TEXT, BIGINT) TO authenticated;
 
+-- ============================================================================
+-- MIGRATION 2026-11-25 (player-pass stacking): one active paid Player Pass per
+-- player. A purchase made before the current pass ends stacks by value-proration
+-- (see dashboard/lib/stacking.ts); concurrent grants retry against this index.
+-- Mirrored in shared/migrations/2026-11-25-player-pass-stacking.sql.
+-- ============================================================================
+WITH active_paid AS (
+    SELECT id,
+           discord_id,
+           expires_at,
+           ROW_NUMBER() OVER (
+               PARTITION BY discord_id
+               ORDER BY COALESCE(expires_at, 'infinity'::timestamptz) DESC, id DESC
+           ) AS rank
+      FROM public.player_passes
+     WHERE status = 'active'
+       AND kind IN ('player_monthly', 'player_yearly')
+       AND (external_ref IS NULL OR external_ref NOT LIKE 'trial:%')
+)
+UPDATE public.player_passes AS p
+   SET expires_at = NOW() + make_interval(secs => m.remaining_seconds)
+  FROM (
+      SELECT a.id,
+             a.rank,
+             SUM(GREATEST(EXTRACT(EPOCH FROM (COALESCE(a.expires_at, NOW()) - NOW())), 0))
+                 OVER (PARTITION BY a.discord_id) AS remaining_seconds
+        FROM active_paid a
+  ) AS m
+ WHERE p.id = m.id
+   AND m.rank = 1
+   AND p.expires_at IS NOT NULL
+   AND m.remaining_seconds > 0;
+
+WITH active_paid AS (
+    SELECT id,
+           ROW_NUMBER() OVER (
+               PARTITION BY discord_id
+               ORDER BY COALESCE(expires_at, 'infinity'::timestamptz) DESC, id DESC
+           ) AS rank
+      FROM public.player_passes
+     WHERE status = 'active'
+       AND kind IN ('player_monthly', 'player_yearly')
+       AND (external_ref IS NULL OR external_ref NOT LIKE 'trial:%')
+)
+UPDATE public.player_passes AS p
+   SET status = 'expired'
+  FROM active_paid AS a
+ WHERE p.id = a.id
+   AND a.rank > 1
+   AND p.status = 'active';
+
+CREATE UNIQUE INDEX IF NOT EXISTS player_passes_one_active_paid
+    ON public.player_passes (discord_id)
+    WHERE status = 'active'
+      AND kind IN ('player_monthly', 'player_yearly')
+      AND (external_ref IS NULL OR external_ref NOT LIKE 'trial:%');
+
+COMMENT ON INDEX public.player_passes_one_active_paid IS
+    'One active paid Player Pass per player; a new purchase stacks by value-proration. Trial rows are excluded.';

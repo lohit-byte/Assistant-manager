@@ -1,0 +1,159 @@
+import { PLAN_TEAMS, planForGuild } from './plans.ts'
+import { PASS_DURATION_DAYS, PLAYER_PLANS, PLAYER_PASS_KINDS, type PlayerPlanKey } from './player-pricing.ts'
+import { PRICING_PLANS, type Currency, type PlanId } from './pricing.ts'
+
+/**
+ * Entitlement stacking for both paid products.
+ *
+ * A purchase made before the current term ends is never thrown away. The
+ * remaining paid value is converted at the old plan's daily rate and re-bought
+ * at the new plan's daily rate, then the purchase's own period is added on top:
+ *
+ *   newDays = (remainingValue + newPrice) / newRate
+ *
+ * Same plan + same currency therefore adds exactly the purchased period, while
+ * an upgrade or downgrade converts the leftover value instead of losing it.
+ * Trial time has no paid value and is not converted.
+ */
+
+export const DAY_MS = 86_400_000
+
+const PLAN_DAYS: Record<PlanId, number> = {
+  starter_monthly: 30,
+  pro_monthly: 30,
+  elite_yearly: 365,
+}
+
+function parseTime(value: string | null | undefined): number | null {
+  if (!value) return null
+  const ms = Date.parse(value)
+  return Number.isFinite(ms) ? ms : null
+}
+
+function planPrice(planId: PlanId, currency: Currency): number {
+  return PRICING_PLANS.find((plan) => plan.id === planId)?.price[currency] ?? 0
+}
+
+function planDailyRate(planId: PlanId, currency: Currency): number {
+  return planPrice(planId, currency) / PLAN_DAYS[planId]
+}
+
+function passPrice(planKey: PlayerPlanKey, currency: Currency): number {
+  return PLAYER_PLANS[planKey].prices[currency]
+}
+
+function passDailyRate(planKey: PlayerPlanKey, currency: Currency): number {
+  return passPrice(planKey, currency) / PASS_DURATION_DAYS[planKey]
+}
+
+export interface GuildStackInput {
+  premiumStatus?: string | null
+  premiumEndsAt?: string | null
+  plan?: string | null
+  maxTeams?: number | null
+  newPlan: PlanId
+  currency: Currency
+  now?: Date
+}
+
+export interface GuildTerm {
+  plan: PlanId
+  maxTeams: number
+  premiumEndsAt: string | null
+  /** `premium` with no end date is a manual lifetime grant; it stays lifetime. */
+  lifetime: boolean
+}
+
+export function stackedGuildTerm(input: GuildStackInput): GuildTerm {
+  const nowMs = (input.now ?? new Date()).getTime()
+  const existingPlan = planForGuild({ plan: input.plan, max_teams: input.maxTeams })
+  const newMaxTeams = PLAN_TEAMS[input.newPlan]
+
+  // A manual lifetime grant cannot be shortened by another purchase. Only a
+  // wider plan is worth applying on top.
+  if (input.premiumStatus === 'premium' && !input.premiumEndsAt) {
+    const currentTeams = existingPlan ? PLAN_TEAMS[existingPlan] : (input.maxTeams ?? 0)
+    return {
+      plan: input.newPlan,
+      maxTeams: Math.max(newMaxTeams, currentTeams),
+      premiumEndsAt: null,
+      lifetime: true,
+    }
+  }
+
+  const endMs = parseTime(input.premiumEndsAt)
+  const paidTimeLeft = input.premiumStatus === 'premium' && endMs !== null ? endMs - nowMs : 0
+  const remainingValue =
+    paidTimeLeft > 0 && existingPlan
+      ? (paidTimeLeft / DAY_MS) * planDailyRate(existingPlan, input.currency)
+      : 0
+
+  const newRate = planDailyRate(input.newPlan, input.currency)
+  const totalDays = newRate > 0 ? (remainingValue + planPrice(input.newPlan, input.currency)) / newRate : 0
+
+  return {
+    plan: input.newPlan,
+    maxTeams: newMaxTeams,
+    premiumEndsAt: new Date(Math.round(nowMs + totalDays * DAY_MS)).toISOString(),
+    lifetime: false,
+  }
+}
+
+export interface PassRowLike {
+  id?: number
+  kind: string
+  status: string
+  expires_at: string | null
+  external_ref?: string | null
+}
+
+export interface PassWindow {
+  startsAt: string
+  expiresAt: string | null
+  /** Active paid rows that must be retired so exactly one paid pass stays live. */
+  expireIds: number[]
+  lifetime: boolean
+}
+
+/** A trial row (`external_ref = 'trial:<discord id>'`) is not a paid purchase. */
+export function isPaidPassRow(row: PassRowLike): boolean {
+  if (row.status !== 'active') return false
+  if (!PLAYER_PASS_KINDS.includes(row.kind as PlayerPlanKey)) return false
+  return !String(row.external_ref ?? '').startsWith('trial:')
+}
+
+export function stackedPassWindow(input: {
+  activePasses: PassRowLike[]
+  newPlan: PlayerPlanKey
+  currency: Currency
+  now?: Date
+}): PassWindow {
+  const nowMs = (input.now ?? new Date()).getTime()
+  const paidRows = input.activePasses.filter(isPaidPassRow)
+  const startsAt = new Date(nowMs).toISOString()
+
+  // A pass with no end date is a manual lifetime grant; a purchase adds nothing.
+  if (paidRows.some((row) => row.expires_at === null)) {
+    return { startsAt, expiresAt: null, expireIds: [], lifetime: true }
+  }
+
+  let remainingValue = 0
+  const expireIds: number[] = []
+  for (const row of paidRows) {
+    if (typeof row.id === 'number') expireIds.push(row.id)
+    const expiresMs = parseTime(row.expires_at)
+    if (expiresMs === null || expiresMs <= nowMs) continue
+    remainingValue +=
+      ((expiresMs - nowMs) / DAY_MS) * passDailyRate(row.kind as PlayerPlanKey, input.currency)
+  }
+
+  const newRate = passDailyRate(input.newPlan, input.currency)
+  const totalDays = newRate > 0 ? (remainingValue + passPrice(input.newPlan, input.currency)) / newRate : 0
+
+  return {
+    startsAt,
+    expiresAt: new Date(Math.round(nowMs + totalDays * DAY_MS)).toISOString(),
+    expireIds,
+    lifetime: false,
+  }
+}

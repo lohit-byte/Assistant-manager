@@ -4,6 +4,8 @@ import type { IslandPlan, PlanStep } from './island-plan.ts'
 import { MAZE_WINDOWS, type MazeWindow } from './constants.ts'
 import { buildMazeMoments, parseMazeWindows, type MazeMoment, type MazeType } from './maze.ts'
 import { PASS_DURATION_DAYS, type PlayerPlanKey } from './player-pricing.ts'
+import type { Currency } from './pricing.ts'
+import { stackedPassWindow, type PassRowLike } from './stacking.ts'
 
 function throwIfError(error: { message: string } | null, context: string): void {
   if (error) throw new Error(`${context}: ${error.message}`)
@@ -409,20 +411,13 @@ export async function grantPass(
   supabase: SupabaseClient,
   input: { discordId: string; kind: PlayerPlanKey; expiresAt?: string | null },
 ): Promise<void> {
-  const startsAt = new Date()
-  const expiresAt =
-    input.expiresAt ??
-    new Date(startsAt.getTime() + PASS_DURATION_DAYS[input.kind] * 86_400_000).toISOString()
-
-  const { error } = await supabase.from('player_passes').insert({
-    discord_id: input.discordId.replace(/\D/g, ''),
-    kind: input.kind,
-    status: 'active',
+  await grantStackedPass(supabase, {
+    discordId: input.discordId,
+    planKey: input.kind,
     source: 'manual',
-    starts_at: startsAt.toISOString(),
-    expires_at: expiresAt,
+    currency: 'INR',
+    explicitExpiresAt: input.expiresAt ?? null,
   })
-  throwIfError(error, 'Could not grant the pass')
 }
 
 export async function revokePass(supabase: SupabaseClient, id: number): Promise<void> {
@@ -627,4 +622,154 @@ export async function setMyIslandPlanPings(
     .eq('discord_id', discordId)
     .eq('event_id', eventId)
   throwIfError(error, 'Could not save your ping setting')
+}
+
+const MAX_PASS_STACK_ATTEMPTS = 5
+
+function parseStamp(value: string | null | undefined): number | null {
+  if (!value) return null
+  const ms = Date.parse(value)
+  return Number.isFinite(ms) ? ms : null
+}
+
+/**
+ * Grant one paid Player Pass on top of whatever the player already paid for.
+ *
+ * The remaining value of the active pass is converted into days of the newly
+ * purchased plan, so a second purchase never shortens or throws away the first.
+ * Exactly one paid pass row stays active: old rows are retired with
+ * `status = 'expired'` (history and refund references are kept). The partial
+ * unique index `player_passes_one_active_paid` makes concurrent grants retry
+ * instead of inserting two overlapping passes.
+ *
+ * Returns null when this exact order was already granted (idempotent retry).
+ */
+export async function grantStackedPass(
+  supabase: SupabaseClient,
+  input: {
+    discordId: string
+    planKey: PlayerPlanKey
+    source: 'manual' | 'paddle' | 'cashfree'
+    externalRef?: string | null
+    customerId?: string | null
+    currency: Currency
+    now?: Date
+    /** Admin override: grant at least this end date, by value-stacking never less. */
+    explicitExpiresAt?: string | null
+  },
+): Promise<{ startsAt: string; expiresAt: string | null; lifetime: boolean } | null> {
+  const discordId = input.discordId.replace(/\D/g, '')
+  const now = input.now ?? new Date()
+
+  // A retried provider delivery must not grant the same order twice.
+  if (input.externalRef) {
+    const { data: duplicate, error: duplicateError } = await supabase
+      .from('player_passes')
+      .select('id')
+      .eq('source', input.source)
+      .eq('external_ref', input.externalRef)
+      .maybeSingle()
+    throwIfError(duplicateError, 'Could not check the Player Pass order')
+    if (duplicate) return null
+  }
+
+  for (let attempt = 0; attempt < MAX_PASS_STACK_ATTEMPTS; attempt += 1) {
+    const { data, error } = await supabase
+      .from('player_passes')
+      .select('*')
+      .eq('discord_id', discordId)
+      .eq('status', 'active')
+    throwIfError(error, 'Could not read the active Player Passes')
+
+    const active = ((data ?? []) as PlayerPassRow[]).map(
+      (row): PassRowLike => ({
+        id: row.id,
+        kind: row.kind,
+        status: row.status,
+        expires_at: row.expires_at,
+        external_ref: row.external_ref,
+      }),
+    )
+    const window = stackedPassWindow({
+      activePasses: active,
+      newPlan: input.planKey,
+      currency: input.currency,
+      now,
+    })
+
+    // Manual lifetime pass: nothing to add, and it must not be shortened or
+    // duplicated (a second active paid row would break the unique index).
+    if (window.lifetime) {
+      return { startsAt: window.startsAt, expiresAt: null, lifetime: true }
+    }
+
+    let expiresAt = window.expiresAt
+    if (input.explicitExpiresAt) {
+      const explicit = parseStamp(input.explicitExpiresAt)
+      const stacked = parseStamp(window.expiresAt)
+      // An admin grant may extend a term but never cut one the player paid for.
+      expiresAt = new Date(Math.max(explicit ?? 0, stacked ?? 0)).toISOString()
+    }
+
+    // Retire the old paid rows first: the partial unique index allows exactly
+    // one active paid pass per player.
+    if (window.expireIds.length > 0) {
+      const { data: retired, error: retireError } = await supabase
+        .from('player_passes')
+        .update({ status: 'expired' })
+        .in('id', window.expireIds)
+        .eq('status', 'active')
+        .select('id')
+      throwIfError(retireError, 'Could not retire the old Player Pass')
+      // A concurrent grant changed the rows we read: recompute on top of it.
+      if ((retired ?? []).length !== window.expireIds.length) continue
+    }
+
+    const { error: insertError } = await supabase.from('player_passes').insert({
+      discord_id: discordId,
+      kind: input.planKey,
+      status: 'active',
+      source: input.source,
+      external_ref: input.externalRef ?? null,
+      external_customer_id: input.customerId ?? null,
+      starts_at: window.startsAt,
+      expires_at: expiresAt,
+    })
+
+    if (!insertError) {
+      return { startsAt: window.startsAt, expiresAt, lifetime: false }
+    }
+
+    if (insertError.code === '23505') {
+      const message = insertError.message ?? ''
+      // Another grant won the race between our read and insert: retry so both
+      // purchases stack instead of one being dropped.
+      if (message.includes('player_passes_one_active_paid')) continue
+      // Same order delivered twice: already granted above, treat as success.
+      if (message.includes('player_passes_external_ref')) {
+        await restoreRetiredPasses(supabase, window.expireIds)
+        return null
+      }
+    }
+
+    // Restore the retired rows (best effort) so a failed grant does not leave
+    // the player without their existing pass while the provider retries.
+    await restoreRetiredPasses(supabase, window.expireIds)
+    throw new Error(`Could not activate Player Pass: ${insertError.message}`)
+  }
+
+  throw new Error(`Could not stack the Player Pass after ${MAX_PASS_STACK_ATTEMPTS} attempts`)
+}
+
+/** Best-effort undo of the retire step when the insert that replaces the rows fails. */
+async function restoreRetiredPasses(supabase: SupabaseClient, ids: number[]): Promise<void> {
+  if (ids.length === 0) return
+  const { error } = await supabase
+    .from('player_passes')
+    .update({ status: 'active' })
+    .in('id', ids)
+    .eq('status', 'expired')
+  if (error) {
+    console.error('Could not restore Player Passes after a failed grant:', error.message)
+  }
 }

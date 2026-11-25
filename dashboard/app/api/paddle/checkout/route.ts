@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { getDiscordUserId } from '@/lib/discord'
+import { callerKey, rateLimit } from '@/lib/rate-limit'
 import {
   PADDLE_PLAN_KEYS,
   createPaddleCheckout,
@@ -31,6 +32,14 @@ export async function POST(request: Request) {
   const discordId = getDiscordUserId(user)
   if (!discordId) {
     return NextResponse.json({ error: 'Sign in with Discord to start a pass.' }, { status: 401 })
+  }
+
+  const limit = rateLimit(`paddle-checkout:${callerKey(request, discordId)}`, 10, 60_000)
+  if (!limit.ok) {
+    return NextResponse.json(
+      { error: 'Too many checkout attempts. Please wait a minute.' },
+      { status: 429, headers: { 'Retry-After': String(limit.retryAfterSeconds) } },
+    )
   }
 
   if (!paddleConfig()?.apiKey) {
