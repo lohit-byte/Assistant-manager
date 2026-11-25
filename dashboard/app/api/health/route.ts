@@ -2,6 +2,9 @@ import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
 
 export const dynamic = 'force-dynamic'
+// The bot block must reflect the database on every probe: never let Next's fetch cache serve a
+// heartbeat read from before the bot came up.
+export const fetchCache = 'force-no-store'
 
 /** The bot writes this row once a minute; older than three misses its freshness budget. */
 const BOT_STALE_MS = 180_000
@@ -18,6 +21,8 @@ interface BotHealth {
   commit: string | null
   /** True when the heartbeat is missing or older than three minutes. */
   stale: boolean
+  /** Why the heartbeat is unreadable, when it is: null on a successful read. */
+  reason: 'not_configured' | 'read_failed' | null
 }
 
 /**
@@ -27,6 +32,9 @@ interface BotHealth {
  * `lastSeen: null, stale: true` instead.
  */
 async function readBotHealth(): Promise<BotHealth> {
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY || !process.env.NEXT_PUBLIC_SUPABASE_URL) {
+    return { lastSeen: null, startedAt: null, commit: null, stale: true, reason: 'not_configured' }
+  }
   try {
     const supabase = createServiceClient()
     const { data, error } = await supabase
@@ -45,9 +53,10 @@ async function readBotHealth(): Promise<BotHealth> {
       startedAt: row?.started_at ?? null,
       commit: row?.commit_sha ?? null,
       stale,
+      reason: null,
     }
   } catch {
-    return { lastSeen: null, startedAt: null, commit: null, stale: true }
+    return { lastSeen: null, startedAt: null, commit: null, stale: true, reason: 'read_failed' }
   }
 }
 
