@@ -11,6 +11,7 @@ import {
   parseSheetTarget,
   quietWindowLabel,
   sheetOptions,
+  visibleRaceTeams,
 } from '../lib/race.ts'
 import { parseNodeSheet } from '../lib/node-sheet.ts'
 
@@ -147,3 +148,27 @@ test('parseNodeSheet rejects only a non-object payload or nodes wrapper', () => 
   assert.throws(() => parseNodeSheet([]), /expected an object/)
   assert.throws(() => parseNodeSheet({ nodes: [] }), /expected 'nodes' to be an object/)
 })
+
+
+test('visibleRaceTeams gives staff every team and a captain only their own', () => {
+  const teams = [
+    { id: 1, name: 'A' },
+    { id: 2, name: 'B' },
+    { id: 3, name: 'C' },
+  ]
+  assert.deepEqual(
+    visibleRaceTeams(teams, true, []).map((team) => team.id),
+    [1, 2, 3],
+  )
+  assert.deepEqual(
+    visibleRaceTeams(teams, false, [2]).map((team) => team.id),
+    [2],
+  )
+  assert.deepEqual(visibleRaceTeams(teams, false, []), [])
+  // captain ids may arrive as strings from the API
+  assert.deepEqual(
+    visibleRaceTeams(teams, false, ['3'] as unknown as number[]).map((team) => team.id),
+    [3],
+  )
+})
+

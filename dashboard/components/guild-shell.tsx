@@ -144,7 +144,7 @@ const NAV_GROUPS = [
 
 // Pages that change server state. Read-only members never see these in the nav and
 // render a "Staff only" panel if they open the URL directly.
-const STAFF_ONLY_SEGMENTS = new Set(['/aliases', '/billing', '/setup'])
+const STAFF_ONLY_SEGMENTS = new Set(['/aliases', '/billing', '/setup', '/race'])
 
 // Captains can only act on their own team's channels. Settings stays available because the
 // appearance preference is personal, not server configuration.

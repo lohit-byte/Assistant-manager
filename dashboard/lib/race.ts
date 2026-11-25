@@ -97,3 +97,15 @@ export function isAwake(hour: number, start: number, end: number): boolean {
   if (s < e) return h < s || h >= e
   return h >= e && h < s
 }
+
+/** Teams a viewer may open on the Race page: staff every team, a captain only their own. */
+export function visibleRaceTeams<T extends { id: number | string }>(
+  teams: T[],
+  isStaff: boolean,
+  captainTeamIds: number[],
+): T[] {
+  if (isStaff) return teams
+  const captainIds = new Set(captainTeamIds.map(Number))
+  return teams.filter((team) => captainIds.has(Number(team.id)))
+}
+

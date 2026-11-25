@@ -48,7 +48,7 @@ import {
   saveRaceSheet,
   saveRaceState,
 } from '@/lib/data'
-import { isDypComplete, nextNode, parseSheetTarget, sheetOptions } from '@/lib/race'
+import { isDypComplete, nextNode, parseSheetTarget, sheetOptions, visibleRaceTeams } from '@/lib/race'
 import { parseNodeSheet } from '@/lib/node-sheet'
 import { formatDateTime, isGuildActive } from '@/lib/format'
 import type { Alias, RaceIgnore, RacePingState, RaceSheet, RaceSheetNode, RaceState } from '@/lib/types'
@@ -118,9 +118,14 @@ export default function RacePage() {
   const [pingState, setPingState] = useState<RacePingState[]>([])
 
   const [selectedTeamId, setSelectedTeamId] = useState<string>('')
+  // Staff manage every team; a team lead/co-lead only the teams they captain.
+  const teamOptions = useMemo(
+    () => visibleRaceTeams(teams, isStaff, captainTeamIds),
+    [teams, isStaff, captainTeamIds],
+  )
   const team = useMemo(
-    () => teams.find((row) => String(row.id) === selectedTeamId) ?? teams[0],
-    [teams, selectedTeamId],
+    () => teamOptions.find((row) => String(row.id) === selectedTeamId) ?? teamOptions[0],
+    [teamOptions, selectedTeamId],
   )
 
   const [draft, setDraft] = useState<RaceState | null>(null)
@@ -135,6 +140,8 @@ export default function RacePage() {
 
   const premium = guild ? isGuildActive(guild) : false
   const canManage = Boolean(team) && premium && (isStaff || captainTeamIds.includes(Number(team?.id)))
+  // The node sheet is shared by every team, so uploading it stays a staff action.
+  const canManageSheets = premium && isStaff
 
   const aliasName = useMemo(() => {
     const map = new Map<string, string>()
@@ -521,29 +528,36 @@ export default function RacePage() {
         </Alert>
       ) : null}
 
-      {teams.length === 0 ? (
+      {teamOptions.length === 0 ? (
         <Card>
           <CardBody>
-            <EmptyState
-              title="No teams yet"
-              description="Race runs per team. Add a team and (optionally) its race channel in Server setup."
-              action={
-                <Link href={'/dashboard/' + guildId + '/setup'} className="text-[13px] underline">
-                  Open Server setup
-                </Link>
-              }
-            />
+            {teams.length === 0 ? (
+              <EmptyState
+                title="No teams yet"
+                description="Race runs per team. Add a team and (optionally) its race channel in Server setup."
+                action={
+                  <Link href={'/dashboard/' + guildId + '/setup'} className="text-[13px] underline">
+                    Open Server setup
+                  </Link>
+                }
+              />
+            ) : (
+              <EmptyState
+                title="Race is managed by team leads"
+                description="Only server staff and the lead or co-leads of a team can open that team's race board."
+              />
+            )}
           </CardBody>
         </Card>
       ) : null}
 
-      {teams.length > 0 && draft && team ? (
+      {teamOptions.length > 0 && draft && team ? (
         <div className="space-y-4">
           <Card>
             <CardBody className="flex flex-wrap items-end gap-4">
               <Field label="Team" className="w-full sm:w-64" htmlFor="race-team">
                 <Select id="race-team" value={String(team.id)} onChange={(event) => setSelectedTeamId(event.target.value)}>
-                  {teams.map((row) => (
+                  {teamOptions.map((row) => (
                     <option key={row.id} value={String(row.id)}>
                       {row.name}
                     </option>
@@ -1058,7 +1072,7 @@ export default function RacePage() {
                       id="sheet-name"
                       value={sheetName}
                       onChange={(event) => setSheetName(event.target.value)}
-                      disabled={!canManage}
+                      disabled={!canManageSheets}
                     />
                   </Field>
 
@@ -1071,7 +1085,7 @@ export default function RacePage() {
                       onChange={(event) => void onFile(event.target.files?.[0])}
                     />
                     <div className="flex flex-wrap gap-2">
-                      <Button size="sm" variant="secondary" onClick={() => fileRef.current?.click()} disabled={!canManage}>
+                      <Button size="sm" variant="secondary" onClick={() => fileRef.current?.click()} disabled={!canManageSheets}>
                         Upload JSON
                       </Button>
                       <Button size="sm" variant="ghost" onClick={() => void validateSheet(sheetJson)}>
@@ -1086,7 +1100,7 @@ export default function RacePage() {
                       value={sheetJson}
                       onChange={(event) => setSheetJson(event.target.value)}
                       className="min-h-[150px] font-mono text-[12px]"
-                      disabled={!canManage}
+                      disabled={!canManageSheets}
                     />
                   </Field>
 
@@ -1102,9 +1116,14 @@ export default function RacePage() {
 
                   {sheetNodes ? <p className="text-[11.5px] text-slate-500">{sheetList.length} node(s) loaded from the sheet</p> : null}
 
-                  <Button size="sm" onClick={saveSheet} loading={busy === 'sheet'} disabled={!canManage}>
+                  <Button size="sm" onClick={saveSheet} loading={busy === 'sheet'} disabled={!canManageSheets}>
                     <Save className="h-4 w-4" /> Save sheet
                   </Button>
+                  {!isStaff ? (
+                    <p className="text-[11.5px] leading-4 text-slate-500">
+                      Only server staff can change the shared node sheet; team leads can load nodes from it.
+                    </p>
+                  ) : null}
                 </CardBody>
               </Card>
             </div>
