@@ -471,3 +471,49 @@ END $$;
 -- The atomic issue/retry RPCs (public.issue_warning, public.retry_warning_ping)
 -- live only in the migration file named above; run it to install them.
 
+
+-- ============================================================================
+-- MIGRATION 2026-11-25 (workflow completion): persistent staff undo, player-pass
+-- expiry reminders, per-server time zone, and the schema-migration ledger.
+-- Mirrored in shared/migrations/2026-11-25-workflow-completion.sql.
+-- ============================================================================
+ALTER TABLE public.war_logs ADD COLUMN IF NOT EXISTS message_id BIGINT;
+CREATE INDEX IF NOT EXISTS war_logs_message_idx
+    ON public.war_logs (message_id) WHERE message_id IS NOT NULL;
+
+ALTER TABLE public.player_passes ADD COLUMN IF NOT EXISTS reminded_at TIMESTAMPTZ;
+
+ALTER TABLE public.guilds ADD COLUMN IF NOT EXISTS timezone TEXT;
+
+CREATE TABLE IF NOT EXISTS public.schema_migrations (
+    version    TEXT PRIMARY KEY,
+    applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+INSERT INTO public.schema_migrations (version) VALUES
+    ('2026-11-11-guild-roles-and-channels.sql'),
+    ('2026-11-16-lock-writes-without-premium.sql'),
+    ('2026-11-16-player-modes.sql'),
+    ('2026-11-16-remove-race.sql'),
+    ('2026-11-16-war-warning-pings.sql'),
+    ('2026-11-17-island-player-plans.sql'),
+    ('2026-11-17-tenant-rls.sql'),
+    ('2026-11-18-war-warning-list.sql'),
+    ('2026-11-19-retire-race-tables.sql'),
+    ('2026-11-21-revoke-public-execute.sql'),
+    ('2026-11-25-heartbeat-and-warning-trace.sql')
+ON CONFLICT (version) DO NOTHING;
+
+CREATE OR REPLACE FUNCTION public.schema_version()
+RETURNS TEXT
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+    SELECT version FROM public.schema_migrations ORDER BY version DESC LIMIT 1;
+$$;
+REVOKE ALL ON FUNCTION public.schema_version() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.schema_version() TO service_role;
+
+ALTER TABLE public.schema_migrations ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.schema_migrations FROM anon, authenticated;
