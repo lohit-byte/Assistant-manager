@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { revokePlayerPassValue } from './player-data.ts'
 
 /**
  * Reversals of a paid order: refunds, chargebacks and subscription cancellations.
@@ -141,14 +142,12 @@ export async function revokePaddleEntitlement(
     ),
   )
 
-  const { data: passes, error: passError } = await client
-    .from('player_passes')
-    .update({ status: 'revoked' })
-    .eq('source', 'paddle')
-    .in('external_ref', target.refs)
-    .select('id')
-  if (passError) {
-    throw new Error(`Could not revoke the refunded Player Pass: ${passError.message}`)
+  // Player Passes are revoked by value: the active pass carries a ledger of
+  // every order folded into it, so a refund of an earlier stacked purchase
+  // removes exactly that purchase instead of the whole term (or nothing).
+  let revokedPasses = 0
+  for (const ref of target.refs) {
+    if (await revokePlayerPassValue(client, 'paddle', ref)) revokedPasses += 1
   }
 
   let expiredGuilds = 0
@@ -165,7 +164,7 @@ export async function revokePaddleEntitlement(
 
   return {
     matchedOrders: (orders ?? []).length,
-    revokedPasses: (passes ?? []).length,
+    revokedPasses,
     expiredGuilds,
   }
 }
@@ -244,15 +243,8 @@ export async function revokeCashfreeOrder(
   }
   if (!order) return EMPTY_REVOCATION
 
-  const { data: passes, error: passError } = await client
-    .from('player_passes')
-    .update({ status: 'revoked' })
-    .eq('source', 'cashfree')
-    .eq('external_ref', orderId)
-    .select('id')
-  if (passError) {
-    throw new Error(`Could not revoke the refunded Player Pass: ${passError.message}`)
-  }
+  // Player Passes are revoked by value (see revokePlayerPassValue).
+  const revokedPasses = (await revokePlayerPassValue(client, 'cashfree', orderId)) ? 1 : 0
 
   let expiredGuilds = 0
   const guildId =
@@ -271,7 +263,7 @@ export async function revokeCashfreeOrder(
 
   return {
     matchedOrders: 1,
-    revokedPasses: (passes ?? []).length,
+    revokedPasses,
     expiredGuilds,
   }
 }

@@ -9,7 +9,7 @@ import {
   type PassRowLike,
 } from '../lib/stacking.ts'
 import { applyGuildSubscription } from '../lib/subscription.ts'
-import { grantStackedPass } from '../lib/player-data.ts'
+import { grantStackedPass, revokePlayerPassValue } from '../lib/player-data.ts'
 
 /**
  * Value-prorated stacking: a second purchase before the term ends converts the
@@ -106,7 +106,7 @@ class FakeQuery {
         const isActivePaid =
           row.status === 'active' &&
           !String(row.external_ref ?? '').startsWith('trial:') &&
-          row.kind != null
+          (row.kind === 'player_monthly' || row.kind === 'player_yearly')
         if (
           isActivePaid &&
           existing.some(
@@ -171,6 +171,41 @@ class FakeClient {
     this.tables = tables
   }
 
+  /** When set, simulate the SQL ledger function; otherwise report it missing. */
+  ledgerRpc = false
+
+  rpc(name: string, args: Record<string, unknown>) {
+    if (this.ledgerRpc && name === 'mla_apply_stacked_pass') {
+      const active = this.tables.player_passes ?? []
+      const ids = (args.p_expected_ids as number[]) ?? []
+      for (const row of active) {
+        if (ids.includes(row.id as number) && row.status === 'active') row.status = 'expired'
+      }
+      const nextId = active.reduce((max, row) => Math.max(max, Number(row.id) || 0), 0) + 1
+      active.push({
+        id: nextId,
+        discord_id: args.p_discord_id,
+        kind: args.p_kind,
+        status: 'active',
+        source: args.p_source,
+        external_ref: args.p_external_ref,
+        starts_at: args.p_starts_at,
+        expires_at: args.p_expires_at,
+        paid_amount: args.p_paid_amount,
+        paid_currency: args.p_currency,
+        ledger: args.p_ledger,
+      })
+      this.tables.player_passes = active
+      return Promise.resolve({ data: { stale: false, id: nextId }, error: null })
+    }
+    // No SQL in the offline harness: report the function as missing so the
+    // tested code takes its deploy-before-migration fallback.
+    return Promise.resolve({
+      data: null,
+      error: { code: 'PGRST202', message: 'Could not find the function in the schema cache' },
+    })
+  }
+
   from(table: string) {
     this.tables[table] ??= []
     return new FakeQuery(this, table)
@@ -226,6 +261,19 @@ test('guild upgrade converts remaining starter value into pro days', () => {
   assert.equal(term.premiumEndsAt, '2030-02-07T16:34:21.894Z')
 })
 
+test('an unknown legacy plan keeps its remaining days instead of truncating', () => {
+  const term = stackedGuildTerm({
+    premiumStatus: 'premium',
+    premiumEndsAt: new Date(NOW.getTime() + 10 * DAY_MS).toISOString(),
+    plan: 'legacy_tier',
+    maxTeams: 5,
+    newPlan: 'starter_monthly',
+    currency: 'INR',
+    now: NOW,
+  })
+  assert.equal(term.premiumEndsAt, '2030-02-10T00:00:00.000Z', '10 remaining + 30 bought')
+})
+
 test('guild purchase without an active paid term starts a fresh period', () => {
   const term = stackedGuildTerm({
     premiumStatus: 'trial',
@@ -253,6 +301,21 @@ test('guild lifetime access is never shortened by a purchase', () => {
   assert.equal(term.premiumEndsAt, null)
   assert.equal(term.lifetime, true)
   assert.equal(term.plan, 'elite_yearly')
+  assert.equal(term.maxTeams, 1_000_000)
+})
+
+test('a lifetime grant is not downgraded by a narrower purchase', () => {
+  const term = stackedGuildTerm({
+    premiumStatus: 'premium',
+    premiumEndsAt: null,
+    plan: 'elite_yearly',
+    maxTeams: 1_000_000,
+    newPlan: 'starter_monthly',
+    currency: 'INR',
+    now: NOW,
+  })
+  assert.equal(term.lifetime, true)
+  assert.equal(term.plan, 'elite_yearly', 'capacity stays unlimited')
   assert.equal(term.maxTeams, 1_000_000)
 })
 
@@ -408,4 +471,135 @@ test('a replayed player pass delivery does not insert a second pass', async () =
     now: NOW,
   })
   assert.equal(tables.player_passes.length, 1)
+})
+
+test('refunding an earlier stacked order removes exactly its value', async () => {
+  const active = pass({
+    id: 10,
+    source: 'paddle',
+    external_ref: 'ORDER_B',
+    expires_at: new Date(NOW.getTime() + 60 * DAY_MS).toISOString(),
+    paid_amount: 598,
+    paid_currency: 'INR',
+    ledger: [
+      { provider: 'paddle', ref: 'ORDER_A', kind: 'player_monthly', value: 299, currency: 'INR' },
+      { provider: 'paddle', ref: 'ORDER_B', kind: 'player_monthly', value: 299, currency: 'INR' },
+    ],
+  })
+  const refunded = pass({
+    id: 9,
+    source: 'paddle',
+    external_ref: 'ORDER_A',
+    status: 'expired',
+    expires_at: new Date(NOW.getTime() + 30 * DAY_MS).toISOString(),
+  })
+  const tables: Record<string, Row[]> = { player_passes: [refunded, active] }
+  const client = new FakeClient(tables)
+  const matched = await revokePlayerPassValue(
+    client as unknown as SupabaseClient,
+    'paddle',
+    'ORDER_A',
+    NOW,
+  )
+  assert.equal(matched, true)
+  assert.equal(tables.player_passes[0].status, 'revoked')
+  assert.equal(tables.player_passes[1].status, 'active')
+  assert.equal(
+    tables.player_passes[1].expires_at,
+    new Date(NOW.getTime() + 30 * DAY_MS).toISOString(),
+    'refund removes 30 of the stacked 60 days',
+  )
+  assert.deepEqual(
+    (tables.player_passes[1].ledger as Array<{ ref: string }>).map((entry) => entry.ref),
+    ['ORDER_B'],
+  )
+})
+
+test('refunding the newest stacked order leaves the older paid value', async () => {
+  const active = pass({
+    id: 11,
+    source: 'paddle',
+    external_ref: 'ORDER_C',
+    expires_at: new Date(NOW.getTime() + 60 * DAY_MS).toISOString(),
+    paid_amount: 598,
+    paid_currency: 'INR',
+    ledger: [
+      { provider: 'paddle', ref: 'ORDER_X', kind: 'player_monthly', value: 299, currency: 'INR' },
+      { provider: 'paddle', ref: 'ORDER_C', kind: 'player_monthly', value: 299, currency: 'INR' },
+    ],
+  })
+  const tables: Record<string, Row[]> = { player_passes: [active] }
+  const client = new FakeClient(tables)
+  await revokePlayerPassValue(client as unknown as SupabaseClient, 'paddle', 'ORDER_C', NOW)
+  assert.equal(tables.player_passes[0].status, 'active', 'still has the older purchase')
+  assert.equal(
+    tables.player_passes[0].expires_at,
+    new Date(NOW.getTime() + 30 * DAY_MS).toISOString(),
+  )
+})
+
+test('the SQL ledger function is used when installed and stacks two purchases', async () => {
+  const tables: Record<string, Row[]> = { player_passes: [] }
+  const client = new FakeClient(tables)
+  client.ledgerRpc = true
+  const first = await grantStackedPass(client as unknown as SupabaseClient, {
+    discordId: '111111111111111111',
+    planKey: 'player_monthly',
+    source: 'paddle',
+    externalRef: 'tx_one',
+    currency: 'USD',
+    now: NOW,
+  })
+  assert.equal(first?.expiresAt, '2030-01-31T00:00:00.000Z')
+  const second = await grantStackedPass(client as unknown as SupabaseClient, {
+    discordId: '111111111111111111',
+    planKey: 'player_monthly',
+    source: 'paddle',
+    externalRef: 'tx_two',
+    currency: 'USD',
+    now: NOW,
+  })
+  assert.equal(second?.expiresAt, '2030-03-02T00:00:00.000Z', 'two months stack')
+  const active = (tables.player_passes ?? []).filter((row) => row.status === 'active')
+  assert.equal(active.length, 1)
+  assert.equal((active[0].ledger as unknown[]).length, 2)
+})
+
+test('a stale ledger write is retried against the new state', async () => {
+  const tables: Record<string, Row[]> = {
+    player_passes: [
+      pass({
+        id: 20,
+        source: 'paddle',
+        external_ref: 'tx_a',
+        expires_at: new Date(NOW.getTime() + 10 * DAY_MS).toISOString(),
+        ledger: [
+          { provider: 'paddle', ref: 'tx_a', kind: 'player_monthly', value: 6, currency: 'USD' },
+        ],
+      }),
+    ],
+  }
+  const client = new FakeClient(tables)
+  client.ledgerRpc = true
+  let calls = 0
+  const realRpc = client.rpc.bind(client)
+  client.rpc = (name: string, args: Record<string, unknown>) => {
+    calls += 1
+    // First write reports the row set changed (another webhook won); caller
+    // must re-read and stack on top of the winner instead of overwriting it.
+    if (calls === 1) return Promise.resolve({ data: { stale: true, id: 0 }, error: null })
+    return realRpc(name, args)
+  }
+  const result = await grantStackedPass(client as unknown as SupabaseClient, {
+    discordId: '111111111111111111',
+    planKey: 'player_monthly',
+    source: 'paddle',
+    externalRef: 'tx_b',
+    currency: 'USD',
+    now: NOW,
+  })
+  assert.ok(result)
+  assert.equal(calls, 2)
+  const active = (tables.player_passes ?? []).filter((row) => row.status === 'active')
+  assert.equal(active.length, 1)
 })

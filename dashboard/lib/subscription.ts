@@ -61,9 +61,11 @@ export async function applyGuildSubscription(
   const now = purchase.now ?? new Date()
 
   for (let attempt = 0; attempt < MAX_STACK_ATTEMPTS; attempt += 1) {
+    // `select('*')` keeps the deploy-before-migration fallback reachable: a
+    // named `plan` column would fail the read itself when the column is absent.
     const { data, error } = await client
       .from('guilds')
-      .select('premium_status, premium_ends_at, plan, max_teams, last_order_id')
+      .select('*')
       .eq('guild_id', guildId)
       .maybeSingle()
     if (error) throw error
@@ -88,10 +90,21 @@ export async function applyGuildSubscription(
       last_renewal_ping: 0,
     }
 
-    // No guild row yet: the first paid purchase inserts it.
+    // No guild row yet: the first paid purchase inserts it. A plain insert
+    // (not an upsert) means two concurrent first purchases cannot overwrite
+    // each other: the loser sees 23505, retries and stacks on the winner.
     if (!existing) {
-      await upsertGuildSubscription(client, guildId, update)
-      return update
+      let { error: insertError } = await client
+        .from('guilds')
+        .insert({ guild_id: guildId, ...update })
+      if (insertError && isMissingPlanColumn(insertError)) {
+        const { plan: _plan, ...legacyUpdate } = update
+        const retry = await client.from('guilds').insert({ guild_id: guildId, ...legacyUpdate })
+        insertError = retry.error
+      }
+      if (!insertError) return update
+      if (insertError.code === '23505') continue
+      throw insertError
     }
 
     let write = client.from('guilds').update(update).eq('guild_id', guildId)

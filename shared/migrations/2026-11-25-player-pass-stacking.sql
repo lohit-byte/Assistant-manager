@@ -18,12 +18,25 @@ WITH active_paid AS (
            expires_at,
            ROW_NUMBER() OVER (
                PARTITION BY discord_id
-               ORDER BY COALESCE(expires_at, 'infinity'::timestamptz) DESC, id DESC
+               -- A yearly row is kept as the canonical one so a cheaper daily
+               -- rate is never converted into fewer monthly days.
+               ORDER BY (kind = 'player_yearly') DESC,
+                        COALESCE(expires_at, 'infinity'::timestamptz) DESC,
+                        id DESC
            ) AS rank
       FROM public.player_passes
      WHERE status = 'active'
        AND kind IN ('player_monthly', 'player_yearly')
        AND (external_ref IS NULL OR external_ref NOT LIKE 'trial:%')
+       -- A group with a lifetime row (expires_at IS NULL) is left untouched:
+       -- merging dated rows into it would silently drop their paid time.
+       AND discord_id NOT IN (
+           SELECT l.discord_id FROM public.player_passes l
+            WHERE l.status = 'active'
+              AND l.kind IN ('player_monthly', 'player_yearly')
+              AND l.expires_at IS NULL
+              AND (l.external_ref IS NULL OR l.external_ref NOT LIKE 'trial:%')
+       )
 )
 UPDATE public.player_passes AS p
    SET expires_at = NOW() + make_interval(secs => m.remaining_seconds)
@@ -43,7 +56,11 @@ WITH active_paid AS (
     SELECT id,
            ROW_NUMBER() OVER (
                PARTITION BY discord_id
-               ORDER BY COALESCE(expires_at, 'infinity'::timestamptz) DESC, id DESC
+               -- A yearly row is kept as the canonical one so a cheaper daily
+               -- rate is never converted into fewer monthly days.
+               ORDER BY (kind = 'player_yearly') DESC,
+                        COALESCE(expires_at, 'infinity'::timestamptz) DESC,
+                        id DESC
            ) AS rank
       FROM public.player_passes
      WHERE status = 'active'

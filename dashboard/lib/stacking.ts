@@ -42,7 +42,7 @@ function passPrice(planKey: PlayerPlanKey, currency: Currency): number {
   return PLAYER_PLANS[planKey].prices[currency]
 }
 
-function passDailyRate(planKey: PlayerPlanKey, currency: Currency): number {
+export function passDailyRate(planKey: PlayerPlanKey, currency: Currency): number {
   return passPrice(planKey, currency) / PASS_DURATION_DAYS[planKey]
 }
 
@@ -73,8 +73,13 @@ export function stackedGuildTerm(input: GuildStackInput): GuildTerm {
   // wider plan is worth applying on top.
   if (input.premiumStatus === 'premium' && !input.premiumEndsAt) {
     const currentTeams = existingPlan ? PLAN_TEAMS[existingPlan] : (input.maxTeams ?? 0)
+    // A lifetime grant is either manual or inherited: a narrower plan must not
+    // silently downgrade the capacity the guild already has. Keep the wider of
+    // the two plans (plan capacity is what `effectiveTeamLimit` trusts).
+    const keepExisting =
+      existingPlan !== null && PLAN_TEAMS[existingPlan] >= PLAN_TEAMS[input.newPlan]
     return {
-      plan: input.newPlan,
+      plan: keepExisting && existingPlan ? existingPlan : input.newPlan,
       maxTeams: Math.max(newMaxTeams, currentTeams),
       premiumEndsAt: null,
       lifetime: true,
@@ -83,12 +88,15 @@ export function stackedGuildTerm(input: GuildStackInput): GuildTerm {
 
   const endMs = parseTime(input.premiumEndsAt)
   const paidTimeLeft = input.premiumStatus === 'premium' && endMs !== null ? endMs - nowMs : 0
-  const remainingValue =
-    paidTimeLeft > 0 && existingPlan
-      ? (paidTimeLeft / DAY_MS) * planDailyRate(existingPlan, input.currency)
-      : 0
-
   const newRate = planDailyRate(input.newPlan, input.currency)
+  // A paid term with an unknown/legacy plan still has value: credit its
+  // remaining days at the new plan's rate (simple extension) instead of
+  // silently truncating the term to a fresh period.
+  const remainingValue =
+    paidTimeLeft > 0
+      ? (paidTimeLeft / DAY_MS) *
+        (existingPlan ? planDailyRate(existingPlan, input.currency) : newRate)
+      : 0
   const totalDays = newRate > 0 ? (remainingValue + planPrice(input.newPlan, input.currency)) / newRate : 0
 
   return {
