@@ -216,8 +216,12 @@ war/maze pings fail silently; re-invite with that URL after granting the two int
 ## 🚀 Deploying this version
 
 1. **Supabase:** the single SQL source of truth is `shared/schema.sql` (fresh install) plus
-   every file in `shared/migrations/`, applied in filename/date order after it. Run them in the
-   SQL editor in order; all of them are idempotent and safe to re-run. The schema file creates
+   every file in `shared/migrations/`, applied in filename/date order after it. Run them with
+   `shared/apply-migrations.sh` — it applies every file not yet recorded in the
+   `schema_migrations` ledger, in filename order, and refuses to continue past the first error.
+   `--dry-run` lists pending files and `--bootstrap` marks an existing hand-migrated database as
+   current once. Files are idempotent and safe to re-run, so the SQL editor still works as a
+   fallback. The schema file creates
    the base tables (`guilds`, `teams`, `team_captains`, `war_logs`, …) and the idempotent
    column/RLS blocks. The migrations then add, in filename order: guild roles/channels, the
    premium write locks, the Player Pass tables and policies, the race-condition fix, war
@@ -256,8 +260,9 @@ war/maze pings fail silently; re-invite with that URL after granting the two int
 5. **Player Pass operator:** insert one row into `player_admins` with the operator's Discord user
    id (taken from server-side config/env, not hardcoded in the repo), then publish a maze or
    island event from `/operator`. The maze discount ladder itself is shared with the team
-   calendar (`maze_settings` row 1, edited from the server maze page or `!maze windows set`);
-   the player pages and DMs follow whatever ladder is stored there.
+   calendar (`maze_settings` row 1); it is platform-operator-owned and edited once from the
+   server maze page or `!maze windows set`, and the player pages and DMs follow whatever ladder
+   is stored there.
 
 **Security model:** the bot talks to Supabase with the service-role key (it bypasses RLS);
 the dashboard uses the anon key with a signed-in Supabase user. Every dashboard table has RLS

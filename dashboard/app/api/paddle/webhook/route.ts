@@ -5,6 +5,12 @@ import { upsertGuildSubscription } from '@/lib/subscription'
 import { createServiceClient } from '@/lib/supabase/server'
 import { passExpiry, paddlePlanFromCustomData, verifyGuildPurchase } from '@/lib/paddle'
 import { claimOrder, releaseOrder } from '@/lib/orders'
+import {
+  paddleRevocationTarget,
+  revokePaddleEntitlement,
+  shortenGuildPremiumEnd,
+  type PaddleAdjustmentInput,
+} from '@/lib/payment-lifecycle'
 
 export const runtime = 'nodejs'
 
@@ -45,6 +51,17 @@ export async function POST(request: Request) {
       } else {
         await activateGuildSubscription(transaction, customData)
       }
+    } else if (
+      event &&
+      (event.eventType === EventName.AdjustmentCreated ||
+        event.eventType === EventName.AdjustmentUpdated)
+    ) {
+      // A settled refund/chargeback gives back the entitlement it paid for.
+      await handleAdjustment(event.eventType, event.data as PaddleAdjustmentInput)
+    } else if (event && event.eventType === EventName.SubscriptionCanceled) {
+      // A cancellation keeps the paid period: shorten to the period end and let
+      // the existing expiry path stop access, instead of cutting it off now.
+      await handleSubscriptionCanceled(event.data as SubscriptionCanceledInput)
     }
 
     return NextResponse.json({ received: true })
@@ -52,6 +69,117 @@ export async function POST(request: Request) {
     console.error('Paddle Webhook Error:', error)
     return NextResponse.json({ error: 'Webhook handler failed' }, { status: 500 })
   }
+}
+
+interface SubscriptionCanceledInput {
+  id?: unknown
+  customData?: unknown
+  currentBillingPeriod?: { endsAt?: unknown } | null
+}
+
+/**
+ * Revoke the paid entitlement behind a refund/chargeback. The adjustment id is
+ * claimed first, exactly like a paid order, so a retried delivery is a no-op.
+ * A write failure releases the claim and fails the delivery (500) so Paddle
+ * retries the revocation instead of leaving a refunded entitlement live.
+ */
+async function handleAdjustment(eventType: string, adjustment: PaddleAdjustmentInput) {
+  const target = paddleRevocationTarget(eventType, adjustment)
+  if (!target) return
+
+  const supabase = createServiceClient()
+  const claimed = await claimOrder(supabase, {
+    provider: 'paddle',
+    orderId: target.adjustmentId,
+  })
+  // Duplicate delivery: this adjustment was already handled.
+  if (!claimed) return
+
+  try {
+    const result = await revokePaddleEntitlement(supabase, target)
+    if (result.matchedOrders === 0 && result.revokedPasses === 0) {
+      console.warn(
+        'Paddle webhook: refund/chargeback matched no pass or server plan',
+        target.adjustmentId,
+      )
+    } else {
+      console.log(
+        `✅ Paddle ${target.action}: revoked ${result.revokedPasses} pass(es), expired ${result.expiredGuilds} guild(s)`,
+        target.adjustmentId,
+      )
+    }
+  } catch (error) {
+    await releaseOrder(supabase, 'paddle', target.adjustmentId)
+    console.error('Paddle webhook: refund revocation failed', target.adjustmentId, error)
+    throw error
+  }
+}
+
+async function handleSubscriptionCanceled(subscription: SubscriptionCanceledInput) {
+  const subscriptionId = typeof subscription.id === 'string' ? subscription.id : ''
+  if (!subscriptionId) return
+  const customData = (subscription.customData ?? {}) as Record<string, unknown>
+
+  try {
+    const supabase = createServiceClient()
+    const guildId = await guildForCanceledSubscription(supabase, subscriptionId, customData)
+    if (!guildId) {
+      console.warn('Paddle webhook: cancelled subscription has no known guild', subscriptionId)
+      return
+    }
+
+    const { data: guild, error: readError } = await supabase
+      .from('guilds')
+      .select('premium_ends_at')
+      .eq('guild_id', guildId)
+      .maybeSingle()
+    if (readError) {
+      console.error('Paddle webhook: could not read the cancelled guild', subscriptionId, readError.message)
+      return
+    }
+
+    const shortened = await shortenGuildPremiumEnd(
+      supabase,
+      guildId,
+      (guild as { premium_ends_at?: unknown } | null)?.premium_ends_at,
+      subscription.currentBillingPeriod?.endsAt,
+    )
+    if (shortened) {
+      console.log(
+        `✅ Paddle subscription cancelled: guild ${guildId} keeps access until ${shortened}`,
+      )
+    }
+  } catch (error) {
+    console.error('Paddle webhook: cancellation handling failed', subscriptionId, error)
+  }
+}
+
+/**
+ * The guild a cancelled subscription belongs to. `processed_orders` maps the
+ * subscription id to the guild when the plan was granted; a freshly signed
+ * staff intent is the fallback for a cancellation that lands before the grant.
+ */
+async function guildForCanceledSubscription(
+  supabase: ReturnType<typeof createServiceClient>,
+  subscriptionId: string,
+  customData: Record<string, unknown>,
+): Promise<string | null> {
+  // BIGINT ids lose precision as JSON numbers, so read the exact text form.
+  const { data, error } = await supabase
+    .from('processed_orders')
+    .select('guild_id_text:guild_id::text')
+    .eq('provider', 'paddle')
+    .eq('order_id', subscriptionId)
+    .maybeSingle()
+  if (error) {
+    throw new Error(`Could not look up the cancelled subscription: ${error.message}`)
+  }
+  const mapped =
+    (data as { guild_id_text?: unknown } | null)?.guild_id_text ??
+    (data as { guild_id?: unknown } | null)?.guild_id
+  if (typeof mapped === 'string' && mapped) return mapped
+
+  return verifyGuildPurchase(customData)?.guildId ?? null
 }
 
 async function activatePlayerPass(
@@ -127,6 +255,7 @@ async function activateGuildSubscription(
     id: string
     customData?: unknown
     items?: unknown
+    subscriptionId?: string | null
   },
   customData: CustomData,
 ) {
@@ -200,6 +329,25 @@ async function activateGuildSubscription(
     console.log(
       `✅ Paddle Payment Success: upgraded guild ${guildId} (${planId}) until ${update.premium_ends_at}`,
     )
+
+    // Record the subscription -> guild mapping so a later subscription.canceled
+    // can find this guild even after the signed intent has expired. Best effort:
+    // the plan was granted, so a mapping failure must not undo or retry it.
+    if (transaction.subscriptionId) {
+      try {
+        await claimOrder(supabase, {
+          provider: 'paddle',
+          orderId: transaction.subscriptionId,
+          guildId,
+        })
+      } catch (mappingError) {
+        console.error(
+          'Paddle webhook: could not record subscription mapping',
+          transaction.subscriptionId,
+          mappingError,
+        )
+      }
+    }
   } catch (error) {
     // Let Paddle's retry grant the paid order instead of losing it.
     await releaseOrder(supabase, 'paddle', transaction.id)

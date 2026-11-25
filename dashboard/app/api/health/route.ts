@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { EXPECTED_SCHEMA_VERSION, type SchemaHealth } from '@/lib/schema'
 import { createServiceClient } from '@/lib/supabase/server'
 
 export const dynamic = 'force-dynamic'
@@ -61,6 +62,43 @@ async function readBotHealth(): Promise<BotHealth> {
 }
 
 /**
+ * Schema drift check. `public.schema_version()` reads the migration ledger the
+ * migration runner (shared/apply-migrations.sh) maintains; a database behind the
+ * deploy is exactly the "one missed file" failure the ledger exists to catch.
+ * Best-effort like the bot block: a missing function (deploy before migration)
+ * reports `ok: false` without failing the probe.
+ */
+async function readSchemaHealth(): Promise<SchemaHealth> {
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY || !process.env.NEXT_PUBLIC_SUPABASE_URL) {
+    return {
+      version: null,
+      expected: EXPECTED_SCHEMA_VERSION,
+      ok: false,
+      reason: 'not_configured',
+    }
+  }
+  try {
+    const supabase = createServiceClient()
+    const { data, error } = await supabase.rpc('schema_version')
+    if (error) throw new Error(error.message)
+    const version = typeof data === 'string' && data ? data : null
+    return {
+      version,
+      expected: EXPECTED_SCHEMA_VERSION,
+      ok: version === EXPECTED_SCHEMA_VERSION,
+      reason: version ? null : 'read_failed',
+    }
+  } catch {
+    return {
+      version: null,
+      expected: EXPECTED_SCHEMA_VERSION,
+      ok: false,
+      reason: 'read_failed',
+    }
+  }
+}
+
+/**
  * Deployment probe for the ship pipeline.
  *
  * Vercel exposes the deployed commit as `VERCEL_GIT_COMMIT_SHA`, so comparing
@@ -69,13 +107,14 @@ async function readBotHealth(): Promise<BotHealth> {
  * the bot host: its heartbeat carries the commit the bot process is running.
  */
 export async function GET() {
-  const bot = await readBotHealth()
+  const [bot, schema] = await Promise.all([readBotHealth(), readSchemaHealth()])
   return NextResponse.json(
     {
       ok: true,
       commit: process.env.VERCEL_GIT_COMMIT_SHA ?? null,
       environment: process.env.VERCEL_ENV ?? 'local',
       bot,
+      schema,
     },
     { headers: { 'Cache-Control': 'no-store, max-age=0' } },
   )

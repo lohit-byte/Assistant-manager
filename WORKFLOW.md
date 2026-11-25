@@ -240,6 +240,7 @@ Pop-up timing: the question view lasts 15 minutes; the count modal lasts 5 minut
 - Deleting the absence post revokes its entries. Editing the post replaces the old period with the newly parsed one. Edits that do not change the post content (pins, embeds) are ignored.
 - Manual entries via the war command have no dates and always count as excused while present.
 - The team/server excused-absence rule controls whether an absence actually removes the player from chasing. If the rule is off, the absence is displayed but the player is still counted as missing.
+- Staff can set the server's time zone with `!absence timezone <IANA name>` (alias `!absence tz`), print it with `!absence timezone`/`show`, and reset it to UTC with `off`/`none`/`utc`/`reset`/`clear`. Unknown zone names are rejected without saving; an unset or invalid zone falls back to UTC.
 
 ## 4.6 Warnings
 
@@ -325,6 +326,7 @@ A row is active when its status is active, its kind is monthly or yearly, it has
 - Paddle price ids are resolved server-side by plan key. There is no client-supplied product id.
 - A Player Pass lasts 30 days monthly or 365 days yearly, from the grant time. A server plan adds 30 or 365 days to the later of now and the current paid end, so renewals stack instead of truncating.
 - Server plans store plan id, team cap and paid end. Elite's unlimited cap is the large numeric sentinel used by both bot and dashboard.
+- **Open pricing decision:** Elite yearly at $84 is about $7/month, which is cheaper per month than Pro monthly ($12) and includes unlimited teams, while Starter and Pro have no yearly option. This is the current published table, not an accident of the code; changing it means adding yearly tiers (with provider price ids) or repricing. Kept as-is pending a product decision — the plan table in `dashboard/lib/pricing.ts` is the only place to change it.
 
 ### Payment flow
 
@@ -337,8 +339,10 @@ A row is active when its status is active, its kind is monthly or yearly, it has
    - player: insert an active pass row with the provider order as its external reference. The unique provider/reference index makes the grant idempotent.
 6. If the grant fails, the order claim is released so the provider's retry can grant the paid order instead of losing it.
 7. Manual support grants/revocations from the operator page use the same pass table with a manual source.
+8. A settled refund or chargeback reverses the paid entitlement: a Paddle adjustment (`adjustment.created`/`adjustment.updated` with action refund/chargeback and an approved/completed status) or a successful Cashfree refund (`REFUND_STATUS_WEBHOOK`, status SUCCESS) revokes the matching Player Pass and expires a charged-back server plan. The event id is claimed in `processed_orders` first, so a retried delivery is a no-op; the Cashfree order must already exist there, which is what stops a forged order id from matching anything.
+9. A Paddle `subscription.canceled` never cuts the paid period: the guild's `premium_ends_at` is shortened to the earlier of the paid end and the current billing period's end (never extended), and the existing expiry path ends access on that date. The guild is found through the subscription→guild mapping claimed at grant time, with a signed staff intent as the fallback.
 
-Expiry is computed from timestamps. There is no background expiry job; the next access check simply stops passing after the end date.
+Expiry is computed from timestamps. There is no background expiry job; the next access check simply stops passing after the end date. A bot loop DMs Player Pass holders three days before expiry (one DM per pass, marked by `player_passes.reminded_at`, failed DMs retried on the next six-hour sweep).
 
 ## 4.9 Progressive Islands
 
@@ -403,8 +407,8 @@ The dashboard has no equivalent loop. If it needs the bot to do something, it wr
 - War times are stored and computed in UTC. Discord relative timestamps display each viewer's local time.
 - Maze event starts are anchored in UTC (a date-only entry defaults to 11:00 UTC, the usual event start). Discounts are offsets from that start, so late joiners see the same absolute times.
 - Island steps are minutes from the plan start, with a two-minute cushion after the claim moment. Both dashboard and bot use the same conversion.
-- Player-facing times are rendered with Discord timestamps, so each player sees their own timezone. There is no server-side timezone setting.
-- Absence dates are interpreted in UTC for the war window, with a missing time meaning the whole UTC day.
+- Player-facing times are rendered with Discord timestamps, so each player sees their own timezone. The only server-side time-zone setting is the absence zone (below).
+- Absence dates are interpreted as wall-clock dates in the server's configured IANA time zone when set (`!absence timezone <zone>`, staff), otherwise UTC; a missing time means the whole local day. The stored window stays a UTC instant. The war board's absence column still renders those stored instants in UTC.
 
 ---
 
@@ -418,6 +422,9 @@ The dashboard has no equivalent loop. If it needs the bot to do something, it wr
 - **Dashboard attack reset:** the live counts are cleared first; if the negative attack-log rows cannot be inserted, the previous counts and lists are restored and staff see the error.
 - **Late work:** war reminders more than one hour late are marked sent, not delivered. Player maze/island DMs more than 60 minutes late are dropped. This is deliberate to avoid stale alerts; each deliberate drop is printed as one line instead of disappearing silently.
 - **Dashboard freshness:** dashboard pages reflect the database on request. Bot-side changes appear only on the next page load; there is no realtime push.
+- **Refund or chargeback:** the provider event is claimed in `processed_orders`, the matching Player Pass is revoked and a charged-back server plan expires. A failed write releases the claim and fails the delivery, so the provider's retry finishes the revocation instead of leaving a refunded entitlement live.
+- **Subscription cancellation:** access continues to the paid period end; the plan is never cut off at the moment of cancellation.
+- **Pass expiry reminder:** a failed DM prints one line and leaves the marker unset (retried on the next six-hour sweep); if the marker write fails after a delivered DM, the next sweep can send the reminder once more.
 - **Plan lapse:** scheduled war and maze activity pauses when the server plan is inactive; nothing is marked sent, so it resumes after an upgrade. A war still ends on schedule while the plan is lapsed (final list, war-end notice, pending warning rows); queued warning and maze pings do not post until the plan is active again. Player DMs require an active Player Pass at send time.
 
 ---
@@ -427,7 +434,7 @@ The dashboard has no equivalent loop. If it needs the bot to do something, it wr
 These are current-state facts worth knowing before changing anything:
 
 - **Warning drawer is not atomic:** the dashboard's **Warn player** drawer records the manual warning and queues its ping as two separate writes. Only the persistent-list **Issue warning** and **Retry** actions use the single-transaction database functions; a half-failure in the drawer can leave one write without the other.
-- **Manual SQL:** there is no migration runner. Schema and migration files are applied by hand in filename order in the SQL editor; this pass adds `2026-11-25-heartbeat-and-warning-trace.sql`, which must be applied before the bot restart (it is already applied in the live project). The app has some fallbacks for a deploy that lands before a column exists, but the database is not automatically upgraded.
+- **Schema migrations are runner-applied:** `shared/apply-migrations.sh` applies every file in `shared/migrations/` that is not yet recorded in `public.schema_migrations`, in filename order, and stops at the first error. `--dry-run` lists pending files; `--bootstrap` marks a hand-migrated database as current once. The health endpoint reports `schema.version` (from `public.schema_version()`) against the version the deploy expects (`dashboard/lib/schema.ts`), and the operator console warns on a mismatch, so a deploy that lands before its migration is visible instead of silent. The app still has fallbacks for a missing column, but the database is upgraded by the runner, not by hand.
 - **Deploy is split:** pushing `main` auto-deploys the dashboard, but the bot host must be restarted to pull the push. Restarting without pushing re-runs the old commit; the operator page flags a bot/dashboard commit mismatch.
 - **One war length:** the 48-hour, 24-hour-phase model is hard-coded. There is no configuration for a different war length.
 - **One shared maze:** per-server maze schedules are subscriptions to one shared event; there is no per-server event start or per-server discount table.
@@ -448,10 +455,10 @@ When changing any flow, keep these invariants or update this document deliberate
 6. **Warnings** — pending rows come from war end; issuing marks warned and queues in one transaction; manual warnings are already warned; the delivery outcome is recorded; the queue deletes before sending.
 7. **Maze** — one shared event and one shared discount table; corrections re-arm every server; sent windows are recorded; player DMs are a separate pass-holder stream.
 8. **Player Pass** — trial is one per Discord id, starts only on an explicit action (button, hub visit, island-plan POST — never a page GET), and needs no card; paid rows grant 30/365 days; the gate re-reads on every DM command; expired and unknown states have different copy.
-9. **Pricing** — one plan table per product; provider choice follows currency; paid price id is authoritative in the webhook; order claims are idempotent.
+9. **Pricing and reversals** — one plan table per product; provider choice follows currency; paid price id is authoritative in the webhook; order claims are idempotent; a refund/chargeback revokes, a cancellation keeps the paid period, and an expiry reminder is sent once per pass.
 10. **Islands** — the ladder is operator-owned; the plan is recomputed server-side; saving bumps the revision and restarts pings; a correction rebuilds from the player's entered progress.
 11. **Access** — dashboard staff comes from the guild-members mirror; bot staff comes from Discord permissions plus configured roles; captains are team-scoped; operators are allowlisted.
-12. **Deployment** — only necessary files; local tests and build; push `main`; verify the dashboard health commit; apply SQL; restart the bot; verify the ready line and the bot heartbeat commit; re-check the chain.
+12. **Deployment** — only necessary files; local tests and build; apply pending migrations (`shared/apply-migrations.sh`); push `main`; verify the dashboard health commit and schema version; restart the bot; verify the ready line and the bot heartbeat commit; re-check the chain.
 
 ---
 
@@ -463,6 +470,7 @@ When changing any flow, keep these invariants or update this document deliberate
 - View status (numbers only), the final report, or the list of players below the requirement.
 - Missing list: list, add, remove (staff/captain).
 - Excused list: list, add, remove (staff/captain); dated absences come from the Absence channel.
+- Show, set or clear the server's absence time zone (staff, `!absence timezone ...`).
 - Set required attacks (1–6), excused-absence rule, or the announcement role; team-scoped when used in a team channel.
 - Create/stop the live board.
 - Correct a player's exact attack count.

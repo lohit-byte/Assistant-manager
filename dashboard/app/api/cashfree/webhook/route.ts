@@ -6,6 +6,7 @@ import { buildSubscriptionUpsert, planFromCashfreeCode } from '@/lib/plans'
 import { upsertGuildSubscription } from '@/lib/subscription'
 import { createServiceClient } from '@/lib/supabase/server'
 import { claimOrder, releaseOrder } from '@/lib/orders'
+import { cashfreeRefundOrderId, revokeCashfreeOrder } from '@/lib/payment-lifecycle'
 import { passExpiry } from '@/lib/paddle'
 import {
   parsePlayerOrderId,
@@ -73,6 +74,31 @@ export async function POST(request: Request) {
     }
 
     const body = JSON.parse(rawBody)
+
+    // A successful refund gives back the pass/server plan the order paid for.
+    // The order id must already exist in `processed_orders` (the original grant
+    // wrote it), so an unknown or unverifiable refund is ignored. A write
+    // failure is printed, never turned into a 500: Cashfree retries either way.
+    const refundOrderId = cashfreeRefundOrderId(body)
+    if (refundOrderId) {
+      try {
+        const result = await revokeCashfreeOrder(supabaseAdmin(), refundOrderId)
+        if (result.matchedOrders === 0) {
+          console.warn('Cashfree webhook: refund for an unknown order', refundOrderId)
+        } else {
+          console.log(
+            `✅ Cashfree refund: revoked ${result.revokedPasses} pass(es), expired ${result.expiredGuilds} guild(s)`,
+            refundOrderId,
+          )
+        }
+      } catch (error) {
+        // Fail the delivery so Cashfree retries the revocation; a lost refund
+        // revocation would leave a refunded pass/server plan live.
+        console.error('Cashfree webhook: refund revocation failed', refundOrderId, error)
+        return NextResponse.json({ status: 'error' }, { status: 500 })
+      }
+      return NextResponse.json({ status: 'ok' })
+    }
 
     if (body?.type !== 'PAYMENT_SUCCESS_WEBHOOK') {
       return NextResponse.json({ status: 'ok' })

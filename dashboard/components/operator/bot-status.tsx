@@ -11,9 +11,17 @@ interface BotHealth {
   stale: boolean
 }
 
+interface SchemaHealth {
+  version: string | null
+  expected: string
+  ok: boolean
+  reason: 'not_configured' | 'read_failed' | null
+}
+
 interface HealthPayload {
   commit: string | null
   bot?: BotHealth
+  schema?: SchemaHealth
 }
 
 function shortSha(value: string | null | undefined): string | null {
@@ -84,6 +92,8 @@ export default function BotStatus() {
   // A missing/short-lived heartbeat is stale, never a third "unknown" state: the operator either
   // sees a fresh heartbeat (online) or needs to act (stale/offline).
   const label = online ? 'Bot online' : 'Bot stale'
+  const schema = health.schema ?? null
+  const schemaMissing = Boolean(schema && !schema.ok)
 
   return (
     <div className="space-y-2.5">
@@ -104,7 +114,21 @@ export default function BotStatus() {
         </span>
       </div>
 
-      {stale || commitMismatch ? (
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border border-white/[0.08] bg-white/[0.015] px-3.5 py-2.5 text-[12.5px] leading-5">
+        <span className="text-slate-400">database schema</span>
+        <span className="data-mono text-[11.5px] text-slate-500">
+          {schema?.version ?? (schema?.reason === 'not_configured' ? 'not configured' : 'unknown')}
+        </span>
+        {schema && !schema.ok ? (
+          <span className="text-[11.5px] text-amber-400">
+            deploy expects {schema.expected}
+          </span>
+        ) : (
+          <span className="ml-auto text-[11.5px] text-slate-500">up to date</span>
+        )}
+      </div>
+
+      {stale || commitMismatch || schemaMissing ? (
         <Alert tone="amber" title="Bot needs attention">
           {[
             stale
@@ -114,6 +138,11 @@ export default function BotStatus() {
               : null,
             commitMismatch
               ? `The bot is running ${botSha} but this dashboard deploy is ${deploySha}. Restart the bot host so it picks up the push.`
+              : null,
+            schemaMissing
+              ? schema?.reason === 'not_configured'
+                ? 'The database schema version cannot be read (service role not configured); run shared/apply-migrations.sh to check for pending migration files.'
+                : `The database is at ${schema?.version ?? 'an unknown version'} but this deploy expects ${schema?.expected ?? 'a newer migration'}. Run shared/apply-migrations.sh before restarting the bot.`
               : null,
           ]
             .filter((part): part is string => Boolean(part))
