@@ -3352,7 +3352,7 @@ class WarTracker(commands.Cog):
                 # Players are shown by alias, never by Discord id or mention. The
                 # ticket number stays: `!warning remove <id>` needs it.
                 aliases = {}
-                for discord_id in {w["discord_id"] for w in res.data}:
+                for discord_id in {w["discord_id"] for w in rows}:
                     aliases[discord_id] = await asyncio.to_thread(
                         get_player_alias, ctx.guild.id, discord_id)
                 for w in rows:
