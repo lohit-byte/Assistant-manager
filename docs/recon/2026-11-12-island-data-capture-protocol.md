@@ -31,6 +31,15 @@ Our model assumes per-item drip rates (gold 1/80 min, pool 6; food 1/120, pool 4
 
 If the measured rates differ from the defaults, they go into the event config — no code change.
 
+**Price decay is no longer an open question (verified 2026-11-25).** Six captures of the live
+Equipment challenge — node 4 at 35/44 → 7 gems, 36/44 → 6, 37/44 → 6 and node 5 at 5/58 → 280,
+6/58 → 278, 12/58 → 223 — reproduce exactly with the community guider's item cost tables
+(`ML_progressiveGuider.pl`): gold 1, 2, 4, 5, 7, 8…, food/PvP triangular, fight 2r²+r,
+breed/hatch triangular+2r, then `ceil(price × raw(remaining) / raw(counts))`. The captured
+`price` is the zero-collected price, so the node's hidden discount falls out of it
+(live ladder: 45 / 30 / 25 / 40 / 50 / 50 %). `dashboard/lib/island-plan.ts` implements this and
+`tests/island-plan.test.ts` pins all six captures.
+
 ## 3. Variants (nice to have)
 
 - One screenshot of the **Vault** and **Relics** events when they next run, showing the ladder head, to confirm the same structure.

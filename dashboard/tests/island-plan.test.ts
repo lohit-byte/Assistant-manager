@@ -10,6 +10,7 @@ import {
   DEFAULT_DROP,
   PING_CUSHION_MINUTES,
   type IslandDrop,
+  type IslandItem,
   type IslandLadder,
   type IslandLadderNode,
 } from '../lib/island.ts'
@@ -109,7 +110,7 @@ test('tight two-node budget is exactly the brute-force optimum, not greedy', () 
   }
 
   assert.equal(plan.total_gems, bruteBest)
-  assert.equal(bruteBest, 90)
+  assert.equal(bruteBest, 66)
   assert.deepEqual(bruteWaits, [0, 60])
   assert.deepEqual(
     plan.steps.map((step) => step.wait_minutes),
@@ -117,7 +118,7 @@ test('tight two-node budget is exactly the brute-force optimum, not greedy', () 
   )
   assert.deepEqual(
     plan.steps.map((step) => step.gems),
-    [50, 40],
+    [50, 16],
   )
 
   // Plausible single-choice greedies: dump the whole budget on the first node
@@ -137,8 +138,8 @@ test('tight two-node budget is exactly the brute-force optimum, not greedy', () 
 
   const cheapestFirst = greedyCost([0, 1])
   const otherFirst = greedyCost([1, 0])
-  assert.equal(cheapestFirst, 120)
-  assert.equal(otherFirst, 90)
+  assert.equal(cheapestFirst, 108)
+  assert.equal(otherFirst, 66)
   assert.ok((plan.total_gems ?? 0) < cheapestFirst)
   assert.ok((plan.total_gems ?? 0) <= otherFirst)
 })
@@ -157,7 +158,7 @@ test('collected items shorten the first node and lower its gem cost', () => {
   // 20 gold, pool 6, drip 80 min: 1120 natural minutes, or 320 with 10 collected.
   assert.equal(plain.zero_gem_minutes, 14 * 80)
   assert.equal(boosted.zero_gem_minutes, 4 * 80)
-  assert.equal(plain.steps[0].gems, 450)
+  assert.equal(plain.steps[0].gems, 204)
   assert.equal(boosted.steps[0].gems, 0)
   assert.ok(boosted.steps[0].wait_minutes < plain.steps[0].wait_minutes)
   assert.deepEqual(boosted.steps[0].collected, { gold: 16 })
@@ -184,7 +185,7 @@ test('a buffer shrinks the budget and can force gems', () => {
   assert.equal(noBuffer.total_minutes, 1120)
   assert.equal(buffered.reachable, false)
   assert.ok((buffered.total_gems ?? 0) > 0)
-  assert.equal(buffered.total_gems, 100)
+  assert.equal(buffered.total_gems, 10)
   assert.equal(buffered.total_minutes, 960)
   assert.ok(buffered.total_minutes <= buffered.budget_minutes)
 })
@@ -204,16 +205,16 @@ test('unknown prices are waited out naturally and poison total_gems', () => {
   assert.equal(plan.reachable, false)
 
   // The unpriced node consumes the whole budget (natural floor), so the priced
-  // node pays at wait 0: ceil(500 * 14 / 20).
+  // node pays at wait 0: ceil(500 * raw(14 gold) / raw(20 gold)).
   assert.equal(priced.wait_minutes, 0)
-  assert.equal(priced.gems, 350)
+  assert.equal(priced.gems, 245)
   assert.equal(plan.total_minutes, 14 * 80)
 })
 
-test('the exported estimate follows the drip formula', () => {
+test('the exported estimate follows the in-game gem cost tables', () => {
   const priced = node('a', 20, 1000)
-  assert.equal(estimateGems(priced, 0, DEFAULT_DROP), 700)
-  assert.equal(estimateGems(priced, 400, DEFAULT_DROP), 450)
+  assert.equal(estimateGems(priced, 0, DEFAULT_DROP), 490)
+  assert.equal(estimateGems(priced, 400, DEFAULT_DROP), 204)
   assert.equal(estimateGems(priced, 14 * 80, DEFAULT_DROP), 0)
   // Waits are clamped to the natural wait.
   assert.equal(estimateGems(priced, 5000, DEFAULT_DROP), 0)
@@ -427,4 +428,73 @@ test('furthestZeroGemTarget respects the current node and ignored rows', () => {
     furthestZeroGemTarget({ ladder: three, windowMinutes: 500, currentIndex: 2 }),
     2,
   )
+})
+
+// Pools are 0 on purpose: the captures were taken with the node's free drops
+// still sitting in the pool, so the price on screen counts every uncollected item.
+const NO_POOL: IslandDrop = {
+  gold: { pool: 0, minutes_per_item: 80 },
+  food: { pool: 0, minutes_per_item: 120 },
+  fight: { pool: 0, minutes_per_item: 120 },
+  breed: { pool: 0, minutes_per_item: 480 },
+  hatch: { pool: 0, minutes_per_item: 480 },
+  pvp: { pool: 0, minutes_per_item: 96 },
+}
+
+function singleNode(n: IslandLadderNode): IslandLadder {
+  return { event_kind: 'relics', duration_hours: 72, nodes: [n], drop: NO_POOL }
+}
+
+test('mid-node prices match the in-game captures of 2026-11-25', () => {
+  // Live Equipment challenge ladder rows, captured from the game.
+  const node4: IslandLadderNode = {
+    label: 'x3',
+    cells: 3,
+    counts: { gold: 22, food: 12, fight: 3, breed: 3, pvp: 4 },
+    progress_total: 44,
+    price: 121,
+    ignored: false,
+  }
+  const node5: IslandLadderNode = {
+    label: 'x5',
+    cells: 5,
+    counts: { gold: 30, food: 17, hatch: 5, pvp: 6 },
+    progress_total: 58,
+    price: 350,
+    ignored: false,
+  }
+
+  const cases: Array<[IslandLadderNode, Partial<Record<IslandItem, number>>, number]> = [
+    // 35/44 → 7 gems, 36/44 → 6, 37/44 → 6.
+    [node4, { gold: 17, food: 11, fight: 3, breed: 2, pvp: 2 }, 7],
+    [node4, { gold: 17, food: 11, fight: 3, breed: 2, pvp: 3 }, 6],
+    [node4, { gold: 17, food: 11, fight: 3, breed: 2, pvp: 4 }, 6],
+    // 5/58 → 280 gems, 6/58 → 278, 12/58 → 223.
+    [node5, { gold: 4, hatch: 1 }, 280],
+    [node5, { gold: 4, hatch: 1, pvp: 1 }, 278],
+    [node5, { gold: 6, food: 4, hatch: 1, pvp: 1 }, 223],
+  ]
+
+  for (const [row, collected, expected] of cases) {
+    const plan = planIsland({
+      ladder: singleNode(row),
+      targetIndex: 1,
+      windowMinutes: 0,
+      collected,
+    })
+    assert.equal(plan.steps[0].gems, expected)
+  }
+})
+
+test('a fully uncollected node costs its captured price', () => {
+  const row: IslandLadderNode = {
+    label: 'x3',
+    cells: 3,
+    counts: { gold: 22, food: 12, fight: 3, breed: 3, pvp: 4 },
+    progress_total: 44,
+    price: 121,
+    ignored: false,
+  }
+  const plan = planIsland({ ladder: singleNode(row), targetIndex: 1, windowMinutes: 0 })
+  assert.equal(plan.steps[0].gems, 121)
 })

@@ -137,17 +137,66 @@ function remainingAt(drip: NodeDrip, waitMinutes: number): number[] {
   })
 }
 
+function triangular(remaining: number): number {
+  return (remaining * (remaining + 1)) / 2
+}
+
+/**
+ * Raw gem cost of the `remaining` items of one type, taken from the community
+ * Progressive Islands guider (`ML_progressiveGuider.pl`). Every node of every
+ * event uses the same six item types (gold 1, food 1, fight 3, breed 34,
+ * hatch 34, PvP 1), so these tables are fixed:
+ *
+ *   gold  1, 2, 4, 5, 7, 8, 10, 11, ...  (cumulative)
+ *   food  1, 2, 3, 4, 5, ...             (triangular)
+ *   fight 3, 7, 11, 15, ...              (2r^2 + r)
+ *   breed 3, 4, 5, 6, ...                (triangular + 2r)
+ *   hatch same as breed
+ *   pvp   same as food
+ *
+ * The in-game claim price is the raw cost times the node's discount. The
+ * discount is not stored on the ladder, so it is derived from the captured
+ * zero-collected price (`price`): discount = price / raw(counts).
+ */
+const ITEM_COST: Record<IslandItem, (remaining: number) => number> = {
+  gold(remaining) {
+    let total = 0
+    for (let index = 1; index <= remaining; index += 1) {
+      total += Math.floor((index - 1) / 2) * 3 + (index % 2 === 1 ? 1 : 2)
+    }
+    return total
+  },
+  food: triangular,
+  fight: (remaining) => 2 * remaining * remaining + remaining,
+  breed: (remaining) => triangular(remaining) + 2 * remaining,
+  hatch: (remaining) => triangular(remaining) + 2 * remaining,
+  pvp: triangular,
+}
+
+/** Σ ITEM_COST[item](count) over the node's item counts. */
+function rawCost(items: IslandItem[], counts: number[]): number {
+  return items.reduce((total, item, index) => total + ITEM_COST[item](Math.max(0, counts[index])), 0)
+}
+
 /**
  * Gem cost at wait `w`:
  *   0 when nothing remains, null when the node has no known price, else
- *   ceil(price * sum(remaining_j(w)) / sum(count_j)).
+ *   ceil(price * raw(remaining_j(w)) / raw(count_j)).
+ *
+ * Verified 2026-11-25 against six in-game screenshots (node 4 of the live
+ * Equipment challenge at 35/44 → 7 gems, 36/44 → 6, 37/44 → 6; node 5 at
+ * 5/58 → 280, 6/58 → 278, 12/58 → 223). All six match exactly; the old linear
+ * model (`price * Σremaining / Σcount`) was off by 14–20× late in a node.
  */
 function gemCostAt(drip: NodeDrip, node: IslandLadderNode, waitMinutes: number): number | null {
   const remaining = remainingAt(drip, waitMinutes)
   const sumRemaining = remaining.reduce((total, value) => total + value, 0)
   if (sumRemaining === 0) return 0
   if (node.price === null) return null
-  return Math.ceil((node.price * sumRemaining) / drip.total)
+  const fullRaw = rawCost(drip.items, drip.counts)
+  if (fullRaw <= 0) return 0
+  const remainingRaw = rawCost(drip.items, remaining)
+  return Math.ceil((node.price * remainingRaw) / fullRaw)
 }
 
 /**
