@@ -18,6 +18,8 @@ from fakes import (
     FakeGuild,
     FakeMember,
     FakeMessage,
+    call,
+    make_ctx,
     run,
 )
 
@@ -463,3 +465,184 @@ def test_the_handlers_are_registered_discord_listeners(clean_db):
     assert getattr(AbsenceWatcher.on_message, "__cog_listener__", False)
     assert getattr(AbsenceWatcher.on_raw_message_delete, "__cog_listener__", False)
     assert getattr(AbsenceWatcher.on_raw_message_edit, "__cog_listener__", False)
+
+
+# ------------------------------------------------------------- server time zone
+#
+# ``guilds.timezone`` makes dated posts wall-clock days in that zone; the stored
+# window is still UTC. Unset or invalid values keep the old UTC behaviour.
+
+
+def test_a_dated_post_uses_the_server_time_zone(clean_db):
+    db = clean_db
+    seed_alias(db, 200, "sam")
+    configure_absence_channel(db, timezone="Asia/Kolkata")
+    seed_war(db)
+    bot, guild, absence = make_guild()
+    message = make_message(guild, absence, "sam 2099-06-15")
+
+    run(watcher().on_message(message))
+
+    entry = db.one("wars", channel_id=WAR_CHANNEL)["absent_list"][0]
+    # 15 Jun 00:00-23:59:59 IST -> 14 Jun 18:30Z .. 15 Jun 18:29:59Z.
+    assert entry["start"] == "2099-06-14T18:30:00+00:00"
+    assert entry["end"] == "2099-06-15T18:29:59+00:00"
+    assert "IST" in "\n".join(message.replies)
+
+
+def test_an_unset_or_invalid_server_time_zone_falls_back_to_utc(clean_db):
+    db = clean_db
+    seed_alias(db, 200, "sam")
+    seed_war(db)
+    bot, guild, absence = make_guild()
+
+    for stored in (None, "Mars/Olympus"):
+        configure_absence_channel(db, timezone=stored)
+        message = make_message(guild, absence, "sam 2099-06-15")
+        run(watcher().on_message(message))
+        entry = db.one("wars", channel_id=WAR_CHANNEL)["absent_list"][-1]
+        assert entry["start"] == "2099-06-15T00:00:00+00:00", stored
+        assert entry["end"] == "2099-06-15T23:59:59+00:00", stored
+
+
+# ----------------------------------------------------- time zone staff command
+
+
+def test_staff_can_set_show_and_reset_the_server_time_zone(clean_db):
+    db = clean_db
+    configure_absence_channel(db)
+    ctx = make_ctx(guild_id=GUILD, channel_id=ABSENCE_CHANNEL)
+    cog = watcher()
+
+    run(call(AbsenceWatcher.absence_group, cog, ctx, "timezone",
+             args="Asia/Kolkata"))
+    assert db.one("guilds", guild_id=GUILD)["timezone"] == "Asia/Kolkata"
+    assert "Asia/Kolkata" in ctx.texts[-1]
+
+    run(call(AbsenceWatcher.absence_group, cog, ctx, "timezone"))
+    assert "Asia/Kolkata" in ctx.texts[-1]
+
+    run(call(AbsenceWatcher.absence_group, cog, ctx, "timezone", args="off"))
+    assert db.one("guilds", guild_id=GUILD)["timezone"] is None
+    assert "UTC" in ctx.texts[-1]
+
+    run(call(AbsenceWatcher.absence_group, cog, ctx, "timezone"))
+    assert "UTC" in ctx.texts[-1]
+
+
+def test_a_new_time_zone_applies_to_the_next_absence_post(clean_db):
+    db = clean_db
+    seed_alias(db, 200, "sam")
+    configure_absence_channel(db)
+    seed_war(db)
+    bot, guild, absence = make_guild()
+    ctx = make_ctx(guild_id=GUILD, channel_id=ABSENCE_CHANNEL)
+    cog = watcher()
+
+    run(call(AbsenceWatcher.absence_group, cog, ctx, "timezone",
+             args="Asia/Kolkata"))
+    message = make_message(guild, absence, "sam 2099-06-15")
+    run(cog.on_message(message))
+
+    entry = db.one("wars", channel_id=WAR_CHANNEL)["absent_list"][0]
+    assert entry["start"] == "2099-06-14T18:30:00+00:00"
+    assert entry["end"] == "2099-06-15T18:29:59+00:00"
+
+
+def test_an_unknown_time_zone_is_refused_and_nothing_is_saved(clean_db):
+    db = clean_db
+    configure_absence_channel(db)
+    ctx = make_ctx(guild_id=GUILD, channel_id=ABSENCE_CHANNEL)
+
+    run(call(AbsenceWatcher.absence_group, watcher(), ctx, "timezone",
+             args="Mars/Olympus"))
+
+    assert db.one("guilds", guild_id=GUILD).get("timezone") is None
+    assert "IANA" in ctx.texts[-1]
+
+
+def test_the_time_zone_command_is_staff_only(clean_db):
+    db = clean_db
+    configure_absence_channel(db)
+    ctx = make_ctx(guild_id=GUILD, channel_id=ABSENCE_CHANNEL,
+                   administrator=False)
+
+    run(call(AbsenceWatcher.absence_group, watcher(), ctx, "timezone",
+             args="Asia/Kolkata"))
+
+    assert db.one("guilds", guild_id=GUILD).get("timezone") is None
+    assert "Staff only" in ctx.texts[-1]
+
+
+# ------------------------------------------------------- database failure paths
+
+
+class _BrokenTimezoneQuery:
+    """Chainable query proxy that fails only a guilds ``timezone`` read."""
+
+    def __init__(self, query):
+        self._query = query
+
+    def select(self, cols="*"):
+        if "timezone" in cols:
+            raise RuntimeError("timezone column unavailable")
+        return self._query.select(cols)
+
+    def __getattr__(self, name):
+        return getattr(self._query, name)
+
+
+class _BrokenTimezoneDB:
+    def __init__(self, db):
+        self._db = db
+
+    def table(self, name):
+        query = self._db.table(name)
+        return _BrokenTimezoneQuery(query) if name == "guilds" else query
+
+
+class _BrokenGuildsWriteDB:
+    def __init__(self, db):
+        self._db = db
+
+    def table(self, name):
+        if name == "guilds":
+            return _BrokenGuildsWriteQuery()
+        return self._db.table(name)
+
+
+class _BrokenGuildsWriteQuery:
+    def update(self, payload):
+        raise RuntimeError("guilds write blocked")
+
+
+def test_a_failed_timezone_read_falls_back_to_utc_without_raising(
+        clean_db, monkeypatch, capsys):
+    db = clean_db
+    seed_alias(db, 200, "sam")
+    configure_absence_channel(db)
+    seed_war(db)
+    bot, guild, absence = make_guild()
+    message = make_message(guild, absence, "sam 2099-06-15")
+    monkeypatch.setattr("cogs.absence.supabase", _BrokenTimezoneDB(db))
+
+    run(watcher().on_message(message))
+
+    entry = db.one("wars", channel_id=WAR_CHANNEL)["absent_list"][0]
+    assert entry["start"] == "2099-06-15T00:00:00+00:00"
+    assert "Absence timezone lookup failed" in capsys.readouterr().out
+
+
+def test_a_failed_timezone_save_is_printed_and_reported_not_raised(
+        clean_db, monkeypatch, capsys):
+    db = clean_db
+    configure_absence_channel(db)
+    ctx = make_ctx(guild_id=GUILD, channel_id=ABSENCE_CHANNEL)
+    monkeypatch.setattr("cogs.absence.supabase", _BrokenGuildsWriteDB(db))
+
+    run(call(AbsenceWatcher.absence_group, watcher(), ctx, "timezone",
+             args="Asia/Kolkata"))
+
+    assert db.one("guilds", guild_id=GUILD).get("timezone") is None
+    assert "Couldn't save" in ctx.texts[-1]
+    assert "Absence timezone save failed" in capsys.readouterr().out

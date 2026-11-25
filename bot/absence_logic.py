@@ -21,13 +21,16 @@ entry is pruned from the war row.
 Everything here is dependency-free so the bot tests can exercise it offline.
 Dates without a year resolve to the next reasonable year (an absence starting
 more than ~6 months in the past rolls to next year), and a missing time means
-the whole day. All periods are UTC, matching the war clock.
+the whole day. Dates are wall-clock dates in the server's configured time zone
+(``guilds.timezone``); with no valid zone they are UTC as before. Periods are
+always stored as UTC timestamps, matching the war clock.
 """
 
 from __future__ import annotations
 
 import re
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone, tzinfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 UTC = timezone.utc
 MONTHS = {
@@ -59,6 +62,50 @@ _DATE_PATTERNS = [
 ]
 _MENTION_RE = re.compile(r"<@!?(\d+)>")
 _ALIAS_SPLIT_RE = re.compile(r"\s*(?:,|;|\band\b|&|/|\+)\s*", re.I)
+
+
+def resolve_timezone(name) -> tzinfo | None:
+    """The ``ZoneInfo`` for a valid IANA name, else ``None`` (no zone = UTC)."""
+    if name is None:
+        return None
+    text = str(name).strip()
+    if not text:
+        return None
+    try:
+        return ZoneInfo(text)
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        pass
+    # Staff type the name by hand, so accept a natural spelling such as
+    # ``asia/kolkata``; the database stores the canonical key.
+    wanted = text.lower()
+    try:
+        candidates = available_timezones()
+    except Exception:
+        return None
+    for candidate in sorted(candidates):
+        if candidate.lower() == wanted:
+            try:
+                return ZoneInfo(candidate)
+            except (ZoneInfoNotFoundError, ValueError, OSError):
+                return None
+    return None
+
+
+def _coerce_tz(value) -> tzinfo:
+    """A zone name or tzinfo as a usable zone; anything else is UTC."""
+    if value is None:
+        return UTC
+    if isinstance(value, tzinfo):
+        return value
+    return resolve_timezone(value) or UTC
+
+
+def _zone_label(dt: datetime, tz: tzinfo) -> str:
+    """Short label for a rendered time: ``IST``, ``UTC``, else the IANA key."""
+    name = dt.tzname()
+    if name and name not in ("UTC", "+00:00"):
+        return name
+    return getattr(tz, "key", None) or name or "UTC"
 
 
 def _parse_time(match) -> time | None:
@@ -133,8 +180,12 @@ def _find_date(text: str, now: datetime, start: int = 0):
     return best
 
 
-def _find_range(text: str, now: datetime):
-    """Locate the first date range: (start_index, end_index, start_dt, end_dt)."""
+def _find_range(text: str, now: datetime, tz: tzinfo = UTC):
+    """Locate the first date range: (start_index, end_index, start_dt, end_dt).
+
+    The parsed dates are wall-clock in ``tz``; both edges are converted to UTC so
+    the stored window keeps the war clock.
+    """
     found = _find_date(text, now)
     if not found:
         return None
@@ -145,9 +196,9 @@ def _find_range(text: str, now: datetime):
         second = _find_date(text, now, separator.end())
         if second:
             second_match, second_day, second_time = second
-            start_dt = datetime.combine(first_day, first_time or time(0, 0), UTC)
+            start_dt = datetime.combine(first_day, first_time or time(0, 0), tz)
             end_dt = datetime.combine(
-                second_day, second_time or time(23, 59, 59), UTC)
+                second_day, second_time or time(23, 59, 59), tz)
             if (end_dt < start_dt and second_match.groupdict().get("year") is None
                     and second_day.month < first_day.month):
                 # Genuine New-Year wrap (Dec -> Jan): the end date belongs to
@@ -155,15 +206,22 @@ def _find_range(text: str, now: datetime):
                 # leave it for the caller to report instead of stretching the
                 # absence a whole year.
                 end_dt = end_dt.replace(year=end_dt.year + 1)
-            return match.start(), second_match.end(), start_dt, end_dt
+            return (match.start(), second_match.end(),
+                    start_dt.astimezone(UTC), end_dt.astimezone(UTC))
     # A single date means "away that whole day".
-    start_dt = datetime.combine(first_day, time(0, 0), UTC)
-    end_dt = datetime.combine(first_day, time(23, 59, 59), UTC)
-    return match.start(), match.end(), start_dt, end_dt
+    start_dt = datetime.combine(first_day, time(0, 0), tz)
+    end_dt = datetime.combine(first_day, time(23, 59, 59), tz)
+    return (match.start(), match.end(),
+            start_dt.astimezone(UTC), end_dt.astimezone(UTC))
 
 
-def format_period(entry) -> str:
-    """Human period for an entry: ``19 Nov 00:00 → 21 Nov 22:00 UTC``."""
+def format_period(entry, tz=None) -> str:
+    """Human period for an entry: ``19 Nov 00:00 → 21 Nov 22:00 UTC``.
+
+    With ``tz`` the stored UTC window is rendered back in that zone (the label
+    becomes the zone abbreviation, e.g. ``IST``); without it the old UTC text is
+    unchanged.
+    """
     if not isinstance(entry, dict):
         return ""
     start, end = entry.get("start"), entry.get("end")
@@ -174,6 +232,17 @@ def format_period(entry) -> str:
         end_dt = to_datetime(end)
     except (TypeError, ValueError):
         return ""
+    if tz is not None:
+        zone = _coerce_tz(tz)
+        start_dt = start_dt.astimezone(zone)
+        end_dt = end_dt.astimezone(zone)
+        label = _zone_label(start_dt, zone)
+        if end_dt.hour == 23 and end_dt.minute == 59:
+            return f"{start_dt.strftime('%-d %b')} → {end_dt.strftime('%-d %b')} ({label})"
+        if start_dt.time() == time(0, 0):
+            return f"{start_dt.strftime('%-d %b')} → {end_dt.strftime('%-d %b %H:%M')} {label}"
+        return (f"{start_dt.strftime('%-d %b %H:%M')} → "
+                f"{end_dt.strftime('%-d %b %H:%M')} {label}")
     if end_dt.hour == 23 and end_dt.minute == 59:
         return f"{start_dt.strftime('%-d %b')} → {end_dt.strftime('%-d %b')} (UTC)"
     if start_dt.time() == time(0, 0):
@@ -290,22 +359,30 @@ def _split_aliases(text):
     return [part for part in _ALIAS_SPLIT_RE.split(text) if part.strip()]
 
 
-def parse_absence_message(text, aliases, now: datetime | None = None):
+def parse_absence_message(text, aliases, now: datetime | None = None, tz=None):
     """Parse one absence-channel message.
 
     Returns ``(entries, errors)``. Each line names one or more aliases and a
     date range; an unparsable line is reported in ``errors`` and skipped so one
     typo never drops the whole post. Aliases come from the guild's alias table,
     so a name containing spaces is matched whole and unknown names are refused.
+
+    ``tz`` is the server's zone (a ``tzinfo`` or IANA name). It decides the
+    wall-clock day an absence names; the stored ``start``/``end`` are always UTC.
+    With no zone (or an unknown one) dates are read in UTC exactly as before.
     """
     now = now or datetime.now(UTC)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=UTC)
+    zone = _coerce_tz(tz)
+    local_now = now.astimezone(zone)
     entries, errors = [], []
     for raw_line in (text or "").splitlines():
         line = raw_line.strip().lstrip("-*• ").strip()
         if not line:
             continue
         try:
-            found = _find_range(line, now)
+            found = _find_range(line, local_now, zone)
         except ValueError:
             # A date-shaped token that is not a real date ("31 Nov", "29 Feb"
             # in a non-leap year, "2026-13-01"): guide the player, never crash

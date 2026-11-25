@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections import defaultdict
+from datetime import datetime
 
 import discord
 from discord.ext import commands
@@ -31,17 +32,22 @@ from absence_logic import (
     merge_absence,
     parse_absence_message,
     prune_ended,
+    resolve_timezone,
 )
 from database import (
     check_premium_status,
     get_team_by_channel,
     get_team_players,
+    is_staff_member,
     supabase,
 )
 
 # How long the configured absence channel id is cached per guild. Watching a
 # busy server must not run a database read for every message it sees.
 CHANNEL_CACHE_TTL = 60
+# The server time zone is read once per absence post and cached like the
+# channel id, so a staff change reaches the next post almost immediately.
+TIMEZONE_CACHE_TTL = 60
 
 
 def _entry_dict(entry):
@@ -80,6 +86,8 @@ class AbsenceWatcher(commands.Cog):
         self.bot = bot
         # guild_id -> (monotonic fetch time, configured channel id or None)
         self._channel_cache = {}
+        # guild_id -> (monotonic fetch time, stored timezone name or None)
+        self._timezone_cache = {}
         self.locks = defaultdict(asyncio.Lock)
 
     # ------------------------------------------------------------ config
@@ -102,6 +110,103 @@ class AbsenceWatcher(commands.Cog):
             return None
         self._channel_cache[guild_id] = (now, channel_id)
         return channel_id
+
+    async def absence_timezone_row(self, guild_id):
+        """The guild's stored timezone setting as ``(ok, raw name or None)``.
+
+        Cached like the channel id. A failed read is never cached: the caller
+        falls back to UTC for this post and the next one retries the database.
+        """
+        now = time.monotonic()
+        cached = self._timezone_cache.get(guild_id)
+        if cached is not None and now - cached[0] < TIMEZONE_CACHE_TTL:
+            return True, cached[1]
+        try:
+            res = await asyncio.to_thread(
+                lambda: supabase.table("guilds")
+                .select("timezone")
+                .eq("guild_id", guild_id).limit(1).execute())
+            raw = res.data[0].get("timezone") if res.data else None
+        except Exception as e:
+            print(f"Absence timezone lookup failed for guild {guild_id}: {e}")
+            return False, None
+        self._timezone_cache[guild_id] = (now, raw)
+        return True, raw
+
+    async def guild_timezone(self, guild_id):
+        """The guild's zone as ``tzinfo``; ``None`` means UTC (unset/unreadable)."""
+        _ok, raw = await self.absence_timezone_row(guild_id)
+        # An unset or unrecognised stored value reads as UTC, like today.
+        return resolve_timezone(raw)
+
+    # ------------------------------------------------------------ staff command
+    @commands.command(name="absence")
+    @commands.guild_only()
+    async def absence_group(self, ctx, action: str = None, *, args: str = None):
+        """Absence settings. Usage: `!absence timezone [zone|off]`."""
+        if not await is_staff_member(ctx.author):
+            return await ctx.send("❌ Staff only.")
+        action = (action or "").lower()
+        if action in ("timezone", "tz"):
+            return await self.absence_timezone(ctx, args)
+        return await ctx.send(
+            "Usage:\n"
+            "`!absence timezone` — show this server's absence time zone.\n"
+            "`!absence timezone Asia/Kolkata` — set it.\n"
+            "`!absence timezone off` — go back to UTC.")
+
+    async def absence_timezone(self, ctx, args):
+        """Show or set the guild's absence time zone (staff only)."""
+        guild_id = ctx.guild.id
+        raw = (args or "").strip()
+        if not raw or raw.lower() in ("show", "status", "?"):
+            ok, stored = await self.absence_timezone_row(guild_id)
+            if not ok:
+                return await ctx.send(
+                    "❌ Couldn't read this server's time zone right now. "
+                    "Try again in a moment.")
+            if stored is None:
+                return await ctx.send(
+                    "🕒 Absence dates are read in **UTC** (no server time zone "
+                    "set).\nSet one with `!absence timezone Asia/Kolkata`.")
+            zone = resolve_timezone(stored)
+            if zone is None:
+                return await ctx.send(
+                    f"⚠️ The stored time zone `{stored}` isn't a valid IANA name, "
+                    "so absence dates are being read in **UTC**.\n"
+                    "Fix it with `!absence timezone Asia/Kolkata`, or reset it "
+                    "with `!absence timezone off`.")
+            local = datetime.now(zone).strftime("%H:%M")
+            return await ctx.send(
+                f"🕒 Absence dates are read in **{zone.key}** "
+                f"(it is {local} there now).\n"
+                "Change it with `!absence timezone <IANA name>`; reset with "
+                "`!absence timezone off`.")
+        value = (None if raw.lower() in ("off", "none", "utc", "reset", "clear")
+                 else raw)
+        if value is not None:
+            zone = resolve_timezone(value)
+            if zone is None:
+                return await ctx.send(
+                    f"❌ `{value[:60]}` isn't a known IANA time zone.\n"
+                    "Use a name like `Asia/Kolkata`, `Europe/London` or "
+                    "`America/New_York`; `!absence timezone off` returns to UTC.")
+            value = zone.key
+        try:
+            await asyncio.to_thread(
+                lambda: supabase.table("guilds").update({"timezone": value})
+                .eq("guild_id", guild_id).execute())
+        except Exception as e:
+            print(f"Absence timezone save failed for guild {guild_id}: {e}")
+            return await ctx.send(
+                "❌ Couldn't save the time zone right now. Try again in a moment.")
+        # Apply at once: the next absence post re-reads the setting.
+        self._timezone_cache.pop(guild_id, None)
+        if value is None:
+            return await ctx.send("✅ Absence dates are back to **UTC**.")
+        return await ctx.send(
+            f"✅ Absence dates for this server are now read in **{value}**. "
+            "New posts use it; stored absences keep their saved UTC window.")
 
     # ------------------------------------------------------------ messages
     @commands.Cog.listener()
@@ -163,7 +268,8 @@ class AbsenceWatcher(commands.Cog):
 
     async def _apply_post(self, guild_id, content, message_id, guild=None):
         aliases = await self._aliases(guild_id)
-        entries, errors = parse_absence_message(content, aliases)
+        tz = await self.guild_timezone(guild_id)
+        entries, errors = parse_absence_message(content, aliases, tz=tz)
         for entry in entries:
             entry["message_id"] = message_id
         wars, failed = 0, False
@@ -174,6 +280,7 @@ class AbsenceWatcher(commands.Cog):
             "errors": errors,
             "wars": wars,
             "failed": failed,
+            "timezone": tz,
         }
 
     async def _aliases(self, guild_id):
@@ -362,7 +469,8 @@ class AbsenceWatcher(commands.Cog):
                     name = discord.utils.escape_mentions(
                         str(entry.get("name") or "?"))
                     lines.append(
-                        f"🏖️ Excused **{name}**: {format_period(entry)}")
+                        f"🏖️ Excused **{name}**: "
+                        f"{format_period(entry, result.get('timezone'))}")
             else:
                 lines.append(
                     "ℹ️ No active war for your team right now (or you're not on "

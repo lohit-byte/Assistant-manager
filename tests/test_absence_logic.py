@@ -8,6 +8,7 @@ guidance for anything that cannot be read.
 """
 
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -19,9 +20,11 @@ from absence_logic import (
     parse_absence_message,
     prune_ended,
     remove_absence,
+    resolve_timezone,
 )
 
 NOW = datetime(2026, 11, 19, 12, 0, tzinfo=timezone.utc)
+IST = ZoneInfo("Asia/Kolkata")
 
 ALIASES = [
     {"alias_name": "sam", "discord_id": 200},
@@ -371,3 +374,60 @@ def test_entry_identity_prefers_id_then_name():
     assert entry_identity({"name": "Sam"}) == ("name", "sam")
     assert entry_identity(None, name="Sam") == ("name", "sam")
     assert entry_identity(None, discord_id=201) == ("id", "201")
+
+
+# ------------------------------------------------------------- server time zone
+#
+# ``guilds.timezone`` decides the wall-clock day a dated post names. The window
+# is still stored as UTC, so the war clock never moves.
+
+
+def test_a_dated_absence_is_the_wall_clock_day_in_the_server_time_zone():
+    entries, errors = parse_absence_message("sam 5 Dec", ALIASES, NOW, tz=IST)
+
+    assert errors == []
+    # 5 Dec 00:00-23:59:59 IST -> 4 Dec 18:30Z .. 5 Dec 18:29:59Z.
+    assert entries[0]["start"] == "2026-12-04T18:30:00+00:00"
+    assert entries[0]["end"] == "2026-12-05T18:29:59+00:00"
+
+
+def test_timed_ranges_are_converted_from_the_server_time_zone_to_utc():
+    entries, errors = parse_absence_message(
+        "sam 5 Dec 09:00 - 7 Dec 18:00", ALIASES, NOW, tz=IST)
+
+    assert errors == []
+    assert entries[0]["start"] == "2026-12-05T03:30:00+00:00"
+    assert entries[0]["end"] == "2026-12-07T12:30:00+00:00"
+
+
+def test_new_year_wrap_is_resolved_in_the_server_time_zone():
+    entries, errors = parse_absence_message(
+        "sam Dec 30 - Jan 2", ALIASES, NOW, tz=IST)
+
+    assert errors == []
+    assert entries[0]["start"] == "2026-12-29T18:30:00+00:00"
+    assert entries[0]["end"] == "2027-01-02T18:29:59+00:00"
+
+
+def test_an_unset_time_zone_still_reads_dates_as_utc():
+    for kwargs in ({}, {"tz": None}, {"tz": "Nowhere/Invalid"}):
+        entries, errors = parse_absence_message(
+            "sam 25 Dec", ALIASES, NOW, **kwargs)
+        assert errors == [], kwargs
+        assert entries[0]["start"] == "2026-12-25T00:00:00+00:00", kwargs
+        assert entries[0]["end"] == "2026-12-25T23:59:59+00:00", kwargs
+
+
+def test_resolve_timezone_accepts_iana_names_and_rejects_unknown_ones():
+    zone = resolve_timezone("Asia/Kolkata")
+    assert zone is not None and zone.key == "Asia/Kolkata"
+    # Staff type the name by hand, so a natural spelling is accepted too.
+    assert resolve_timezone("asia/kolkata").key == "Asia/Kolkata"
+    for bad in (None, "", "   ", "Mars/Olympus", "Asia/Nowhere"):
+        assert resolve_timezone(bad) is None, bad
+
+
+def test_format_period_renders_in_the_server_time_zone():
+    entries, _ = parse_absence_message("sam 5 Dec", ALIASES, NOW, tz=IST)
+
+    assert format_period(entries[0], IST) == "5 Dec → 5 Dec (IST)"

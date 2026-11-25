@@ -1,10 +1,11 @@
 import discord
 from discord.ext import commands, tasks
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import asyncio
 import math
 import os
 from database import supabase
+from pass_logic import ACTIVE_KINDS, compact_discord_id
 
 # Set DASHBOARD_URL in the bot environment (e.g. https://<your-app>.vercel.app).
 # When unset the messages simply omit the link instead of pointing at a wrong site.
@@ -39,13 +40,71 @@ def _when(moment: datetime) -> str:
     return f"<t:{int(moment.timestamp())}:F> (<t:{int(moment.timestamp())}:R>)"
 
 
+def player_link(label: str) -> str:
+    """Deep-link a player reminder to the page where a pass is renewed."""
+    if not DASHBOARD_URL:
+        return label
+    return f"[{label}]({DASHBOARD_URL}/player)"
+
+
+# A Player Pass gets one reminder, three days before it ends.
+PASS_REMINDER_WINDOW = timedelta(days=3)
+
+
+def passes_due_for_reminder(rows, now: datetime) -> list:
+    """Active passes ending within three days that have not been reminded yet.
+
+    The marker lives on the row (``reminded_at``), so a restart or a second
+    sweep can never send the same reminder twice. A malformed row is skipped
+    rather than aborting the sweep for everyone else.
+    """
+    due = []
+    for row in rows or []:
+        if row.get("reminded_at"):
+            continue
+        if row.get("status") != "active":
+            continue
+        if row.get("kind") not in ACTIVE_KINDS:
+            continue
+        try:
+            expires = to_utc(row.get("expires_at"))
+        except (TypeError, ValueError):
+            continue
+        if not expires:
+            continue
+        remaining = expires - now
+        if timedelta(0) < remaining <= PASS_REMINDER_WINDOW:
+            due.append(row)
+    return due
+
+
+def pass_reminder_embed(row, now: datetime) -> discord.Embed:
+    expires = to_utc(row.get("expires_at"))
+    seconds_left = max(0, (expires - now).total_seconds())
+    days_left = max(1, math.ceil(seconds_left / 86400))
+    day_label = "day" if days_left == 1 else "days"
+    return discord.Embed(
+        title=f"⏳ Player Pass ends in {days_left} {day_label}",
+        description=(
+            f"Your Player Pass ends on {_when(expires)}.\n"
+            "After that, players' maze and island alerts and player commands pause.\n"
+            "Your saved plans, alerts and settings are kept — nothing is deleted.\n"
+            f"{player_link('Renew on the dashboard')} to keep alerts without a gap."
+        ),
+        color=discord.Color.orange(),
+    )
+
+
 class BillingManager(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.check_expirations.start()
+        # The Player Pass reminder loop is started from bot/main.py on_ready with
+        # the rest of the background work, so it runs once the bot is ready.
 
     def cog_unload(self):
         self.check_expirations.cancel()
+        self.check_pass_expirations.cancel()
 
     @tasks.loop(hours=12)
     async def check_expirations(self):
@@ -277,6 +336,60 @@ class BillingManager(commands.Cog):
     @check_expirations.before_loop
     async def before_check(self):
         await self.bot.wait_until_ready()
+
+    # ------------------------------------------------- Player Pass reminders
+    @tasks.loop(hours=6)
+    async def check_pass_expirations(self):
+        await self.bot.wait_until_ready()
+        await self.remind_expiring_passes()
+
+    @check_pass_expirations.before_loop
+    async def before_pass_check(self):
+        await self.bot.wait_until_ready()
+
+    async def remind_expiring_passes(self, now=None):
+        """DM every pass holder whose pass ends within three days, once.
+
+        Marking is best-effort and per row: a failed DM is one printed line and
+        leaves ``reminded_at`` unset, so the next sweep retries it.
+        """
+        now = now or datetime.now(timezone.utc)
+        try:
+            res = await asyncio.to_thread(
+                supabase.table("player_passes").select("*").eq("status", "active").execute
+            )
+        except Exception as e:
+            print(f"Error in player pass reminder loop: {e}")
+            return
+
+        for row in passes_due_for_reminder(res.data, now):
+            await self._remind_one_pass(row, now)
+
+    async def _remind_one_pass(self, row, now):
+        discord_id = compact_discord_id(row.get("discord_id"))
+        if discord_id is None:
+            return
+
+        try:
+            user = self.bot.get_user(discord_id)
+            if user is None:
+                user = await self.bot.fetch_user(discord_id)
+            await user.send(embed=pass_reminder_embed(row, now))
+        except Exception as e:
+            print(f"Player pass reminder DM failed for {discord_id}: {e}")
+            return
+
+        try:
+            await asyncio.to_thread(
+                supabase.table("player_passes")
+                .update({"reminded_at": datetime.now(timezone.utc).isoformat()})
+                .eq("id", row.get("id"))
+                .execute
+            )
+        except Exception as e:
+            # The DM went out; only the marker failed. The next sweep would
+            # retry the reminder, which is the safer side of this trade.
+            print(f"Player pass reminder marker failed for {discord_id}: {e}")
 
 
 async def setup(bot):

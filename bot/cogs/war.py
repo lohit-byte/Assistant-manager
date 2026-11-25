@@ -879,10 +879,15 @@ def apply_attack(war, alias, delta, required, player_names=None):
     return counts, missing
 
 
-def log_attack(guild_id, channel_id, war_start, discord_id, alias, delta, source="self"):
-    """Insert one signed attack report into ``war_logs`` (never raises)."""
+def log_attack(guild_id, channel_id, war_start, discord_id, alias, delta, source="self",
+               message_id=None):
+    """Insert one signed attack report into ``war_logs`` (never raises).
+
+    ``message_id`` is the Discord message that carried the self-report; storing
+    it lets staff undo the report (❌) even after a bot restart wipes memory.
+    """
     try:
-        supabase.table("war_logs").insert({
+        row = {
             "guild_id": guild_id,
             "channel_id": channel_id,
             "war_start": war_start,
@@ -890,7 +895,10 @@ def log_attack(guild_id, channel_id, war_start, discord_id, alias, delta, source
             "player_name": (alias or "").strip().lower(),
             "attacks": int(delta),
             "source": source,
-        }).execute()
+        }
+        if message_id is not None:
+            row["message_id"] = int(message_id)
+        supabase.table("war_logs").insert(row).execute()
     except Exception as e:
         print(f"Failed to log war attack: {e}")
 
@@ -901,6 +909,70 @@ async def _log_attack_safely(*args, **kwargs):
         await asyncio.to_thread(log_attack, *args, **kwargs)
     except Exception as e:
         print(f"Failed to log war attack: {e}")
+
+
+def _war_start_matches(stored, current):
+    """True when a stored war clock is the current one (NULL means "unknown").
+
+    ``stored`` may be the raw column value from Postgres or the value carried by
+    an in-memory entry; the comparison is timezone-aware so ``Z`` and
+    ``+00:00`` spellings of the same instant still match.
+    """
+    if stored is None:
+        return True
+    try:
+        stored = stored if isinstance(stored, datetime) else to_utc(stored)
+        current = current if isinstance(current, datetime) else to_utc(current)
+    except (TypeError, ValueError):
+        return False
+    return stored is not None and stored == current
+
+
+def _load_persisted_undo_entry(message_id):
+    """Rebuild a ``done_replies`` entry from war_logs after a restart.
+
+    The report's message id is stored with its self-report row, so the newest
+    row carrying that id is the report staff want to undo. Returns ``None``
+    (i.e. behaves like "no undo") when the row is missing or the database read
+    fails — this helper never raises.
+    """
+    try:
+        res = (supabase.table("war_logs")
+               .select("player_name, discord_id, war_start, source")
+               .eq("message_id", message_id)
+               .order("created_at", desc=True)
+               .limit(1)
+               .execute())
+        rows = res.data or []
+        if not rows:
+            return None
+        row = rows[0]
+        name = (row.get("player_name") or "").strip().lower()
+        if not name:
+            return None
+        return {
+            "name": name,
+            "id": row.get("discord_id"),
+            "war_start": row.get("war_start"),
+        }
+    except Exception as e:
+        print(f"Failed to load the persisted war undo: {e}")
+        return None
+
+
+def _clear_persisted_undo_marker(message_id):
+    """Forget the stored report marker so a second ❌ cannot undo twice.
+
+    Never raises: a failed clear leaves the marker in place, which at worst
+    costs one extra undo attempt, never a broken reaction handler.
+    """
+    try:
+        (supabase.table("war_logs")
+         .update({"message_id": None})
+         .eq("message_id", message_id)
+         .execute())
+    except Exception as e:
+        print(f"Failed to clear the persisted war undo: {e}")
 
 
 class CustomAttackModal(discord.ui.Modal, title="How many attacks?"):
@@ -3603,7 +3675,7 @@ class WarTracker(commands.Cog):
             await _log_attack_safely(
                 message.guild.id, message.channel.id,
                 war.get("war_start"), message.author.id, my_alias,
-                log_delta, "self",
+                log_delta, "self", message_id=message.id,
             )
         completed = required > 0 and total >= required
         return my_alias, total, required, completed, was_missing
@@ -3714,7 +3786,12 @@ class WarTracker(commands.Cog):
     async def _undo_attack_report(self, payload):
         """A staff ❌ on a report undoes it (a wrong completion goes back missing)."""
         entry = self.done_replies.get(payload.message_id)
-        if not entry: return
+        if not entry:
+            # A restart wipes memory: the self-report war_logs row still carries
+            # the message id, so rebuild the entry from there (never raises).
+            entry = await asyncio.to_thread(
+                _load_persisted_undo_entry, payload.message_id)
+            if not entry: return
         if isinstance(entry, str):
             # Entries from before the stored-shape change are plain names.
             entry = {"name": entry}
@@ -3728,8 +3805,7 @@ class WarTracker(commands.Cog):
         async with self.locks[payload.channel_id]:
             war = await get_war(payload.channel_id, payload.guild_id)
             if not war or not war.get("is_active"): return
-            entry_war_start = entry.get("war_start")
-            if entry_war_start is not None and entry_war_start != war.get("war_start"):
+            if not _war_start_matches(entry.get("war_start"), war.get("war_start")):
                 # A new war owns this channel now; leave the old reply alone.
                 self.done_replies.pop(payload.message_id, None)
                 return
@@ -3758,6 +3834,8 @@ class WarTracker(commands.Cog):
                     )
 
         self.done_replies.pop(payload.message_id, None)
+        # Clear the persisted marker so a second ❌ on the same report is a no-op.
+        await asyncio.to_thread(_clear_persisted_undo_marker, payload.message_id)
         channel = self.bot.get_channel(payload.channel_id)
         if channel: await channel.send(f"↩️ **{name}** re-added to missing by {reactor.display_name}.")
 

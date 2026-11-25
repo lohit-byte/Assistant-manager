@@ -203,6 +203,13 @@ async def on_ready():
     # Role changes made from the dashboard are picked up within one interval.
     bot.loop.create_task(_member_sync_loop())
 
+    # Player Pass expiry reminders: one DM per pass, three days before it ends.
+    # Started here with the other background work so it runs exactly once and
+    # only after the bot is ready; the reminder itself is idempotent in the DB.
+    billing = bot.get_cog("BillingManager")
+    if billing is not None and not billing.check_pass_expirations.is_running():
+        billing.check_pass_expirations.start()
+
     # Singleton status row for the dashboard's bot panel (best effort, 60s). on_ready can fire
     # again after a reconnect, so only start the writer when no live task exists.
     if bot._heartbeat_task is None or bot._heartbeat_task.done():
