@@ -1,10 +1,13 @@
 /**
- * Pure Race helpers shared by the race page and its tests.
+ * Pure Race helpers shared by the race page and its tests, plus the Overview
+ * activity-feed read.
  *
- * No React, no Supabase, no I/O: everything here is deterministic so it can be
- * unit tested with node:test (the page imports these directly).
+ * The helpers are deterministic so they can be unit tested with node:test; the
+ * only I/O is listRaceEvents, which returns [] instead of throwing (the
+ * race_events table may not exist until the SQL is applied).
  */
-import type { RaceSheetNode, RaceState } from './types.ts'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import type { RaceEvent, RaceSheetNode, RaceState } from './types.ts'
 
 /** Race laps are always five nodes long; node numbers are 1..5. */
 export const NODES_PER_LAP = 5
@@ -107,5 +110,34 @@ export function visibleRaceTeams<T extends { id: number | string }>(
   if (isStaff) return teams
   const captainIds = new Set(captainTeamIds.map(Number))
   return teams.filter((team) => captainIds.has(Number(team.id)))
+}
+
+/** The Overview race feed size: compact, latest first. */
+export const RACE_FEED_LIMIT = 8
+
+/**
+ * The latest human-facing Race commands for the guild, newest first.
+ *
+ * Never throws: the bot's race_events table may not exist yet (the migration is
+ * pasted by hand), so a database error becomes an empty feed rather than a
+ * broken Overview.
+ */
+export async function listRaceEvents(
+  supabase: SupabaseClient,
+  guildId: string,
+  limit: number = RACE_FEED_LIMIT,
+): Promise<RaceEvent[]> {
+  try {
+    const { data, error } = await supabase
+      .from('race_events')
+      .select('*')
+      .eq('guild_id', guildId)
+      .order('created_at', { ascending: false })
+      .limit(limit)
+    if (error) return []
+    return ((data as RaceEvent[] | null) ?? [])
+  } catch {
+    return []
+  }
 }
 

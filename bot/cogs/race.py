@@ -546,6 +546,61 @@ async def delete_race_pings(row_ids):
     await asyncio.to_thread(_delete)
 
 
+# ------------------------------------------------------------- activity feed
+
+FEED_COMMAND_MAX = 200
+FEED_REPLY_MAX = 400
+
+
+def _feed_text(value, limit):
+    """One line of feed text: whitespace (newlines included) collapsed and capped."""
+    return " ".join(str(value or "").split())[:max(0, int(limit))]
+
+
+def typed_command(ctx):
+    """The message the player typed, bot prefix stripped (capped for the feed)."""
+    content = str(getattr(getattr(ctx, "message", None), "content", "") or "").strip()
+    prefix = getattr(ctx, "prefix", None)
+    if prefix and content.startswith(prefix):
+        content = content[len(prefix):]
+    elif content.startswith("!"):
+        content = content[1:]
+    return _feed_text(content, FEED_COMMAND_MAX)
+
+
+async def log_race_event(ctx, *, command=None, reply=None):
+    """Append one human-facing race command to the dashboard feed.
+
+    Best effort by design: a missing race_events table (SQL not applied yet) or a
+    network error must never break the command that is being answered.
+    """
+    guild = getattr(ctx, "guild", None)
+    channel = getattr(ctx, "channel", None)
+    if guild is None or channel is None:
+        return
+    author = getattr(ctx, "author", None)
+    try:
+        discord_id = int(getattr(author, "id", 0) or 0) or None
+    except (TypeError, ValueError):
+        discord_id = None
+    player_name = _feed_text(
+        getattr(author, "display_name", None) or author or "Unknown", FEED_COMMAND_MAX)
+    payload = {
+        "guild_id": int(guild.id),
+        "channel_id": int(channel.id),
+        "discord_id": discord_id,
+        "player_name": player_name or "Unknown",
+        "command": _feed_text(
+            command if command is not None else typed_command(ctx), FEED_COMMAND_MAX),
+        "reply": _feed_text(reply, FEED_REPLY_MAX) or None,
+    }
+    try:
+        await asyncio.to_thread(
+            lambda: supabase.table("race_events").insert(payload).execute())
+    except Exception as e:
+        print(f"Race feed log failed: {e}")
+
+
 # ------------------------------------------------------------------- the cog
 
 
@@ -610,6 +665,12 @@ class RaceTracker(commands.Cog):
 
     async def _state(self, ctx):
         return await get_race_state(ctx.guild.id, ctx.channel.id)
+
+    async def _say(self, ctx, text, *, feed=False):
+        """Send one command reply; ``feed=True`` also logs it to the dashboard feed."""
+        await ctx.send(text)
+        if feed:
+            await log_race_event(ctx, command=typed_command(ctx), reply=text)
 
     # ----------------------------------------------------------------- status
 
@@ -1084,7 +1145,7 @@ class RaceTracker(commands.Cog):
                    f"JE: {patch.get('je_task') or '\u2014'}.")
         if not tasks:
             summary += " No sheet tasks found; set them with !race set task."
-        await ctx.send(summary)
+        await self._say(ctx, summary, feed=True)
 
     async def _resolve_node_tasks(self, guild_id, sheet_name, key):
         if sheet_name:
@@ -1114,7 +1175,7 @@ class RaceTracker(commands.Cog):
             if value is None or value < 0:
                 return await ctx.send("Usage: !race set dyp <n> (e.g. 15, 1.5K).")
             await save_race_state(ctx.guild.id, ctx.channel.id, {"dyp_target": value})
-            return await ctx.send(f"\u2705 DYP target set to {value}.")
+            return await self._say(ctx, f"\u2705 DYP target set to {value}.", feed=True)
         if subaction == "progress":
             target = int(state_value(state, "dyp_target") or 0)
             if target <= 0:
@@ -1126,12 +1187,12 @@ class RaceTracker(commands.Cog):
             after = max(0, min(int(value), target))
             await save_race_state(ctx.guild.id, ctx.channel.id, {"dyp_progress": after})
             await self._maybe_announce_progress(ctx, state, before, after)
-            return await ctx.send(f"\u2705 DYP progress set to {after}/{target}.")
+            return await self._say(ctx, f"\u2705 DYP progress set to {after}/{target}.", feed=True)
         if subaction == "task":
             if not raw:
                 return await ctx.send("Usage: !race set task <text>.")
             await save_race_state(ctx.guild.id, ctx.channel.id, {"dyp_task": raw})
-            return await ctx.send("\u2705 DYP task updated.")
+            return await self._say(ctx, "\u2705 DYP task updated.", feed=True)
         if subaction == "node":
             parsed = parse_node_ref(raw)
             if parsed is None:
@@ -1140,7 +1201,7 @@ class RaceTracker(commands.Cog):
             await save_race_state(ctx.guild.id, ctx.channel.id, {
                 "lap": lap, "node": node, "is_active": True,
                 "node_started_at": _now_iso()})
-            return await ctx.send(f"\u2705 Jumped to node {node_key(lap, node)}.")
+            return await self._say(ctx, f"\u2705 Jumped to node {node_key(lap, node)}.", feed=True)
         await ctx.send("Usage: !race set dyp|progress|task|node <value>.")
 
     async def cmd_clear(self, ctx):
@@ -1148,7 +1209,7 @@ class RaceTracker(commands.Cog):
         if not state:
             return await ctx.send("\u2139\ufe0f No race is set up in this channel yet.")
         await save_race_state(ctx.guild.id, ctx.channel.id, {"ping_enabled": False})
-        return await ctx.send("\U0001f507 Pings stopped for this node (lap/node kept).")
+        return await self._say(ctx, "\U0001f507 Pings stopped for this node (lap/node kept).", feed=True)
 
     async def cmd_ping(self, ctx):
         state = await self._state(ctx)
@@ -1159,7 +1220,7 @@ class RaceTracker(commands.Cog):
         picked = await self._dyp_ping(ctx.guild, ctx.channel, state, force=True)
         if not picked:
             return await ctx.send("\u2139\ufe0f No pending players to ping right now.")
-        return await ctx.send(f"\U0001f4e3 DYP ping sent to {len(picked)} player(s).")
+        return await self._say(ctx, f"\U0001f4e3 DYP ping sent to {len(picked)} player(s).", feed=True)
 
     def _announce_once(self, channel_id, key):
         token = (int(channel_id), str(key))
@@ -1190,9 +1251,11 @@ class RaceTracker(commands.Cog):
             return await ctx.send("\u2139\ufe0f No race is set up in this channel yet.")
         contributors = [str(x) for x in (state_value(state, "dyp_contributors") or [])]
         if str(ctx.author.id) in contributors:
-            return await ctx.send(
+            return await self._say(
+                ctx,
                 f"\u2705 You are already counted for this node "
-                f"({state_value(state, 'dyp_progress')}/{state_value(state, 'dyp_target')}).")
+                f"({state_value(state, 'dyp_progress')}/{state_value(state, 'dyp_target')}).",
+                feed=True)
         contributors.append(str(ctx.author.id))
         target = int(state_value(state, "dyp_target") or 0)
         before = int(state_value(state, "dyp_progress") or 0)
@@ -1201,9 +1264,11 @@ class RaceTracker(commands.Cog):
             "dyp_contributors": contributors, "dyp_progress": after})
         await self._maybe_announce_progress(ctx, state, before, after)
         pending = max(target - after, 0) if target > 0 else 0
-        return await ctx.send(
+        return await self._say(
+            ctx,
             f"\u2705 {ctx.author.mention} counted for DYP \u2014 {after}/{target}. "
-            f"{pending} still pending.")
+            f"{pending} still pending.",
+            feed=True)
 
     @commands.group(name="ofa", invoke_without_command=True)
     @commands.guild_only()
@@ -1223,7 +1288,7 @@ class RaceTracker(commands.Cog):
         if not is_staff and str(holder) != str(ctx.author.id):
             return await ctx.send("\u274c Only staff or the OFA holder can mark it done.")
         await save_race_state(ctx.guild.id, ctx.channel.id, {"ofa_done": True})
-        return await ctx.send("\u2705 OFA marked done for this node.")
+        return await self._say(ctx, "\u2705 OFA marked done for this node.", feed=True)
 
     @commands.group(name="je", invoke_without_command=True)
     @commands.guild_only()
@@ -1236,13 +1301,13 @@ class RaceTracker(commands.Cog):
         action = (action or "").lower()
         if action == "done":
             await save_race_state(ctx.guild.id, ctx.channel.id, {"je_done": True})
-            return await ctx.send("\u2705 JE marked done for this node.")
+            return await self._say(ctx, "\u2705 JE marked done for this node.", feed=True)
         if action == "progress":
             raw = (args or "").strip()
             if not raw:
                 return await ctx.send("Usage: !je progress <n>.")
             await save_race_state(ctx.guild.id, ctx.channel.id, {"je_progress": raw})
-            return await ctx.send(f"\u2705 JE progress set to {raw}.")
+            return await self._say(ctx, f"\u2705 JE progress set to {raw}.", feed=True)
         await ctx.send("Usage: !je done or !je progress <n>.")
 
     @commands.command(name="ignore")
@@ -1266,8 +1331,9 @@ class RaceTracker(commands.Cog):
         except Exception as e:
             print(f"Race ignore write failed: {e}")
             return await ctx.send("\u274c Could not save that ignore right now.")
-        return await ctx.send(
-            f"\U0001f507 {ctx.author.mention} muted for {ignore_label(seconds)}.")
+        return await self._say(
+            ctx, f"\U0001f507 {ctx.author.mention} muted for {ignore_label(seconds)}.",
+            feed=True)
 
     @commands.command(name="unignore")
     @commands.guild_only()
@@ -1284,7 +1350,7 @@ class RaceTracker(commands.Cog):
         except Exception as e:
             print(f"Race unignore failed: {e}")
             return await ctx.send("\u274c Could not clear that ignore right now.")
-        return await ctx.send(f"\U0001f50a {ctx.author.mention} unmuted.")
+        return await self._say(ctx, f"\U0001f50a {ctx.author.mention} unmuted.", feed=True)
 
 
 async def setup(bot):

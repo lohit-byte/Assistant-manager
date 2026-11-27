@@ -8,7 +8,8 @@ import type { AttendanceRow, AttendanceStatus, AttendanceSummary } from '@/lib/a
 import type { MazeMoment } from '@/lib/format'
 import { formatDuration } from '@/lib/format'
 import type { AttackProgress } from '@/lib/overview'
-import type { Warning } from '@/lib/types'
+import type { RaceEvent, Warning } from '@/lib/types'
+import { RACE_FEED_LIMIT } from '@/lib/race'
 import { useNow } from '@/lib/hooks'
 import { RollingClock } from '@/components/rolling-clock'
 
@@ -20,6 +21,14 @@ function pad(value: number): string {
 
 function wallClock(ms: number): string {
   const date = new Date(ms)
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+/** HH:MM in the viewer's local timezone from a Supabase timestamp. */
+function feedTime(value: string | null): string {
+  if (!value) return '\u2014'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '\u2014'
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
@@ -625,6 +634,85 @@ export function RosterCard({
             {blacklisted ? 'Yes' : 'No'}
           </span>
         </div>
+      </div>
+    </Card>
+  )
+}
+
+/* -------------------------------------------------------------- race feed */
+
+/**
+ * The Overview "Race channel" table: the latest human-facing commands this
+ * guild's bot answered, newest first. Rendered by the page under the war and
+ * roster cards. Nothing is drawn until a real row exists, so a server with no
+ * race activity (or before the SQL is pasted into Supabase) sees no empty card.
+ */
+export function RaceFeed({ guildId, events }: { guildId: string; events: RaceEvent[] }) {
+  if (events.length === 0) return null
+  const rows = events.slice(0, RACE_FEED_LIMIT)
+  return (
+    <Card className="d2-pad mt-3.5" delay={360}>
+      <SectionHead
+        title="Race channel"
+        meta="Latest race activity"
+        right={
+          <Link href={`/dashboard/${guildId}/race`} className="d2-btn d2-btn--sm d2-btn--quiet">
+            Open race
+            <ChevronRight size={14} strokeWidth={1.7} aria-hidden />
+          </Link>
+        }
+      />
+      <div className="mt-2 overflow-x-auto">
+        <table className="w-full min-w-[520px] table-fixed border-collapse text-left">
+          <thead>
+            <tr className="mono-label">
+              <th scope="col" className="w-[28%] pb-2 font-medium">
+                Player
+              </th>
+              <th scope="col" className="w-[62px] pb-2 font-medium">
+                Time
+              </th>
+              <th scope="col" className="w-[34%] pb-2 font-medium">
+                Command
+              </th>
+              <th scope="col" className="pb-2 font-medium">
+                Reply
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((event) => (
+              <tr key={event.id} className="border-t border-white/[0.07]">
+                <td className="py-2 pr-3">
+                  <span className="block truncate text-[12.5px] text-slate-200">
+                    {event.player_name}
+                  </span>
+                </td>
+                <td className="py-2 pr-3">
+                  <span className="data-mono block text-[11px] text-slate-500">
+                    {feedTime(event.created_at)}
+                  </span>
+                </td>
+                <td className="py-2 pr-3">
+                  <code
+                    className="well block truncate rounded-sm px-1.5 py-0.5 font-mono text-[10.5px] text-slate-300"
+                    title={event.command}
+                  >
+                    {event.command}
+                  </code>
+                </td>
+                <td className="py-2">
+                  <span
+                    className="block truncate text-[11.5px] text-slate-500"
+                    title={event.reply ?? undefined}
+                  >
+                    {event.reply ?? '\u2014'}
+                  </span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </Card>
   )

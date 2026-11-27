@@ -253,3 +253,19 @@ export interface RacePing {
   requested_by: string | null
   created_at: string | null
 }
+
+/**
+ * One human-facing Race command the bot answered, newest first on the Overview
+ * feed. `command` is the message the player typed with the bot prefix stripped;
+ * `reply` is the bot's reply text (newlines collapsed, capped by the bot).
+ */
+export interface RaceEvent {
+  id: number
+  guild_id: string
+  channel_id: string | null
+  discord_id: string | null
+  player_name: string
+  command: string
+  reply: string | null
+  created_at: string | null
+}

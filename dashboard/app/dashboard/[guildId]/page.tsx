@@ -10,6 +10,7 @@ import {
   FreshnessPopover,
   LiveBoard,
   MazeIcon,
+  RaceFeed,
   RosterCard,
   ScheduleList,
   ScreenHeader,
@@ -19,10 +20,12 @@ import {
 } from '@/components/overview-v2'
 import { activeAbsences, computeAttendance } from '@/lib/attendance'
 import { attackProgress } from '@/lib/overview'
+import { listRaceEvents } from '@/lib/race'
 import { getGuildSummary, type GuildSummary } from '@/lib/data'
 import { buildSetupSummary } from '@/lib/setup'
 import { createClient } from '@/lib/supabase/client'
 import { PLAN_META, TRIAL_DAYS } from '@/lib/constants'
+import type { RaceEvent } from '@/lib/types'
 import {
   currentMazeMoment,
   formatDate,
@@ -45,6 +48,7 @@ export default function OverviewPage() {
   const toast = useToast()
   const now = useNow()
   const [summary, setSummary] = useState<GuildSummary | null>(null)
+  const [raceEvents, setRaceEvents] = useState<RaceEvent[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -58,8 +62,15 @@ export default function OverviewPage() {
       setError(null)
 
       try {
-        const next = await getGuildSummary(createClient(), guildId)
+        const client = createClient()
+        // The feed is a best-effort read: listRaceEvents returns [] on error (the
+        // race_events table may not exist yet), so it never blocks the overview.
+        const [next, events] = await Promise.all([
+          getGuildSummary(client, guildId),
+          listRaceEvents(client, guildId),
+        ])
         setSummary(next)
+        setRaceEvents(events)
         setLastLoadedAt(new Date())
       } catch (caught) {
         const message = caught instanceof Error ? caught.message : 'Could not load the overview.'
@@ -295,6 +306,8 @@ export default function OverviewPage() {
               blacklisted={Boolean(guild.is_blacklisted)}
             />
           </div>
+
+          <RaceFeed guildId={guildId} events={raceEvents} />
 
           <div className="mt-5 flex flex-wrap gap-x-6 gap-y-1.5 px-1 text-[11px] text-slate-600">
             <span>
