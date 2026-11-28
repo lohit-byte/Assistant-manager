@@ -10,7 +10,7 @@ import {
 } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { ChevronDown, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { ChevronDown, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { useGuild } from '@/components/guild-shell'
 import { ADD_ALIAS_FIRST_LINE, WarAliasPingButton, WarIssueWarningButton } from '@/components/war-row-actions'
 import {
@@ -88,6 +88,7 @@ import {
 } from '@/lib/format'
 import { useNow } from '@/lib/hooks'
 import { RollingClock } from '@/components/rolling-clock'
+import { WAR_NAME_MAX, normaliseWarName, warDisplayName } from '@/lib/war-name'
 import type { Alias, Id, War, WarEntry, WarLog, WarSettings, Warning } from '@/lib/types'
 
 type WarTab = 'attendance' | 'ratings' | 'warnings' | 'log'
@@ -241,6 +242,7 @@ export default function WarPage() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [war, setWar] = useState<War | null>(null)
+  const warName = war ? warDisplayName(war) : null
   const [warLogs, setWarLogs] = useState<WarLog[]>([])
   const [ratings, setRatings] = useState<RatingRow[]>([])
   const now = useNow(15000)
@@ -262,6 +264,8 @@ export default function WarPage() {
   const [pinging, setPinging] = useState<string | null>(null)
   const nudged = useRef(false)
   const [teamRole, setTeamRole] = useState('')
+  const [editingName, setEditingName] = useState(false)
+  const [nameDraft, setNameDraft] = useState('')
 
   const [tab, setTab] = useState<WarTab>('attendance')
   const [statusFilter, setStatusFilter] = useState('')
@@ -984,6 +988,35 @@ export default function WarPage() {
     }
   }
 
+  /* A dashboard label only: the war start, phase and 48 h clock stay Discord's. */
+  const startWarNameEdit = () => {
+    setNameDraft(warName ?? '')
+    setEditingName(true)
+  }
+
+  const saveWarName = async () => {
+    if (!channelId || !war || !war.war_start) return
+    setBusy('war-name')
+    try {
+      const name = normaliseWarName(nameDraft)
+      // Bind the label to this war's start, so the next war on the channel starts unnamed.
+      await updateWar(createClient(), channelId, {
+        name,
+        name_war_start: name ? war.war_start : null,
+      })
+      setWar(await getWar(createClient(), channelId))
+      setEditingName(false)
+      toast.success(name ? 'War name saved.' : 'War name cleared.')
+    } catch (caught) {
+      toast.error(
+        'Could not save the war name.',
+        caught instanceof Error ? caught.message : undefined,
+      )
+    } finally {
+      setBusy(null)
+    }
+  }
+
   /* Warning ping from beside the alias: record the warning, queue the bot's @mention. */
   const pingFromRow = async (row: AttendanceRow) => {
     if (!channelId || row.discordId === null) return
@@ -1600,6 +1633,61 @@ export default function WarPage() {
                   <>
                     <div className="grid gap-6 p-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
                       <div className="min-w-0">
+                        {editingName ? (
+                          <form
+                            className="mb-2 flex flex-wrap items-center gap-2"
+                            onSubmit={(event) => {
+                              event.preventDefault()
+                              void saveWarName()
+                            }}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Escape') setEditingName(false)
+                            }}
+                          >
+                            <TextInput
+                              value={nameDraft}
+                              onChange={(event) => setNameDraft(event.target.value)}
+                              maxLength={WAR_NAME_MAX}
+                              placeholder="Name this war"
+                              aria-label="War name"
+                              autoFocus
+                              className="h-9 w-[220px]"
+                            />
+                            <Button type="submit" size="sm" loading={busy === 'war-name'}>
+                              Save name
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => setEditingName(false)}
+                            >
+                              Cancel
+                            </Button>
+                          </form>
+                        ) : warName || (canManage && war.war_start) ? (
+                          <div className="mb-2 flex min-w-0 items-center gap-1.5">
+                            <h2
+                              className={`truncate text-[18px] font-semibold ${
+                                warName ? 'text-slate-100' : 'text-slate-500'
+                              }`}
+                            >
+                              {warName ?? 'Untitled war'}
+                            </h2>
+                            {canManage && war.war_start ? (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={startWarNameEdit}
+                                aria-label="Edit war name"
+                                title="Name this war. The dates and 48 h clock stay on the Discord war."
+                                className="px-1.5"
+                              >
+                                <Pencil className="h-3.5 w-3.5" aria-hidden />
+                              </Button>
+                            ) : null}
+                          </div>
+                        ) : null}
                         {warWindow.active ? (
                           <LiveTimer endTime={warWindow.warEnd} />
                         ) : (

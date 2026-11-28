@@ -46,6 +46,10 @@ export interface War {
   is_active: boolean | null
   status_message_id: Id | null
   team_role_id: Id | null
+  /** Dashboard label for this war; the Discord clock stays authoritative. */
+  name: string | null
+  /** The `war_start` this name was typed for; a rebased war hides the old label. */
+  name_war_start: string | null
 }
 
 /** Who the automatic maze discount pings mention (`maze_schedules.ping_mention`). */

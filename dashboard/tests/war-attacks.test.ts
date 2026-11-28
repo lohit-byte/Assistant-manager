@@ -51,6 +51,8 @@ function war(patch: Partial<War> = {}): War {
     status_message_id: null,
     team_role_id: null,
     ...patch,
+    name: patch.name ?? null,
+    name_war_start: patch.name_war_start ?? null,
   }
 }
 
