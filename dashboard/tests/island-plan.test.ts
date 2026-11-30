@@ -486,6 +486,39 @@ test('mid-node prices match the in-game captures of 2026-11-25', () => {
   }
 })
 
+test('Monster Challenge x30 captures match the discount model (2026-11-30)', () => {
+  // Live Monster Challenge reward node: REWARD PROGRESS caps 40 gold / 22 food /
+  // 6 breed / 8 Fight Multiplayer (= pvp), bar denominator 76, zero-collected
+  // price 427 gems. The in-game "1 ITEM" prices (1/1/3/1 gems) are flat shop
+  // prices and are not the guider's item cost tables.
+  const node: IslandLadderNode = {
+    label: 'x30',
+    cells: 30,
+    counts: { gold: 40, food: 22, breed: 6, pvp: 8 },
+    progress_total: 76,
+    price: 427,
+    ignored: false,
+  }
+
+  const cases: Array<[Partial<Record<IslandItem, number>>, number]> = [
+    [{}, 427], // 0/76
+    [{ gold: 1 }, 410], // 1/76
+    [{ gold: 1, breed: 1 }, 408], // 2/76
+    [{ gold: 1, breed: 1, pvp: 1 }, 406], // 3/76
+    [{ gold: 2, food: 2, breed: 1, pvp: 1 }, 377], // 6/76
+  ]
+
+  for (const [collected, expected] of cases) {
+    const plan = planIsland({
+      ladder: singleNode(node),
+      targetIndex: 1,
+      windowMinutes: 0,
+      collected,
+    })
+    assert.equal(plan.steps[0].gems, expected)
+  }
+})
+
 test('a fully uncollected node costs its captured price', () => {
   const row: IslandLadderNode = {
     label: 'x3',

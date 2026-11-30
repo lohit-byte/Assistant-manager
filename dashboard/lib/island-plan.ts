@@ -179,14 +179,31 @@ function rawCost(items: IslandItem[], counts: number[]): number {
 }
 
 /**
+ * The captured zero-collected price is the node's raw cost rounded down by its
+ * hidden discount: price = ceil(raw(counts) * percent / 100). Dividing that
+ * already-rounded price back out drifts a gem late in a node, so recover the
+ * integer percent the guider deduces — the largest p in 99..0 whose rounding
+ * reproduces the captured price — and apply it to the remaining items.
+ */
+function discountPercent(fullRaw: number, price: number): number | null {
+  for (let percent = 99; percent >= 0; percent -= 1) {
+    if (Math.ceil((fullRaw * percent) / 100) === price) return percent
+  }
+  return null
+}
+
+/**
  * Gem cost at wait `w`:
  *   0 when nothing remains, null when the node has no known price, else
- *   ceil(price * raw(remaining_j(w)) / raw(count_j)).
+ *   ceil(discount% * raw(remaining_j(w)) / 100), falling back to
+ *   ceil(price * raw(remaining_j(w)) / raw(count_j)) when no integer discount
+ *   reproduces the captured price.
  *
- * Verified 2026-11-25 against six in-game screenshots (node 4 of the live
- * Equipment challenge at 35/44 → 7 gems, 36/44 → 6, 37/44 → 6; node 5 at
- * 5/58 → 280, 6/58 → 278, 12/58 → 223). All six match exactly; the old linear
- * model (`price * Σremaining / Σcount`) was off by 14–20× late in a node.
+ * Verified against in-game captures: 2026-11-25 Equipment challenge (node 4 at
+ * 35/44 → 7 gems, 36/44 → 6, 37/44 → 6; node 5 at 5/58 → 280, 6/58 → 278,
+ * 12/58 → 223) and 2026-11-30 Monster Challenge node x30 (0/76 → 427, 1/76 →
+ * 410, 2/76 → 408, 3/76 → 406, 6/76 → 377, discount 28%). The plain ratio of
+ * the rounded price is off by +1 gem on three of those five states.
  */
 function gemCostAt(drip: NodeDrip, node: IslandLadderNode, waitMinutes: number): number | null {
   const remaining = remainingAt(drip, waitMinutes)
@@ -196,6 +213,8 @@ function gemCostAt(drip: NodeDrip, node: IslandLadderNode, waitMinutes: number):
   const fullRaw = rawCost(drip.items, drip.counts)
   if (fullRaw <= 0) return 0
   const remainingRaw = rawCost(drip.items, remaining)
+  const percent = discountPercent(fullRaw, node.price)
+  if (percent !== null) return Math.ceil((remainingRaw * percent) / 100)
   return Math.ceil((node.price * remainingRaw) / fullRaw)
 }
 
