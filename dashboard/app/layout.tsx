@@ -54,7 +54,7 @@ const jsonLd = {
     '@type': 'Offer',
     price: '0',
     priceCurrency: 'USD',
-    description: '7-day free trial, no card required.',
+    description: '14-day free trial, no card required.',
   },
 }
 

@@ -3,10 +3,10 @@
 A Discord bot and web dashboard for Monster Legends. Two products, one codebase:
 
 - **Team War** — a server dashboard for alliance staff: 48-hour war phases, missing/attack
-  lists, warnings, aliases, teams and captains. Billed per server (7-day trial).
+  lists, warnings, aliases, teams and captains. Billed per server (14-day trial).
 - **Player Pass** — an individual plan for any player: maze discount DMs and Progressive
   Islands skip-time DMs, in their local timezone. **14 days free with full access**, then
-  $6/mo or $49/yr (₹299/₹2499) to keep it. No server admin needed.
+  $2.49/mo or $19/yr (₹99/₹799) to keep it. No server admin needed.
 
 The landing page has **two front doors** (Player login and Server login). After Discord login,
 staff of a bot server choose between the server dashboard and their Player Hub; everyone else
@@ -111,7 +111,7 @@ the pass on every command).
 ### 🎫 Player Pass (individual)
 * **DM-first:** `!pass` shows the pass and trial days left, `!island status` the target node and
   the next pings, `!maze status` the live maze and the player's own alert toggle. First-time DMs
-  get one onboarding reply (the dashboard link); the 7-day trial starts on the dashboard.
+  get one onboarding reply (the dashboard link); the 14-day trial starts on the dashboard.
 * **One pass, two alert streams:** maze discount windows (50 %, 20 %, 10 %, …) and Progressive
   Islands claim/collect pings — sent by the bot as DMs, in the player's local time.
 * **Public pages before signup:** `/player` is the individual page (and the post-login landing)

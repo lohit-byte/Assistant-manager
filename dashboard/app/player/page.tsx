@@ -12,7 +12,7 @@ import {
   mazeEventTitle,
   type PlayerPassRow,
 } from '@/lib/player-data'
-import { MAZE_WINDOWS, type MazeWindow } from '@/lib/constants'
+import { MAZE_WINDOWS, TRIAL_DAYS, type MazeWindow } from '@/lib/constants'
 import MazeTimeline from '@/components/player/maze-timeline'
 import LocalDate from '@/components/player/local-date'
 import PlanPicker from '@/components/player/plan-picker'
@@ -128,14 +128,14 @@ export default async function PlayerLandingPage() {
                   <p className="text-[13px] leading-5 text-sheet-ink">
                     {hasPassHistory
                       ? 'Please subscribe to enable premium features.'
-                      : 'Start your 7-day free trial — no card needed.'}
+                      : `Start your ${TRIAL_DAYS}-day free trial — no card needed.`}
                   </p>
                   <p className="mt-1 text-[12px] leading-5 text-sheet-muted">
                     {trialHistory
-                      ? 'Your 7-day trial has ended. Your island plans are saved and resume as soon as a Player Pass is active.'
+                      ? `Your ${TRIAL_DAYS}-day trial has ended. Your island plans are saved and resume as soon as a Player Pass is active.`
                       : hasPassHistory
                         ? 'Your Player Pass has ended. Your island plans are saved and resume as soon as a pass is active again.'
-                        : 'The 7-day free trial is a one-time start: no card is needed.'}
+                        : `The ${TRIAL_DAYS}-day free trial is a one-time start: no card is needed.`}
                   </p>
                   {hasPassHistory ? null : <TrialStartButton />}
                 </>

@@ -36,7 +36,7 @@ import {
   type Currency,
   type PricingPlan,
 } from '@/lib/pricing'
-import { TRIAL_DAYS } from '@/lib/constants'
+import { TRIAL_DAYS, TRIAL_REMINDER_DAY } from '@/lib/constants'
 import {
   UNLIMITED_TEAMS,
   effectiveTeamLimit,
@@ -213,7 +213,7 @@ function BillingContent() {
             state: 'done' as const,
           },
           {
-            when: trialReminder ? formatDate(trialReminder) : 'Day 5',
+            when: trialReminder ? formatDate(trialReminder) : `Day ${TRIAL_REMINDER_DAY}`,
             title: 'Reminder',
             detail: 'The bot posts a reminder in Discord and DMs the admins who can renew.',
             state: (trialReminder && now >= trialReminder.getTime() ? 'done' : 'next') as
@@ -221,7 +221,7 @@ function BillingContent() {
               | 'next',
           },
           {
-            when: trialEnd ? formatDate(trialEnd) : 'Day 7',
+            when: trialEnd ? formatDate(trialEnd) : `Day ${TRIAL_DAYS}`,
             title: 'Trial ends',
             detail: 'Pick a plan to keep tracking. War history and roster are kept either way.',
             state: (daysLeft <= 2 ? 'now' : 'next') as 'now' | 'next',

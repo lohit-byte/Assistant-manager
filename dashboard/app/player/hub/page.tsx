@@ -69,7 +69,7 @@ type MilestoneRow = {
 }
 
 /**
- * First visit for a signed-in player: the server starts the one-time 7-day trial
+ * First visit for a signed-in player: the server starts the one-time 14-day trial
  * (service role). Idempotent, so a failed or repeated call is harmless.
  */
 async function startTrial(): Promise<boolean> {

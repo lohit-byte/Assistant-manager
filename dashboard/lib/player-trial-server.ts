@@ -7,7 +7,7 @@ export interface TrialStartResult {
 }
 
 /**
- * Start the one-time 7-day Player Pass trial for a Discord id.
+ * Start the one-time 14-day Player Pass trial for a Discord id.
  *
  * Trusted server code only (service role): the Discord id must come from the
  * signed-in session, never from a request body. Idempotent by design — a player

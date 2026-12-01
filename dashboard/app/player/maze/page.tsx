@@ -93,7 +93,7 @@ export default async function PlayerMazePage() {
               items={[
                 {
                   label: 'Start the trial',
-                  detail: 'Sign in with Discord, then start the 7-day trial from your player page.',
+                  detail: 'Sign in with Discord, then start the 14-day trial from your player page.',
                 },
                 {
                   label: 'Pick nothing',

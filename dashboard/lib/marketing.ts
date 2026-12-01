@@ -182,7 +182,7 @@ export const faq = {
   items: [
     {
       q: 'Is it free?',
-      a: 'Every server starts with a 7-day trial and every feature unlocked. No card is required to start it. After the trial, the server keeps its board and history and needs an active plan to run the bot.',
+      a: 'Every server starts with a 14-day trial and every feature unlocked. No card is required to start it. After the trial, the server keeps its board and history and needs an active plan to run the bot.',
     },
     {
       q: 'Which permissions does it ask for?',

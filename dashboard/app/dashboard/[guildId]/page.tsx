@@ -24,7 +24,7 @@ import { listRaceEvents } from '@/lib/race'
 import { getGuildSummary, type GuildSummary } from '@/lib/data'
 import { buildSetupSummary } from '@/lib/setup'
 import { createClient } from '@/lib/supabase/client'
-import { PLAN_META, TRIAL_DAYS } from '@/lib/constants'
+import { PLAN_META, TRIAL_DAYS, trialReminderAt } from '@/lib/constants'
 import type { RaceEvent } from '@/lib/types'
 import {
   currentMazeMoment,
@@ -96,7 +96,7 @@ export default function OverviewPage() {
 
   const trialEnd = toDate(guild.trial_ends_at)
   const trialStart = trialEnd ? new Date(trialEnd.getTime() - TRIAL_DAYS * TRIAL_DAY_MS) : null
-  const trialReminder = trialStart ? new Date(trialStart.getTime() + 5 * TRIAL_DAY_MS) : null
+  const trialReminder = trialStart ? trialReminderAt(trialStart) : null
   const trialDays = trialEnd
     ? Math.max(0, Math.ceil((trialEnd.getTime() - now.getTime()) / DAY_MS))
     : 0

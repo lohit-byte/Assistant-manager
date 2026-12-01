@@ -20,6 +20,13 @@ export const BOT_INVITE_URL = botInviteUrl()
 export const SUPPORT_EMAIL = 'warbot.support@gmail.com'
 
 export const TRIAL_DAYS = 14
+/** Day of the trial when the renewal reminder fires: two days before it ends. */
+export const TRIAL_REMINDER_DAY = TRIAL_DAYS - 2
+const DAY_MS = 24 * 60 * 60 * 1000
+/** The instant the renewal reminder fires for a trial that started at `trialStart`. */
+export function trialReminderAt(trialStart: Date): Date {
+  return new Date(trialStart.getTime() + TRIAL_REMINDER_DAY * DAY_MS)
+}
 export const DEFAULT_ATTACKS_REQUIRED = 6
 /** ML wars allow 1..6 attacks per player, so the requirement can never leave this range. */
 export const MIN_ATTACKS_REQUIRED = 1
