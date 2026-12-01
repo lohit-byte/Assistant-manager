@@ -24,6 +24,13 @@ ROOT = Path(__file__).resolve().parents[1]
 OTHER_GUILD = 200
 
 
+def _current_range(name="sam", days=2):
+    """A period that is running now, so the absence is active whatever the date."""
+    today = datetime.now(timezone.utc).date()
+    end = today + timedelta(days=days)
+    return f"{name} {today.day} {today.strftime('%b')} - {end.day} {end.strftime('%b')}"
+
+
 def _active_war(db, channel_id, guild_id=GUILD, **overrides):
     row = {
         "channel_id": channel_id,
@@ -101,7 +108,7 @@ def test_absence_applies_when_the_team_has_no_roster(clean_db):
     _active_war(db, CHANNEL, missing_list=[{"name": "sam", "id": 500}])
 
     result = run(AbsenceWatcher(FakeBot())._apply_post(
-        GUILD, "sam 23 Nov - 25 Nov", 1234))
+        GUILD, _current_range(), 1234))
 
     war = db.one("wars", channel_id=CHANNEL)
     assert [entry.get("id") for entry in war["absent_list"]] == [500]

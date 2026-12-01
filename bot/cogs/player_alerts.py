@@ -1,7 +1,7 @@
 """Per-player DM alerts for the Player Pass (maze + Progressive Islands).
 
 One entitlement covers both products: any active ``player_passes`` row of kind
-``player_monthly``/``player_yearly``, including the 7-day individual trial
+``player_monthly``/``player_yearly``, including the 14-day individual trial
 (``external_ref = 'trial:<discord_id>'``). The pass is re-checked on every
 delivery attempt, so DMs stop the moment it expires or is revoked.
 

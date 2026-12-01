@@ -70,7 +70,7 @@ def test_reminder_window_selects_only_unreminded_passes_inside_three_days():
         _pass(id=7, expires_at=None),
         _pass(id=8, expires_at="not-a-date"),
         _pass(id=9, kind="something_else"),
-        # The 7-day trial is an active Player Pass and gets the same reminder.
+        # The 14-day trial is an active Player Pass and gets the same reminder.
         _pass(id=10, external_ref="trial:7"),
     ]
 

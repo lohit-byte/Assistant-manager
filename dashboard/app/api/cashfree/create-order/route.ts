@@ -89,7 +89,15 @@ export async function POST(request: Request) {
         ? Cashfree.Environment.SANDBOX
         : Cashfree.Environment.PRODUCTION
 
-    const currency = body.currency === 'USD' ? 'USD' : 'INR'
+    // Cashfree is the INR rail only. The browser picks the currency for display;
+    // the order itself is always INR, exactly like the Player Pass order route.
+    if (body.currency !== undefined && body.currency !== 'INR') {
+      return NextResponse.json(
+        { error: 'Cashfree charges server plans in INR only.' },
+        { status: 400 },
+      )
+    }
+    const currency = 'INR' as const
     const orderId = `g${guildId}_${CASHFREE_PLAN_CODE[plan.id]}_${Date.now().toString(36)}`
     const origin = new URL(request.url).origin
 
