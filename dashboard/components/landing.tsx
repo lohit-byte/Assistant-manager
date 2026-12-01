@@ -8,8 +8,8 @@ import { ArrowRight, ArrowUpRight, Menu, Moon, Sun, X } from 'lucide-react'
 import { beginDiscordSignIn, type SignInMode } from '@/lib/auth-actions'
 import { useTheme } from '@/lib/theme'
 import { BOT_INVITE_URL, SUPPORT_EMAIL, TRIAL_DAYS } from '@/lib/constants'
-import { PLAYER_PLANS, playerYearlySavingsPercent } from '@/lib/player-pricing'
-import { PRICING_PLANS, UNLIMITED_TEAMS, formatPrice } from '@/lib/pricing'
+import { formatPrice } from '@/lib/pricing'
+import { hero, heroPreview, howitworks, pricingNote, FAQ } from '@/lib/marketing'
 import { Wordmark } from '@/components/brand'
 import { WarTimerPreview } from '@/components/landing-war-timer'
 import { AudienceAndWalkthrough } from '@/components/landing-audience'
@@ -50,48 +50,10 @@ const SECONDARY_BUTTON =
 const ICON_BUTTON =
   'inline-flex h-11 w-11 shrink-0 items-center justify-center border border-white/[0.14] text-slate-300 transition-colors hover:border-white/[0.3] hover:text-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500'
 
-const FAQ = [
-  {
-    q: 'What does the 7-day trial include?',
-    a: `Every alert and the whole dashboard — war board, race tracker and maze schedule — for ${TRIAL_DAYS} days from your first Discord sign-in. No card is asked for, and nothing charges on its own.`,
-  },
-  {
-    q: 'How does the race tracker work?',
-    a: 'Staff start each node from the race sheet. Players type !dyp done to count themselves, and the bot pings awake players every minute until the DYP target is met. Quiet hours and !ignore 2h apply to every ping. The bot never reads the game and never plays it.',
-  },
-  {
-    q: 'Which parts of the game does it track?',
-    a: 'Team Wars, the race (nodes, DYP, OFA and JE), maze island discounts, Progressive Islands skips and player aliases.',
-  },
-  {
-    q: 'Which Discord permissions does it need?',
-    a: 'Identify and guilds, so sign-in can list the servers you manage. The dashboard does not read messages or member data, and the bot reads only the channel it is set to track.',
-  },
-  {
-    q: 'Does the bot play the game for me?',
-    a: 'No. It tracks what you and your staff report in Discord: attacks, absences, race check-ins and maze timings. It does not automate gameplay.',
-  },
-] as const
+
 
 const indianRupee = (amount: number) => formatPrice(amount, 'INR')
 const usDollar = (amount: number) => formatPrice(amount, 'USD')
-
-const PLAYER_MONTHLY = PLAYER_PLANS.player_monthly
-const PLAYER_YEARLY = PLAYER_PLANS.player_yearly
-const PLAYER_USD_SAVING = playerYearlySavingsPercent('USD')
-const PLAYER_INR_SAVING = playerYearlySavingsPercent('INR')
-
-const STARTER_MONTHLY = PRICING_PLANS.find((plan) => plan.id === 'starter_monthly') ?? PRICING_PLANS[0]
-const PRO_MONTHLY = PRICING_PLANS.find((plan) => plan.id === 'pro_monthly') ?? PRICING_PLANS[1]
-const ELITE_YEARLY = PRICING_PLANS.find((plan) => plan.id === 'elite_yearly') ?? PRICING_PLANS[2]
-const ELITE_USD_SAVING = Math.round((1 - ELITE_YEARLY.price.USD / (PRO_MONTHLY.price.USD * 12)) * 100)
-const ELITE_INR_SAVING = Math.round((1 - ELITE_YEARLY.price.INR / (PRO_MONTHLY.price.INR * 12)) * 100)
-
-const planCapacity = (plan: (typeof PRICING_PLANS)[number]) => {
-  if (plan.max_teams >= UNLIMITED_TEAMS) return 'Unlimited teams'
-  if (plan.max_teams === 1) return 'One team'
-  return `Up to ${plan.max_teams} teams`
-}
 
 type PricingCard = {
   id: string
@@ -103,69 +65,149 @@ type PricingCard = {
   capacity: string
   tag?: string
   save?: string
+  cta: string
   mode: SignInMode
+  primary?: boolean
 }
 
-/** One row of equal cards per billing period; every figure comes from the catalogues. */
+/**
+ * Four identical tiers on both billing toggles; only the figures and savings tags
+ * change. Paid plans unlock every feature — Server tiers differ only by the number
+ * of teams/channels the bot can track per server.
+ */
 const PRICING_CARDS: Record<'month' | 'year', PricingCard[]> = {
   month: [
     {
-      id: 'individual-monthly',
-      name: 'Individual pass',
-      detail: 'One player. Maze discount and island skip DMs.',
-      usd: PLAYER_MONTHLY.prices.USD,
-      inr: PLAYER_MONTHLY.prices.INR,
+      id: 'free-monthly',
+      name: 'Free',
+      detail: 'Always-on basics & maze alerts',
+      usd: 0,
+      inr: 0,
       cadence: 'month',
-      capacity: 'One player',
+      capacity: '1 channel • Basic maze discount pings + lightweight team status lookup',
+      cta: 'Add to Discord — Free',
+      mode: 'server',
+    },
+    {
+      id: 'individual-monthly',
+      name: 'Individual Pass',
+      detail: 'For solo players',
+      usd: 2.49,
+      inr: 99,
+      cadence: 'month',
+      capacity: '1 player • Personal DM alerts for maze discounts, island skip timers & reminders',
+      cta: 'Start 14-day free trial',
       mode: 'player',
     },
     {
-      id: 'starter-monthly',
-      name: 'Starter team',
-      detail: 'War board, race tracker and maze schedule for one team.',
-      usd: STARTER_MONTHLY.price.USD,
-      inr: STARTER_MONTHLY.price.INR,
+      id: 'team-monthly',
+      name: 'Team',
+      detail: 'All features unlocked for 1 team',
+      usd: 7.99,
+      inr: 499,
       cadence: 'month',
-      capacity: planCapacity(STARTER_MONTHLY),
+      capacity: '1 team (up to 30 players) • Full War Board, Race Tracker & Maze Schedule',
+      cta: 'Start 14-day free trial',
       mode: 'server',
     },
     {
-      id: 'pro-monthly',
-      name: 'Pro team',
-      detail: 'The same board for up to 3 teams.',
-      usd: PRO_MONTHLY.price.USD,
-      inr: PRO_MONTHLY.price.INR,
+      id: 'alliance-monthly',
+      name: 'Alliance',
+      detail: 'All features unlocked for multi-team servers',
+      usd: 9.99,
+      inr: 649,
       cadence: 'month',
-      capacity: planCapacity(PRO_MONTHLY),
-      tag: 'Best value',
+      capacity: 'Unlimited teams & alert channels per server • Full War Board, Race Tracker & Maze Schedule',
+      tag: 'Best Value',
+      cta: 'Start 14-day free trial',
       mode: 'server',
+      primary: true,
     },
   ],
   year: [
     {
-      id: 'individual-yearly',
-      name: 'Individual pass',
-      detail: 'One player. A full year of maze and island DMs.',
-      usd: PLAYER_YEARLY.prices.USD,
-      inr: PLAYER_YEARLY.prices.INR,
+      id: 'free-yearly',
+      name: 'Free',
+      detail: 'Always-on basics & maze alerts',
+      usd: 0,
+      inr: 0,
       cadence: 'year',
-      capacity: 'One player',
-      save: `Saves ${PLAYER_USD_SAVING}% vs monthly (${PLAYER_INR_SAVING}% in INR).`,
+      capacity: '1 channel • Basic maze discount pings + lightweight team status lookup',
+      cta: 'Add to Discord — Free',
+      mode: 'server',
+    },
+    {
+      id: 'individual-yearly',
+      name: 'Individual Pass',
+      detail: 'For solo players',
+      usd: 19,
+      inr: 799,
+      cadence: 'year',
+      capacity: '1 player • Personal DM alerts for maze discounts, island skip timers & reminders',
+      tag: 'Save 36%',
+      cta: 'Start 14-day free trial',
       mode: 'player',
     },
     {
-      id: 'elite-yearly',
-      name: 'Elite team',
-      detail: 'War board, race tracker and maze schedule for unlimited teams.',
-      usd: ELITE_YEARLY.price.USD,
-      inr: ELITE_YEARLY.price.INR,
+      id: 'team-yearly',
+      name: 'Team',
+      detail: 'All features unlocked for 1 team',
+      usd: 59,
+      inr: 3999,
       cadence: 'year',
-      capacity: 'Unlimited teams',
-      tag: 'Best value',
-      save: `Saves ${ELITE_USD_SAVING}% vs paying monthly (${ELITE_INR_SAVING}% in INR).`,
+      capacity: '1 team (up to 30 players) • Full War Board, Race Tracker & Maze Schedule',
+      tag: 'Save 38%',
+      cta: 'Start 14-day free trial',
       mode: 'server',
     },
+    {
+      id: 'alliance-yearly',
+      name: 'Alliance',
+      detail: 'All features unlocked for multi-team servers',
+      usd: 79,
+      inr: 4999,
+      cadence: 'year',
+      capacity: 'Unlimited teams & alert channels per server • Full War Board, Race Tracker & Maze Schedule',
+      tag: 'Best Value',
+      save: 'Save 34%',
+      cta: 'Start 14-day free trial',
+      mode: 'server',
+      primary: true,
+    },
   ],
+}
+
+/** Lightweight, CSS-only mocks for the race and maze preview tabs (no WebGL). */
+function PreviewPanel({ kind }: { kind: 'race' | 'maze' }) {
+  const tab = heroPreview.tabs.find((item) => item.id === kind)
+  const rows =
+    kind === 'race'
+      ? [
+          { label: 'Node 3 — DYP', value: '4 / 6 done', accent: true },
+          { label: 'Node 4 — OFA', value: 'waiting', accent: false },
+          { label: 'Wake ping', value: 'every 60s', accent: false },
+        ]
+      : [
+          { label: 'Emperor island', value: '50% · 5h left', accent: true },
+          { label: 'Progressive skip', value: 'DM when ready', accent: false },
+          { label: 'Next maze', value: 'in 7 days', accent: false },
+        ]
+  return (
+    <div className="surface flex flex-col gap-2 p-5">
+      <p className="mono-label text-slate-400">{tab?.label ?? 'Preview'}</p>
+      <p className="text-[13px] leading-5 text-slate-300">{tab?.description}</p>
+      <ul className="mt-1 divide-y divide-white/[0.08] border-t border-white/[0.08]">
+        {rows.map((row) => (
+          <li key={row.label} className="flex items-center justify-between gap-4 py-2.5 text-[13px]">
+            <span className="text-slate-300">{row.label}</span>
+            <span className={row.accent ? 'data-mono text-accent-400' : 'data-mono text-slate-400'}>
+              {row.value}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
 }
 
 export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
@@ -173,6 +215,7 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
   const [error, setError] = useState<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [cadence, setCadence] = useState<'month' | 'year'>('month')
+  const [previewTab, setPreviewTab] = useState<'war' | 'race' | 'maze'>('war')
   const { resolved, setTheme } = useTheme()
   const menuRef = useRef<HTMLDivElement>(null)
   const menuButtonRef = useRef<HTMLButtonElement>(null)
@@ -386,14 +429,14 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
                 data-hero
                 className="display display-tight mt-4 max-w-[23ch] text-[clamp(2.3rem,5vw,4rem)] text-slate-50"
               >
-                Track team wars, race and get maze alerts in Discord
+                {hero.title.slice(0, hero.title.length - hero.titleAccent.length)}
+                <span className="text-accent-500">{hero.titleAccent}</span>
               </h1>
               <p
                 data-hero
-                className="mt-5 max-w-[52ch] text-[15px] leading-6 text-slate-400 sm:text-[16px]"
+                className="mt-5 max-w-[52ch] text-[15px] leading-6 text-slate-300 sm:text-[16px]"
               >
-                The 48-hour war board is the home screen. The race tracker counts every node with
-                DYP pings, and maze discount and island skip alerts arrive as DMs.
+                {hero.lede}
               </p>
               {error ? (
                 <p
@@ -403,6 +446,38 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
                   {error}
                 </p>
               ) : null}
+              <div data-hero className="mt-7 flex flex-wrap items-center gap-3">
+                {signedIn ? (
+                  <Link href="/choose" className={PRIMARY_BUTTON}>
+                    Open dashboard
+                    <ArrowRight className="h-4 w-4" aria-hidden />
+                  </Link>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => signIn('server')}
+                      disabled={busy}
+                      className={PRIMARY_BUTTON}
+                    >
+                      {pending === 'server' ? 'Opening Discord…' : hero.primaryCta}
+                      <ArrowRight className="h-4 w-4" aria-hidden />
+                    </button>
+                    <a
+                      href={BOT_INVITE_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={SECONDARY_BUTTON}
+                    >
+                      Add to Discord
+                      <ArrowUpRight className="h-4 w-4" aria-hidden />
+                    </a>
+                  </>
+                )}
+              </div>
+              <p data-hero className="mt-4 text-[12.5px] leading-5 text-slate-300">
+                {hero.trustStrip}
+              </p>
               <div
                 data-hero
                 className="mt-8 flex flex-wrap gap-0 border-t border-white/[0.12] text-left"
@@ -421,10 +496,50 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
                 </div>
               </div>
             </div>
-            <div data-hero>
-              <WarTimerPreview />
+            <div data-hero className="flex flex-col gap-4">
+              <div role="tablist" aria-label="Live preview" className="flex flex-wrap gap-2">
+                {heroPreview.tabs.map((tab) => {
+                  const active = previewTab === tab.id
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setPreviewTab(tab.id as 'war' | 'race' | 'maze')}
+                      className={`min-h-9 border px-3 text-[12.5px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 ${
+                        active
+                          ? 'border-accent-500 bg-accent-500 text-accent-ink'
+                          : 'border-white/[0.18] text-slate-300 hover:border-white/[0.32] hover:text-slate-50'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  )
+                })}
+              </div>
+              <div className="transition-opacity duration-300">
+                {previewTab === 'war' ? <WarTimerPreview /> : <PreviewPanel kind={previewTab} />}
+              </div>
             </div>
           </div>
+        </section>
+
+        {/* How it works: invite, trial or free, then automation. */}
+        <section data-reveal className="frame border-t border-white/[0.12] py-16 sm:py-20">
+          <p className="mono-label text-slate-400">{howitworks.stamp}</p>
+          <h2 className="display mt-3 max-w-[26ch] text-[clamp(1.8rem,3.6vw,2.8rem)] text-slate-50">
+            {howitworks.title}
+          </h2>
+          <ol className="mt-8 grid gap-6 sm:grid-cols-3">
+            {howitworks.steps.map((step) => (
+              <li key={step.number} className="border-t-2 border-accent-500 pt-4">
+                <p className="data-mono text-[13px] text-accent-400">Step {step.number}</p>
+                <p className="mt-2 text-[15px] font-medium text-slate-50">{step.title}</p>
+                <p className="mt-1.5 text-[13px] leading-5 text-slate-300">{step.description}</p>
+              </li>
+            ))}
+          </ol>
         </section>
 
         <AudienceAndWalkthrough />
@@ -438,11 +553,11 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
               <h2 className="display text-[clamp(2rem,4vw,3.2rem)] text-slate-50">Pricing</h2>
-              <p className="mt-3 max-w-[52ch] text-[15px] leading-6 text-slate-400">
+              <p className="mt-3 max-w-[52ch] text-[15px] leading-6 text-slate-300">
                 Every plan starts with a {TRIAL_DAYS}-day free trial. No card required.
               </p>
             </div>
-            <p className="mono-label text-slate-500">USD and INR</p>
+            <p className="mono-label text-slate-400">USD and INR</p>
           </div>
 
           <div className="mt-8 flex flex-wrap items-center justify-between gap-4">
@@ -467,54 +582,61 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
                 </button>
               ))}
             </div>
-            <p className="mono-label text-slate-500">
-              Yearly saves up to {Math.max(PLAYER_USD_SAVING, ELITE_USD_SAVING)}%
-            </p>
+            <p className="mono-label text-slate-400">Yearly saves up to 38%</p>
           </div>
 
-          <div
-            className={`mt-5 grid gap-4 sm:grid-cols-2 ${
-              cadence === 'month' ? 'lg:grid-cols-3' : 'lg:grid-cols-2'
-            }`}
-          >
+          <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {PRICING_CARDS[cadence].map((card) => (
               <div key={card.id} className="surface flex h-full flex-col p-5">
                 <div className="flex items-baseline justify-between gap-2">
                   <p className="text-[13px] font-medium text-slate-100">{card.name}</p>
                   {card.tag ? <span className="mono-label text-accent-400">{card.tag}</span> : null}
                 </div>
-                <p className="mt-1.5 min-h-[40px] text-[12.5px] leading-5 text-slate-500">
+                <p className="mt-1.5 min-h-[40px] text-[12.5px] leading-5 text-slate-300">
                   {card.detail}
                 </p>
                 <p className="mt-4 flex items-baseline gap-1">
-                  <span className="data-mono text-[28px] leading-none text-slate-50">
+                  <span className="data-mono text-[26px] leading-none text-slate-50">
                     {usDollar(card.usd)}
                   </span>
-                  <span className="mono-label text-slate-500">/{card.cadence}</span>
+                  <span className="mono-label text-slate-400">
+                    /{card.cadence === 'month' ? 'mo' : 'yr'}
+                  </span>
                 </p>
-                <p className="data-mono mt-1 text-[12.5px] text-slate-400">
-                  {indianRupee(card.inr)}/{card.cadence}
+                <p className="data-mono mt-1 text-[12.5px] text-slate-300">
+                  {indianRupee(card.inr)}/{card.cadence === 'month' ? 'mo' : 'yr'}
                 </p>
-                <p className="mt-2 text-[12.5px] leading-5 text-slate-400">{card.capacity}</p>
+                <p className="mt-2 text-[12.5px] leading-5 text-slate-300">{card.capacity}</p>
                 {card.save ? (
-                  <p className="mt-1 text-[11.5px] leading-4 text-slate-500">{card.save}</p>
+                  <p className="mt-1 text-[11.5px] leading-4 text-slate-400">{card.save}</p>
                 ) : null}
                 <div className="mt-auto pt-5">
-                  <button
-                    type="button"
-                    onClick={() => signIn(card.mode)}
-                    disabled={busy}
-                    className={`${PRIMARY_BUTTON} w-full`}
-                  >
-                    {pending === card.mode ? 'Opening Discord…' : 'Start free trial'}
-                  </button>
+                  {card.usd === 0 ? (
+                    <Link
+                      href={BOT_INVITE_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={`${SECONDARY_BUTTON} w-full`}
+                    >
+                      {card.cta}
+                    </Link>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => signIn(card.mode)}
+                      disabled={busy}
+                      className={`${card.primary ? PRIMARY_BUTTON : SECONDARY_BUTTON} w-full`}
+                    >
+                      {pending === card.mode ? 'Opening Discord…' : card.cta}
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
           </div>
 
-          <p className="mt-6 max-w-[70ch] text-[12px] leading-5 text-slate-500">
-            Billing shows the exact amount before you pay, and the trial never asks for a card.
+          <p className="mt-6 max-w-[78ch] border-t border-white/[0.08] pt-4 text-[12.5px] leading-6 text-slate-300">
+            {pricingNote}
           </p>
         </section>
 
@@ -537,7 +659,7 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
                     +
                   </span>
                 </summary>
-                <p className="mt-2.5 max-w-[64ch] pr-8 text-[13px] leading-5 text-slate-500">
+                <p className="mt-2.5 max-w-[64ch] pr-8 text-[13.5px] leading-6 text-slate-300">
                   {item.a}
                 </p>
               </details>
@@ -555,7 +677,7 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
               <h2 className="display text-[clamp(2rem,4vw,3.2rem)] text-slate-50">
                 Start tracking your team
               </h2>
-              <p className="mt-3 max-w-[48ch] text-[15px] leading-6 text-slate-400">
+              <p className="mt-3 max-w-[48ch] text-[15px] leading-6 text-slate-300">
                 War board, race nodes and maze alerts — one Discord sign-in either way.
               </p>
             </div>
@@ -613,7 +735,7 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
               </a>
             </nav>
           </div>
-          <p className="mt-6 border-t border-white/[0.08] pt-4 text-[11.5px] leading-5 text-slate-600">
+          <p className="mt-6 border-t border-white/[0.08] pt-4 text-[11.5px] leading-5 text-slate-400">
             Community project. Not affiliated with Monster Legends or Socialpoint. ©{' '}
             {new Date().getFullYear()} Legends Assistant.
           </p>

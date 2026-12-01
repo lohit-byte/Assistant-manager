@@ -1,7 +1,7 @@
 /**
  * Every public-facing string for the landing page lives here so the copy can be replaced
  * without touching markup. All facts come from the bot and dashboard code in this repo
- * (7-day trial in lib/constants.ts, 48h war in bot/cogs/war.py, 6 attacks per player,
+ * (14-day trial in lib/constants.ts, 48h war in bot/cogs/war.py, 6 attacks per player,
  * Discord identify + guilds scopes in components/landing.tsx).
  *
  * Sample board values are fictional and marked as sample in the UI.
@@ -11,23 +11,70 @@ export const site = {
   name: 'Legends Assistant',
   url: 'https://drlohithealth.com',
   description:
-    'Track Team Wars, maze island discounts and player aliases for your Monster Legends team, from one dashboard.',
+    'Discord bot for Monster Legends teams: war boards, race tracking, maze alerts and player aliases — all automated.',
   supportEmail: 'warbot.support@gmail.com',
 } as const
 
 export const hero = {
-  stamp: 'Alliance operations, tracked',
-  title: "Run your alliance's wars and mazes without spreadsheets.",
+  stamp: 'Alliance operations, automated',
+  title: 'Run your team wars and mazes without spreadsheets.',
   // Rendered in the accent colour inside the headline.
   titleAccent: 'without spreadsheets.',
   lede:
-    'One dashboard for war phase timers, missing attacks, maze island discounts and player aliases. The board keeps the clock so your staff does not have to.',
-  primaryCta: 'Start free trial',
+    'War board with live timers, race node tracking, maze discount alerts and player aliases — all in Discord. The bot keeps score so your staff can focus on strategy.',
+  primaryCta: 'Start 14-day free trial',
   loginCta: 'Sign in',
   loginNote:
     'Already tracking a server? Sign in with Discord to open your dashboard — same account, same server, trial unchanged.',
-  secondaryCta: 'See what it tracks',
+  secondaryCta: 'See features',
+  trustStrip:
+    '14-day free trial • All features unlocked on paid plans • Setup in under 60 seconds.',
 } as const
+
+export const heroPreview = {
+  stamp: 'Live preview',
+  tabs: [
+    { id: 'war', label: 'War Board', description: 'Live war clock, missing attacks and defence/attack phases.' },
+    { id: 'race', label: 'Race Tracker', description: 'DYP node counter with per-minute wake pings.' },
+    { id: 'maze', label: 'Maze Alerts', description: 'Island discount windows and skip timers.' },
+  ],
+} as const
+
+export const howitworks = {
+  stamp: 'Get started in 3 steps',
+  title: 'From invite to live tracking',
+  steps: [
+    { number: '1', title: 'Add bot to Discord', description: 'Invite Legends Assistant to your server in one click.' },
+    { number: '2', title: 'Start your 14-day trial or use Free', description: 'All features unlock immediately. No card required.' },
+    { number: '3', title: 'Automate war, race, and maze tracking', description: 'Pick teams and channels once; the bot keeps them current.' },
+  ],
+} as const
+
+export const pricingNote =
+  'Every paid plan unlocks 100% of features—Server tiers only scale by tracked teams/channels.'
+
+export const FAQ = [
+  {
+    q: 'How does the 14-day free trial work?',
+    a: "Sign in with Discord to unlock every feature for 14 days. No upfront payment or card is required. If you don't subscribe, the server automatically falls back to the Free tier when the trial ends.",
+  },
+  {
+    q: "Why isn't Free only for Maze anymore?",
+    a: 'So servers keep useful basics between monthly mazes: basic maze discount alerts in one channel plus lightweight team status and war/race lookup for one team. Paid plans add full automation, complete boards and multi-team/multi-channel scale.',
+  },
+  {
+    q: 'What is the difference between Team and Alliance?',
+    a: 'Both unlock 100% of features. Team covers 1 team (up to 30 players). Alliance covers unlimited teams and alert channels per server, for multi-team alliances and large guilds.',
+  },
+  {
+    q: 'How fast is setup?',
+    a: 'Under 60 seconds. Invite the bot, pick your team and channel — the dashboard links Discord sign-in, the bot and the board in one pass.',
+  },
+  {
+    q: 'Does the bot need my game account login?',
+    a: 'No. Legends Assistant works through Discord commands and team tracking you configure. We never ask for game credentials.',
+  },
+] as const
 
 export const clock = {
   stamp: '02 / War clock',

@@ -520,7 +520,7 @@ export default function RacePage() {
       {!premium ? (
         <Alert tone="amber" title="Race is part of the paid plan" className="mb-4">
           Your plan is not active, so reminders are paused and nothing can be saved. Race stays usable during the
-          7-day trial.{' '}
+          14-day trial.{' '}
           <Link href={'/dashboard/' + guildId + '/billing'} className="underline">
             See plans
           </Link>

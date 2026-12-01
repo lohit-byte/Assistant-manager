@@ -49,7 +49,7 @@ def compact_discord_id(value: Any) -> int | None:
 def active_holder_ids(passes: Iterable[dict], now: datetime) -> set[int]:
     """Discord ids that may receive player DMs at `now`.
 
-    A paid pass and the 7-day trial (``external_ref='trial:<id>'``) are the same
+    A paid pass and the 14-day trial (``external_ref='trial:<id>'``) are the same
     entitlement: any row that ``pass_active`` accepts makes its Discord id a
     holder. Rows with no usable Discord id are ignored.
     """

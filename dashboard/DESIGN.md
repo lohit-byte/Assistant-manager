@@ -175,7 +175,7 @@ genericness check is the reason the hero is a live component instead of a mockup
 
 ## Assumptions and placeholders
 
-- Trial is 7 days and no card is required (from `lib/constants.ts` and current copy). No pricing
+- Trial is 14 days and no card is required (from `lib/constants.ts` and current copy). No pricing
   claims beyond that, because the billing catalogue is only visible inside the dashboard.
 - Sample board data (server, players, counts) is fictional and labelled "sample" in the UI.
   It is not presented as a real customer or real war results.

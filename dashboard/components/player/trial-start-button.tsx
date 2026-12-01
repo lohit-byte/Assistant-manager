@@ -6,7 +6,7 @@ import { Loader2, Sparkles } from 'lucide-react'
 import { sheetButtonClass } from '@/components/player/player-sheet'
 
 /**
- * The one explicit way the player page starts the one-time 7-day trial. A GET never starts it
+ * The one explicit way the player page starts the one-time 14-day trial. A GET never starts it
  * (prefetchers and crawlers would burn a player's only trial); this button POSTs the session-
  * scoped route, then refreshes the server component so the pass sheet shows the new pass.
  */

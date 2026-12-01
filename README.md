@@ -5,13 +5,13 @@ A Discord bot and web dashboard for Monster Legends. Two products, one codebase:
 - **Team War** — a server dashboard for alliance staff: 48-hour war phases, missing/attack
   lists, warnings, aliases, teams and captains. Billed per server (7-day trial).
 - **Player Pass** — an individual plan for any player: maze discount DMs and Progressive
-  Islands skip-time DMs, in their local timezone. **7 days free with full access**, then
+  Islands skip-time DMs, in their local timezone. **14 days free with full access**, then
   $6/mo or $49/yr (₹299/₹2499) to keep it. No server admin needed.
 
 The landing page has **two front doors** (Player login and Server login). After Discord login,
 staff of a bot server choose between the server dashboard and their Player Hub; everyone else
 lands in the Player Hub. The individual trial starts from the **Start my free trial** button on
-the player page: one click, no card, one trial per Discord id, full access for 7 days, locked on
+the player page: one click, no card, one trial per Discord id, full access for 14 days, locked on
 day 8 until a pass is paid for.
 
 **The bot also works in DMs.** Anyone can message it: first-time players are pointed at the
@@ -165,9 +165,12 @@ the pass on every command).
   the USD Player Pass)
 
 ## 💼 Subscription & Support
-* **Team War** is billed per server. The first 7 days are free (Trial).
-* **Player Pass** is individual: 7 days free with full access, then $6/mo or $49/yr
-  (₹299/₹2499). The trial needs no card and does not auto-charge; the pass unlocks when paid.
+* **Server plans** (Team, Alliance) are billed per server. The first 14 days are free (Trial).
+  - Team: $7.99/mo · ₹499/mo · $59/yr · ₹3,999/yr — 1 team (up to 30 players)
+  - Alliance: $9.99/mo · ₹649/mo · $79/yr · ₹4,999/yr — unlimited teams and alert channels
+  - Both unlock every feature; they differ only in tracked teams/channels per server.
+* **Individual Pass** is personal: 14 days free with full access, then $2.49/mo or $19/yr
+  (₹99/₹799). The trial needs no card and does not auto-charge; the pass unlocks when paid.
 * If you have any billing issues or need to claim a subscription manually, please email
   warbot.support@gmail.com
 

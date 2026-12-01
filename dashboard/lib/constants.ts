@@ -19,7 +19,7 @@ export const BOT_INVITE_URL = botInviteUrl()
 
 export const SUPPORT_EMAIL = 'warbot.support@gmail.com'
 
-export const TRIAL_DAYS = 7
+export const TRIAL_DAYS = 14
 export const DEFAULT_ATTACKS_REQUIRED = 6
 /** ML wars allow 1..6 attacks per player, so the requirement can never leave this range. */
 export const MIN_ATTACKS_REQUIRED = 1

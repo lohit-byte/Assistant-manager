@@ -705,7 +705,7 @@ export default function IslandPlanner({
                 )
               ) : (
                 <p className="mt-3 border-t border-sheet-line/15 pt-3 text-[11.5px] leading-4 text-sheet-muted">
-                  Sign in with Discord — the {passActive ? 'pass' : '7-day trial'} starts there.
+                  Sign in with Discord — the {passActive ? 'pass' : '14-day trial'} starts there.
                 </p>
               )}
             </div>

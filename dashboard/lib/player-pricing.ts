@@ -17,16 +17,16 @@ export const PLAYER_PLANS: Record<PlayerPlanKey, PlayerPlan> = {
     key: 'player_monthly',
     label: 'Monthly',
     cadence: 'month',
-    description: 'Maze discount alerts and island skip pings, month to month.',
-    prices: { USD: 6, INR: 299 },
+    description: 'Personal DM alerts for maze discounts, island skip timers & reminders.',
+    prices: { USD: 2.49, INR: 99 },
   },
   player_yearly: {
     key: 'player_yearly',
     label: 'Yearly',
     cadence: 'year',
-    description: 'The same one pass for a full year at the best rate.',
-    prices: { USD: 49, INR: 2499 },
-    badge: 'Best value',
+    description: 'The same personal alerts for a full year at the best rate.',
+    prices: { USD: 19, INR: 799 },
+    badge: 'Save 36%',
   },
 }
 

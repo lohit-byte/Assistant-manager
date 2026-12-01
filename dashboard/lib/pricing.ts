@@ -1,7 +1,19 @@
 export type Currency = 'USD' | 'INR'
-export type PlanId = 'starter_monthly' | 'pro_monthly' | 'elite_yearly'
 
-/** Elite is sold as unlimited teams; the numeric sentinel keeps capacity checks simple. */
+/**
+ * Sellable plans first; the three legacy ids stay in the union and the
+ * catalogue below so stored rows, renewals and old Paddle prices still resolve.
+ */
+export type PlanId =
+  | 'team_monthly'
+  | 'team_yearly'
+  | 'alliance_monthly'
+  | 'alliance_yearly'
+  | 'starter_monthly'
+  | 'pro_monthly'
+  | 'elite_yearly'
+
+/** Alliance is sold as unlimited teams; the numeric sentinel keeps capacity checks simple. */
 export const UNLIMITED_TEAMS = 1_000_000
 
 export interface PricingPlan {
@@ -11,7 +23,10 @@ export interface PricingPlan {
   description: string
   price: Record<Currency, number>
   max_teams: number
+  /** Paddle production price id (USD). The webhook maps a paid price back to a plan. */
   paddlePriceId: string
+  /** Paddle production price id for INR presentment, when one exists. */
+  paddlePriceIdINR?: string
   badge?: string
   highlight?: boolean
 }
@@ -21,41 +36,98 @@ export const CURRENCY_META: Record<Currency, { symbol: string; label: string; lo
   INR: { symbol: '₹', label: 'INR', locale: 'en-IN' },
 }
 
-// `paddlePriceId` values below are Paddle *production* price ids: the webhook maps
-// the paid price back to a plan, so sandbox testing needs sandbox price ids here
-// (and a sandbox NEXT_PUBLIC_PADDLE_ENV) or a sandbox payment will not upgrade.
+/**
+ * The plans on sale. Both server tiers unlock every feature; they differ only in
+ * how many teams/channels the bot tracks per server.
+ */
 export const PRICING_PLANS: PricingPlan[] = [
   {
-    id: 'starter_monthly',
-    name: 'Starter Monthly',
+    id: 'team_monthly',
+    name: 'Team',
     cadence: 'month',
-    description: 'One team, billed monthly.',
+    description: 'All features for 1 team, billed monthly.',
+    price: { USD: 7.99, INR: 499 },
+    max_teams: 1,
+    paddlePriceId: 'pri_01m8r8k6xsb6d6ep9xzd7btcbm',
+    paddlePriceIdINR: 'pri_01m8r8k75tqffw3wsx7xqcm8nq',
+  },
+  {
+    id: 'team_yearly',
+    name: 'Team Yearly',
+    cadence: 'year',
+    description: 'All features for 1 team, billed yearly.',
+    price: { USD: 59, INR: 3999 },
+    max_teams: 1,
+    badge: 'Save 38%',
+    paddlePriceId: 'pri_01m8r8k7dq89ebhyszjcnggkye',
+    paddlePriceIdINR: 'pri_01m8r8k7ntmh47q1rc9snetr91',
+  },
+  {
+    id: 'alliance_monthly',
+    name: 'Alliance',
+    cadence: 'month',
+    description: 'All features for unlimited teams, billed monthly.',
+    price: { USD: 9.99, INR: 649 },
+    max_teams: UNLIMITED_TEAMS,
+    highlight: true,
+    paddlePriceId: 'pri_01m8r8k7xmrvknjnqq2ft2afz9',
+    paddlePriceIdINR: 'pri_01m8r8k85s5maf4p5amfr7pzm8',
+  },
+  {
+    id: 'alliance_yearly',
+    name: 'Alliance Yearly',
+    cadence: 'year',
+    description: 'All features for unlimited teams, billed yearly.',
+    price: { USD: 79, INR: 4999 },
+    max_teams: UNLIMITED_TEAMS,
+    badge: 'Save 34%',
+    highlight: true,
+    paddlePriceId: 'pri_01m8r8k8dx9wsr60nc4es3f2nt',
+    paddlePriceIdINR: 'pri_01m8r8k8nk21h27mj6849m9bbs',
+  },
+]
+
+/**
+ * Retired plans. No longer sold or shown, but their ids, team caps and Paddle
+ * prices must keep resolving so existing subscribers renew normally.
+ */
+export const LEGACY_PRICING_PLANS: PricingPlan[] = [
+  {
+    id: 'starter_monthly',
+    name: 'Starter Monthly (legacy)',
+    cadence: 'month',
+    description: 'One team, billed monthly. Grandfathered.',
     price: { USD: 10, INR: 999 },
     max_teams: 1,
     paddlePriceId: 'pri_01m6wykr8dysxvzrzpnmjm9p58',
   },
   {
     id: 'pro_monthly',
-    name: 'Pro Monthly',
+    name: 'Pro Monthly (legacy)',
     cadence: 'month',
-    description: 'Up to 3 teams, billed monthly.',
+    description: 'Up to 3 teams, billed monthly. Grandfathered.',
     price: { USD: 12, INR: 1299 },
     max_teams: 3,
-    badge: 'Best value',
-    highlight: true,
     paddlePriceId: 'pri_01m6wyj4hnawz0ty059h9dx6y8',
   },
   {
     id: 'elite_yearly',
-    name: 'Elite Yearly',
+    name: 'Elite Yearly (legacy)',
     cadence: 'year',
-    description: 'Unlimited teams, billed yearly.',
+    description: 'Unlimited teams, billed yearly. Grandfathered.',
     price: { USD: 84, INR: 7999 },
     max_teams: UNLIMITED_TEAMS,
-    badge: 'Save 30 %',
     paddlePriceId: 'pri_01m6wyn8zyn445fawgtzttagxe',
   },
 ]
+
+/** Every plan the code knows about: sellable first, then grandfathered. */
+export const ALL_PRICING_PLANS: PricingPlan[] = [...PRICING_PLANS, ...LEGACY_PRICING_PLANS]
+
+export function planByAnyId(id: string | null | undefined): PricingPlan | null {
+  if (!id) return null
+  return ALL_PRICING_PLANS.find((plan) => plan.id === id) ?? null
+}
 
 export const PLAN_FEATURES = [
   'War tracking with defence and attack timers',
@@ -77,13 +149,33 @@ export function perMonthPrice(plan: PricingPlan, currency: Currency): number {
   return Math.round(value * 100) / 100
 }
 
-export function yearlySavings(currency: Currency): number {
-  const monthly = PRICING_PLANS.find((plan) => plan.id === 'pro_monthly')
-  const yearly = PRICING_PLANS.find((plan) => plan.id === 'elite_yearly')
-  if (!monthly || !yearly) return 0
+/** The monthly plan in the same family (Team/Alliance) as the given plan. */
+export function familyMonthly(plan: PricingPlan): PricingPlan | null {
+  const family = plan.id.replace(/_(monthly|yearly)$/, '')
+  return ALL_PRICING_PLANS.find((item) => item.id === `${family}_monthly`) ?? null
+}
+
+/** Whole-percent saving of a yearly plan against its own monthly price. */
+export function planYearlySavings(plan: PricingPlan, currency: Currency): number {
+  const monthly = familyMonthly(plan)
+  if (!monthly) return 0
   const fullPrice = monthly.price[currency] * 12
   if (!fullPrice) return 0
-  return Math.round((1 - yearly.price[currency] / fullPrice) * 100)
+  return Math.round((1 - plan.price[currency] / fullPrice) * 100)
+}
+
+/** The best yearly discount across the server tiers, as a whole percent. */
+export function yearlySavings(currency: Currency): number {
+  let best = 0
+  for (const monthlyId of ['team_monthly', 'alliance_monthly'] as const) {
+    const monthly = ALL_PRICING_PLANS.find((plan) => plan.id === monthlyId)
+    const yearly = ALL_PRICING_PLANS.find((plan) => plan.id === `${monthlyId.split('_')[0]}_yearly`)
+    if (!monthly || !yearly) continue
+    const fullPrice = monthly.price[currency] * 12
+    if (!fullPrice) continue
+    best = Math.max(best, Math.round((1 - yearly.price[currency] / fullPrice) * 100))
+  }
+  return best
 }
 
 export function detectCurrency(): Currency {

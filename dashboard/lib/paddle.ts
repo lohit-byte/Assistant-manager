@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
-import { PRICING_PLANS, type PlanId } from './pricing.ts'
+import { planByAnyId, type PlanId } from './pricing.ts'
 import type { PlayerPlanKey } from './player-pricing.ts'
 
 export type { PlayerPlanKey }
@@ -9,6 +9,21 @@ export const PADDLE_PLAN_KEYS: PlayerPlanKey[] = ['player_monthly', 'player_year
 const PRICE_ENV: Record<PlayerPlanKey, string> = {
   player_monthly: 'PADDLE_PRICE_PLAYER_MONTHLY',
   player_yearly: 'PADDLE_PRICE_PLAYER_YEARLY',
+}
+
+/**
+ * Production price ids as created in Paddle (2026-12-01). Price ids are public,
+ * not secrets, so they live in code as the default; the env var above can
+ * override them for sandbox/rotated catalogues.
+ */
+const PRICE_FALLBACK: Record<PlayerPlanKey, string> = {
+  player_monthly: 'pri_01m8r8kg1yem6strkny3snbhb7',
+  player_yearly: 'pri_01m8r8kgqye2zetxd7v8x40kx0',
+}
+
+/** The Paddle price id for a player plan: env override, else the shipped default. */
+export function playerPriceId(planKey: PlayerPlanKey): string | null {
+  return process.env[PRICE_ENV[planKey]] || PRICE_FALLBACK[planKey] || null
 }
 
 const PASS_DAYS: Record<PlayerPlanKey, number> = {
@@ -31,7 +46,7 @@ export function paddleConfig(): PaddleConfig | null {
 
   const priceIds: Partial<Record<PlayerPlanKey, string>> = {}
   for (const key of PADDLE_PLAN_KEYS) {
-    const value = process.env[PRICE_ENV[key]]
+    const value = playerPriceId(key)
     if (value) priceIds[key] = value
   }
 
@@ -121,7 +136,7 @@ export function verifyGuildPurchase(
   const sig = customData.sig
 
   if (typeof guildId !== 'string' || !/^\d+$/.test(guildId)) return null
-  if (typeof planId !== 'string' || !PRICING_PLANS.some((plan) => plan.id === planId)) return null
+  if (typeof planId !== 'string' || !planByAnyId(planId)) return null
   if (typeof ts !== 'number' || !Number.isFinite(ts)) return null
   if (!Number.isFinite(now) || Math.abs(now - ts) > GUILD_INTENT_TTL_MS) return null
   if (typeof sig !== 'string') return null
@@ -176,7 +191,7 @@ export async function createPaddleCheckout(input: {
   const config = paddleConfig()
   if (!config || !config.apiKey) throw new Error('Paddle API key is not configured')
 
-  const priceId = config.priceIds[input.planKey]
+  const priceId = playerPriceId(input.planKey)
   if (!priceId) throw new Error(`No Paddle price configured for ${input.planKey}`)
 
   const base =

@@ -31,7 +31,8 @@ import {
   formatPrice,
   detectCurrency,
   perMonthPrice,
-  yearlySavings,
+  familyMonthly,
+  planYearlySavings,
   type Currency,
   type PricingPlan,
 } from '@/lib/pricing'
@@ -247,10 +248,6 @@ function BillingContent() {
           },
         ]
 
-  // Price-anchor baseline: what the same year would cost on the monthly plan.
-  const proMonthlyPrice =
-    PRICING_PLANS.find((plan) => plan.id === 'pro_monthly')?.price[currency] ?? 0
-
   const supportEmail = 'warbot.support@gmail.com'
   const supportHref = `mailto:${supportEmail}?subject=Billing%20Enquiry%20for%20Server%20${guildId}`
 
@@ -389,13 +386,12 @@ function BillingContent() {
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0 space-y-3">
           <p className="mono-label">Plans</p>
-          <div id="pricing-plans" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <div id="pricing-plans" className="grid gap-4 sm:grid-cols-2">
             {PRICING_PLANS.map((plan) => (
               <PlanCard
                 key={plan.id}
                 plan={plan}
                 currency={currency}
-                monthlyBaseline={proMonthlyPrice * 12}
                 isPremium={isPremium}
                 trialActive={trialActive}
                 trialEnd={trialEnd}
@@ -576,7 +572,6 @@ function BillingContent() {
 function PlanCard({
   plan,
   currency,
-  monthlyBaseline,
   isPremium,
   trialActive,
   trialEnd,
@@ -585,7 +580,6 @@ function PlanCard({
 }: {
   plan: PricingPlan
   currency: Currency
-  monthlyBaseline: number
   isPremium: boolean
   trialActive: boolean
   trialEnd: Date | null
@@ -595,8 +589,9 @@ function PlanCard({
   const total = formatPrice(plan.price[currency], currency)
   const isYearly = plan.cadence === 'year'
   // Savings are computed from the real catalogue, never printed as a fixed claim.
-  const savings = yearlySavings(currency)
+  const savings = planYearlySavings(plan, currency)
   const badge = isYearly ? (savings > 0 ? `Save ${savings}%` : plan.badge) : plan.badge
+  const baselineMonthly = familyMonthly(plan)
 
   const ctaLabel = loading
     ? 'Starting checkout…'
@@ -639,7 +634,11 @@ function PlanCard({
           <PriceAnchor
             amount={total}
             cadence={plan.cadence}
-            baseline={isYearly ? formatPrice(monthlyBaseline, currency) : undefined}
+            baseline={
+              isYearly && baselineMonthly
+                ? formatPrice(baselineMonthly.price[currency] * 12, currency)
+                : undefined
+            }
             baselineNote={isYearly ? 'billed monthly' : undefined}
             perUnit={
               isYearly

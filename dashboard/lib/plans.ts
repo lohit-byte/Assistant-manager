@@ -1,8 +1,12 @@
-import { PRICING_PLANS, UNLIMITED_TEAMS, type PlanId } from './pricing.ts'
+import { ALL_PRICING_PLANS, UNLIMITED_TEAMS, planByAnyId, type PlanId } from './pricing.ts'
 
 export { UNLIMITED_TEAMS }
 
 export const PLAN_TEAMS: Record<PlanId, number> = {
+  team_monthly: 1,
+  team_yearly: 1,
+  alliance_monthly: UNLIMITED_TEAMS,
+  alliance_yearly: UNLIMITED_TEAMS,
   starter_monthly: 1,
   pro_monthly: 3,
   elite_yearly: UNLIMITED_TEAMS,
@@ -36,9 +40,7 @@ function parseDate(value: string | null | undefined): Date | null {
 
 /** A stored plan id, or null when the value is missing/unknown. */
 export function planById(id: string | null | undefined): PlanId | null {
-  if (!id) return null
-  const plan = PRICING_PLANS.find((item) => item.id === id)
-  return plan ? plan.id : null
+  return planByAnyId(id)?.id ?? null
 }
 
 /**
@@ -86,6 +88,10 @@ export function effectiveTeamLimit(guild: GuildAccessFields, now: Date = new Dat
 
 /** Cashfree order ids carry a short plan code (s/p/e); keep the map in one place. */
 export const CASHFREE_PLAN_CODE: Record<PlanId, string> = {
+  team_monthly: 't',
+  team_yearly: 'y',
+  alliance_monthly: 'a',
+  alliance_yearly: 'l',
   starter_monthly: 's',
   pro_monthly: 'p',
   elite_yearly: 'e',
@@ -99,7 +105,7 @@ export function planFromCashfreeCode(code: string | null | undefined): PlanId | 
 export function planLabel(guild: GuildPlanFields): string {
   const plan = planForGuild(guild)
   if (!plan) return 'Premium'
-  return PRICING_PLANS.find((item) => item.id === plan)?.name ?? 'Premium'
+  return ALL_PRICING_PLANS.find((item) => item.id === plan)?.name ?? 'Premium'
 }
 
 export function teamLimitLabel(limit: number): string {
@@ -117,7 +123,9 @@ export function planFromPaddleItems(
   for (const item of items ?? []) {
     const priceId = item?.price?.id
     if (!priceId) continue
-    const paid = PRICING_PLANS.find((plan) => plan.paddlePriceId === priceId)
+    const paid = ALL_PRICING_PLANS.find(
+      (plan) => plan.paddlePriceId === priceId || plan.paddlePriceIdINR === priceId,
+    )
     if (paid) return paid.id
   }
   return planById(customDataPlanId)

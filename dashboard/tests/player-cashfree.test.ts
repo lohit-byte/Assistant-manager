@@ -36,8 +36,8 @@ test('player order ids refuse an invalid Discord id', () => {
 })
 
 test('amounts come from the published catalogue', () => {
-  assert.equal(playerAmount('player_monthly', 'INR'), 299)
-  assert.equal(playerAmount('player_yearly', 'INR'), 2499)
-  assert.equal(playerAmount('player_monthly', 'USD'), 6)
-  assert.equal(playerAmount('player_yearly', 'USD'), 49)
+  assert.equal(playerAmount('player_monthly', 'INR'), 99)
+  assert.equal(playerAmount('player_yearly', 'INR'), 799)
+  assert.equal(playerAmount('player_monthly', 'USD'), 2.49)
+  assert.equal(playerAmount('player_yearly', 'USD'), 19)
 })

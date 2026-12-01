@@ -1,7 +1,7 @@
 """Player Pass entitlement for the commands a player uses in a direct message.
 
 One entitlement covers the individual product: any active ``player_passes`` row
-— a paid ``player_monthly`` / ``player_yearly`` or the one-time 7-day trial,
+— a paid ``player_monthly`` / ``player_yearly`` or the one-time 14-day trial,
 whose ``external_ref`` starts with ``trial:``. The Discord account *is* the
 identity: the dashboard proves ownership with Discord OAuth and
 ``current_discord_id()`` maps it to the same id the bot sees in a DM, so the bot
@@ -127,7 +127,7 @@ def _empty(state: str, rows: list[dict]) -> dict:
 
 
 def is_trial_row(row: dict) -> bool:
-    """True for the one-time 7-day trial row (``source='manual'`` + ``trial:<id>``)."""
+    """True for the one-time 14-day trial row (``source='manual'`` + ``trial:<id>``)."""
     return (
         row.get("source") == "manual"
         and isinstance(row.get("external_ref"), str)
@@ -138,7 +138,7 @@ def is_trial_row(row: dict) -> bool:
 def link_message() -> str:
     return (
         "👋 First time here? Link your Discord on the dashboard — signing in with "
-        "this same Discord account starts your 7-day free trial:\n"
+        "this same Discord account starts your 14-day free trial:\n"
         f"{player_url('/player')}"
     )
 

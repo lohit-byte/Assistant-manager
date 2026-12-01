@@ -1,6 +1,6 @@
 import { PLAN_TEAMS, planForGuild } from './plans.ts'
 import { PASS_DURATION_DAYS, PLAYER_PLANS, PLAYER_PASS_KINDS, type PlayerPlanKey } from './player-pricing.ts'
-import { PRICING_PLANS, type Currency, type PlanId } from './pricing.ts'
+import { ALL_PRICING_PLANS, type Currency, type PlanId } from './pricing.ts'
 
 /**
  * Entitlement stacking for both paid products.
@@ -19,6 +19,10 @@ import { PRICING_PLANS, type Currency, type PlanId } from './pricing.ts'
 export const DAY_MS = 86_400_000
 
 const PLAN_DAYS: Record<PlanId, number> = {
+  team_monthly: 30,
+  team_yearly: 365,
+  alliance_monthly: 30,
+  alliance_yearly: 365,
   starter_monthly: 30,
   pro_monthly: 30,
   elite_yearly: 365,
@@ -31,7 +35,7 @@ function parseTime(value: string | null | undefined): number | null {
 }
 
 function planPrice(planId: PlanId, currency: Currency): number {
-  return PRICING_PLANS.find((plan) => plan.id === planId)?.price[currency] ?? 0
+  return ALL_PRICING_PLANS.find((plan) => plan.id === planId)?.price[currency] ?? 0
 }
 
 function planDailyRate(planId: PlanId, currency: Currency): number {

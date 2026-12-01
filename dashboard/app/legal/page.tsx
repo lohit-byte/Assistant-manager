@@ -27,7 +27,7 @@ const sections = [
     title: 'Refund and Cancellation Policy',
     body: [
       'All sales are final and non-refundable.',
-      'We offer a 7-day free trial so you can test every premium feature before paying. By subscribing to a premium plan, you acknowledge that you have tested the service and agree to this no-refund policy.',
+      'We offer a 14-day free trial so you can test every premium feature before paying. By subscribing to a premium plan, you acknowledge that you have tested the service and agree to this no-refund policy.',
       '1. No refunds: we do not provide refunds or credits for partial subscription periods, unused time, accidental purchases, or if you forget to cancel.',
       '2. Cancellations: you may cancel at any time. If you cancel, you keep premium features until the end of the current billing cycle and will not be charged again.',
       '3. Disputes: if you open a chargeback or payment dispute, the server is permanently blacklisted from using the bot.',
@@ -127,7 +127,7 @@ export default function LegalPage() {
             Back to the board
           </h2>
           <p className="mt-2 max-w-[52ch] text-[12.5px] leading-5 text-slate-500">
-            Open the dashboard for a server you manage, or start the 7-day trial on either door.
+            Open the dashboard for a server you manage, or start the 14-day trial on either door.
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
             <Link

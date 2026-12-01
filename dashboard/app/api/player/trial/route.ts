@@ -7,7 +7,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 /**
- * Starts the one-time 7-day Player Pass trial for the signed-in player.
+ * Starts the one-time 14-day Player Pass trial for the signed-in player.
  *
  * The Discord id comes from the session only — never from the request body —
  * so this can only ever create a trial for the caller. Idempotent by design:

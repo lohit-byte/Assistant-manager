@@ -4,7 +4,7 @@ import { planFromPaddleItems } from '@/lib/plans'
 import type { PlanId } from '@/lib/pricing'
 import { applyGuildSubscription } from '@/lib/subscription'
 import { createServiceClient } from '@/lib/supabase/server'
-import { paddlePlanFromCustomData, verifyGuildPurchase } from '@/lib/paddle'
+import { paddlePlanFromCustomData, playerPriceId, verifyGuildPurchase } from '@/lib/paddle'
 import { grantStackedPass } from '@/lib/player-data'
 import { claimOrder, releaseOrder } from '@/lib/orders'
 import {
@@ -267,9 +267,7 @@ function findPriceId(items: unknown): string | null {
 }
 
 function expectedPlayerPriceId(planKey: 'player_monthly' | 'player_yearly'): string | null {
-  return planKey === 'player_monthly'
-    ? process.env.PADDLE_PRICE_PLAYER_MONTHLY ?? null
-    : process.env.PADDLE_PRICE_PLAYER_YEARLY ?? null
+  return playerPriceId(planKey)
 }
 
 async function activateGuildSubscription(

@@ -167,11 +167,11 @@ export default function SchedulePreview({
             disabled={starting}
             className={sheetButtonClass('ink', 'lg', 'w-full')}
           >
-            {starting ? 'Opening Discord…' : 'Start 7 days free'}
+            {starting ? 'Opening Discord…' : 'Start 14 days free'}
           </button>
         )}
         <p className="mt-2 text-center text-[11.5px] leading-4 text-sheet-muted">
-          7 days free, full access. No card for the trial.
+          14 days free, full access. No card for the trial.
         </p>
         <div className="mt-3">
           <BuyButton

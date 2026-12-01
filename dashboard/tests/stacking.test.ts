@@ -326,7 +326,7 @@ test('player pass upgrade converts the remaining monthly value into yearly days'
     currency: 'INR',
     now: NOW,
   })
-  assert.equal(window.expiresAt, '2031-01-15T13:22:18.295Z')
+  assert.equal(window.expiresAt, '2031-01-16T01:48:08.110Z')
   assert.deepEqual(window.expireIds, [1])
   assert.equal(window.lifetime, false)
 })
@@ -343,7 +343,7 @@ test('player pass downgrade keeps the paid value as monthly days', () => {
     currency: 'INR',
     now: NOW,
   })
-  assert.equal(window.expiresAt, '2030-04-09T16:40:25.180Z')
+  assert.equal(window.expiresAt, '2030-04-07T08:01:47.597Z')
 })
 
 test('overlapping legacy passes all contribute their remaining value', () => {
@@ -450,7 +450,7 @@ test('player pass grant expires the old pass and inserts the stacked period', as
     currency: 'USD',
     now: NOW,
   })
-  assert.equal(window?.expiresAt, '2031-01-15T21:33:03.673Z')
+  assert.equal(window?.expiresAt, '2031-01-16T22:40:25.263Z')
   const active = tables.player_passes.filter((row) => row.status === 'active')
   assert.equal(active.length, 1)
   assert.equal(active[0].external_ref, 'tx_new')
@@ -479,11 +479,11 @@ test('refunding an earlier stacked order removes exactly its value', async () =>
     source: 'paddle',
     external_ref: 'ORDER_B',
     expires_at: new Date(NOW.getTime() + 60 * DAY_MS).toISOString(),
-    paid_amount: 598,
+    paid_amount: 198,
     paid_currency: 'INR',
     ledger: [
-      { provider: 'paddle', ref: 'ORDER_A', kind: 'player_monthly', value: 299, currency: 'INR' },
-      { provider: 'paddle', ref: 'ORDER_B', kind: 'player_monthly', value: 299, currency: 'INR' },
+      { provider: 'paddle', ref: 'ORDER_A', kind: 'player_monthly', value: 99, currency: 'INR' },
+      { provider: 'paddle', ref: 'ORDER_B', kind: 'player_monthly', value: 99, currency: 'INR' },
     ],
   })
   const refunded = pass({
@@ -521,11 +521,11 @@ test('refunding the newest stacked order leaves the older paid value', async () 
     source: 'paddle',
     external_ref: 'ORDER_C',
     expires_at: new Date(NOW.getTime() + 60 * DAY_MS).toISOString(),
-    paid_amount: 598,
+    paid_amount: 198,
     paid_currency: 'INR',
     ledger: [
-      { provider: 'paddle', ref: 'ORDER_X', kind: 'player_monthly', value: 299, currency: 'INR' },
-      { provider: 'paddle', ref: 'ORDER_C', kind: 'player_monthly', value: 299, currency: 'INR' },
+      { provider: 'paddle', ref: 'ORDER_X', kind: 'player_monthly', value: 99, currency: 'INR' },
+      { provider: 'paddle', ref: 'ORDER_C', kind: 'player_monthly', value: 99, currency: 'INR' },
     ],
   })
   const tables: Record<string, Row[]> = { player_passes: [active] }

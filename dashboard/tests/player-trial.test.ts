@@ -15,9 +15,9 @@ test('trial external ref is namespaced per Discord id', () => {
   assert.equal(trialExternalRef(' 123456789012345678 '), 'trial:123456789012345678')
 })
 
-test('trial pass row is a 7-day manual player_monthly pass', () => {
+test('trial pass row is a 14-day manual player_monthly pass', () => {
   const start = new Date('2030-01-01T00:00:00Z')
-  assert.equal(TRIAL_DAYS, 7)
+  assert.equal(TRIAL_DAYS, 14)
   assert.deepEqual(buildTrialPass('123456789012345678', start), {
     discord_id: '123456789012345678',
     kind: 'player_monthly',
@@ -25,7 +25,7 @@ test('trial pass row is a 7-day manual player_monthly pass', () => {
     source: 'manual',
     external_ref: 'trial:123456789012345678',
     starts_at: '2030-01-01T00:00:00.000Z',
-    expires_at: '2030-01-08T00:00:00.000Z',
+    expires_at: '2030-01-15T00:00:00.000Z',
   })
 })
 
@@ -59,8 +59,8 @@ test('isPassActive respects status, expiry and unreadable dates', () => {
 
 test('trialDaysLeft counts whole days left and clamps at zero', () => {
   const now = new Date('2030-01-01T12:00:00Z')
-  assert.equal(trialDaysLeft('2030-01-08T12:00:00Z', now), 7)
-  assert.equal(trialDaysLeft('2030-01-08T00:00:00Z', now), 7)
+  assert.equal(trialDaysLeft('2030-01-15T12:00:00Z', now), 14)
+  assert.equal(trialDaysLeft('2030-01-15T00:00:00Z', now), 14)
   assert.equal(trialDaysLeft('2030-01-02T00:00:00Z', now), 1)
   assert.equal(trialDaysLeft('2030-01-01T13:00:00Z', now), 1)
   assert.equal(trialDaysLeft('2030-01-01T11:00:00Z', now), 0)

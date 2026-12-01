@@ -129,7 +129,7 @@ def test_link_falls_back_to_the_public_site(monkeypatch):
 
 def test_messages_name_the_right_step(monkeypatch):
     monkeypatch.setenv("DASHBOARD_URL", "https://dashboard.test")
-    assert "7-day free trial" in entitlement.link_message()
+    assert "14-day free trial" in entitlement.link_message()
     assert "trial has ended" in entitlement.subscribe_message()
     assert "dashboard.test/player" in entitlement.link_message()
 

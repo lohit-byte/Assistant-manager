@@ -29,7 +29,7 @@ const DOORS = [
     href: '/player/hub',
     label: 'For players',
     title: 'Player Hub',
-    body: 'Maze discount DMs and Progressive Islands skip-time pings. Your first 7 days are free.',
+    body: 'Maze discount DMs and Progressive Islands skip-time pings. Your first 14 days are free.',
     icon: Moon,
     cta: 'Open my hub',
   },
