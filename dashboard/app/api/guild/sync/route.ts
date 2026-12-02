@@ -75,10 +75,18 @@ export async function POST(request: Request) {
     // The token must belong to the signed-in Discord user. Otherwise a token
     // leaked from another (staff) account would let this route mint is_staff rows
     // for the caller in every guild that account manages.
-    const meResponse = await fetch('https://discord.com/api/users/@me', {
-      headers: { Authorization: `Bearer ${providerToken}` },
-      cache: 'no-store',
-    })
+    // Both Discord calls only need the token, so send them together. The identity check
+    // below still runs before the guild list is used for anything.
+    const [meResponse, response] = await Promise.all([
+      fetch('https://discord.com/api/users/@me', {
+        headers: { Authorization: `Bearer ${providerToken}` },
+        cache: 'no-store',
+      }),
+      fetch('https://discord.com/api/users/@me/guilds', {
+        headers: { Authorization: `Bearer ${providerToken}` },
+        cache: 'no-store',
+      }),
+    ])
     const me = meResponse.ok
       ? ((await meResponse.json()) as { id?: unknown })
       : null
@@ -89,10 +97,6 @@ export async function POST(request: Request) {
       )
     }
 
-    const response = await fetch('https://discord.com/api/users/@me/guilds', {
-      headers: { Authorization: `Bearer ${providerToken}` },
-      cache: 'no-store',
-    })
     if (!response.ok) {
       return NextResponse.json(
         { error: 'Discord rejected the session. Sign in again.' },
@@ -142,17 +146,19 @@ export async function POST(request: Request) {
     const staffRows = rows.filter((row) => row.is_staff)
     const memberRows = rows.filter((row) => !row.is_staff)
 
-    if (staffRows.length > 0) {
-      const { error } = await service
-        .from('guild_members')
-        .upsert(staffRows, { onConflict: 'guild_id,discord_id' })
-      if (error) throw new Error(error.message)
-    }
-    if (memberRows.length > 0) {
-      const { error } = await service
-        .from('guild_members')
-        .upsert(memberRows, { onConflict: 'guild_id,discord_id', ignoreDuplicates: true })
-      if (error) throw new Error(error.message)
+    // The two upserts touch disjoint rows, so they can run together.
+    const writes = await Promise.all([
+      staffRows.length > 0
+        ? service.from('guild_members').upsert(staffRows, { onConflict: 'guild_id,discord_id' })
+        : null,
+      memberRows.length > 0
+        ? service
+            .from('guild_members')
+            .upsert(memberRows, { onConflict: 'guild_id,discord_id', ignoreDuplicates: true })
+        : null,
+    ])
+    for (const result of writes) {
+      if (result?.error) throw new Error(result.error.message)
     }
 
     return NextResponse.json({

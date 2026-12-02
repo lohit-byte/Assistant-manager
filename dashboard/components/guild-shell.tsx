@@ -44,12 +44,11 @@ import {
   X,
 } from 'lucide-react'
 import { createClient, signOutToHome } from '@/lib/supabase/client'
-import { syncGuildMembership } from '@/lib/guild-sync'
+import { getDiscordGuildsCached, syncGuildMembershipCached } from '@/lib/discord-session'
 import {
   canManageGuild,
   DiscordApiError,
   discordIdFromSession,
-  fetchDiscordGuilds,
   type DiscordGuild,
 } from '@/lib/discord'
 import {
@@ -252,13 +251,31 @@ export default function GuildShell({
       // Postgres (RLS) has to know which servers this user belongs to before any
       // guild-scoped row can be read. Best effort: the bot syncs the same table in
       // the background, so a failure here only falls back to that.
-      if (session.provider_token) {
-        await syncGuildMembership(session.provider_token)
+      const userId = session.user.id
+      const providerToken = session.provider_token ?? null
+
+      // Discord's guild list does not depend on the sync or on any database row, so start
+      // it now and await it later. The no-op catch only stops an unhandled-rejection
+      // warning when an early return below never awaits it; the real await still throws.
+      const discordGuildsPromise = providerToken
+        ? getDiscordGuildsCached(providerToken, userId)
+        : null
+      discordGuildsPromise?.catch(() => undefined)
+
+      if (providerToken) {
+        await syncGuildMembershipCached(providerToken, userId)
       }
 
-      // Load the guild row first: without it there is no dashboard at all, so the
-      // "bot not added" state must win before we reason about Discord permissions.
-      const row = await getGuild(supabase, guildId)
+      // The guild row and the team list are independent reads, so fetch them together.
+      // Without the row there is no dashboard at all, so the "bot not added" state still
+      // wins before we reason about Discord permissions.
+      const [row, teamsResult] = await Promise.all([
+        getGuild(supabase, guildId),
+        listTeams(supabase, guildId).then(
+          (value) => ({ ok: true as const, value }),
+          () => ({ ok: false as const, value: [] as Team[] }),
+        ),
+      ])
       if (!row) {
         setError({
           kind: 'not-added',
@@ -273,12 +290,7 @@ export default function GuildShell({
 
       // Teams and captains are additive: if the migration has not been run (or the lookup
       // fails) the dashboard must still open with no teams, exactly as before.
-      let guildTeams: Team[] = []
-      try {
-        guildTeams = await listTeams(supabase, guildId)
-      } catch {
-        guildTeams = []
-      }
+      const guildTeams: Team[] = teamsResult.value
 
       const guildTeamIds = new Set(guildTeams.map((team) => Number(team.id)))
       let myCaptainTeamIds: number[] = []
@@ -321,7 +333,7 @@ export default function GuildShell({
         return isAliasMember(supabase, guildId, discordId)
       }
 
-      if (!session.provider_token) {
+      if (!providerToken || !discordGuildsPromise) {
         if (isCaptain) {
           enter(false, false)
           return
@@ -340,7 +352,7 @@ export default function GuildShell({
 
       let guilds: DiscordGuild[]
       try {
-        guilds = await fetchDiscordGuilds(session.provider_token)
+        guilds = await discordGuildsPromise
       } catch (caught) {
         // Discord being unreachable must not lock out captains or premium alias members.
         if (isCaptain) {

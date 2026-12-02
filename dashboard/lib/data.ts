@@ -56,6 +56,31 @@ export async function getGuild(supabase: SupabaseClient, guildId: string): Promi
   return (data as Guild | null) ?? null
 }
 
+/** Several guild rows in one request (RLS still limits this to the caller's servers). */
+export async function getGuildsByIds(
+  supabase: SupabaseClient,
+  guildIds: string[],
+): Promise<Map<string, Guild>> {
+  const found = new Map<string, Guild>()
+  const ids = Array.from(new Set(guildIds.filter((id) => /^\d+$/.test(id))))
+  const CHUNK = 100
+  const chunks: string[][] = []
+  for (let i = 0; i < ids.length; i += CHUNK) chunks.push(ids.slice(i, i + CHUNK))
+
+  // One failed chunk must only degrade its own cards, like the old per-guild reads did,
+  // not blank out every server in the picker.
+  const results = await Promise.allSettled(
+    chunks.map((chunk) => supabase.from('guilds').select('*').in('guild_id', chunk)),
+  )
+  for (const result of results) {
+    if (result.status !== 'fulfilled') continue
+    const { data, error } = result.value
+    if (error) continue
+    for (const row of (data as Guild[] | null) ?? []) found.set(String(row.guild_id), row)
+  }
+  return found
+}
+
 /* ------------------------------------------------------------- war config */
 
 export async function getWarSettings(

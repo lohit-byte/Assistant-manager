@@ -15,11 +15,11 @@ import {
   Sun,
 } from 'lucide-react'
 import { createClient, signOutToHome } from '@/lib/supabase/client'
-import { syncGuildMembership } from '@/lib/guild-sync'
-import { canManageGuild, DiscordApiError, discordIdFromSession, fetchDiscordGuilds, type DiscordGuild } from '@/lib/discord'
+import { getDiscordGuildsCached, syncGuildMembershipCached } from '@/lib/discord-session'
+import { canManageGuild, DiscordApiError, discordIdFromSession, type DiscordGuild } from '@/lib/discord'
 import { BOT_INVITE_URL, DISCORD_GUILD_ICON, PLAN_META, SUPPORT_EMAIL, botInviteUrl } from '@/lib/constants'
 import { Wordmark } from '@/components/brand'
-import { getGuild, isAliasMember, listCaptainTeams } from '@/lib/data'
+import { getGuildsByIds, isAliasMember, listCaptainTeams } from '@/lib/data'
 import { toDate } from '@/lib/format'
 import { useTheme } from '@/lib/theme'
 import type { Guild } from '@/lib/types'
@@ -84,7 +84,7 @@ export default function ServerPicker() {
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<SortMode>('bot')
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (force = false) => {
     setLoading(true)
     setError(null)
     const supabase = createClient()
@@ -109,23 +109,31 @@ export default function ServerPicker() {
 
       // Same reason as /choose: `guilds` and `aliases` are RLS-scoped to the
       // caller's servers, so sync the membership rows for this login first.
-      await syncGuildMembership(session.provider_token)
-
-      const guilds = (await fetchDiscordGuilds(session.provider_token))
-        .sort((a, b) => a.name.localeCompare(b.name))
+      const userId = session.user.id
+      const providerToken = session.provider_token
       const discordId = discordIdFromSession(session.user)
 
-      const rows = await Promise.allSettled(
-        guilds.map(async (guild) => ({ guild, row: await getGuild(supabase, guild.id) })),
-      )
+      // Discord's list, the membership sync and the captain lookup are independent, so
+      // start them together. Only the guild-row read below has to wait for the sync (RLS).
+      const [guildList, , captainTeams] = await Promise.all([
+        getDiscordGuildsCached(providerToken, userId, force),
+        syncGuildMembershipCached(providerToken, userId, force),
+        discordId ? listCaptainTeams(supabase, discordId) : Promise.resolve([]),
+      ])
+      const guilds = [...guildList].sort((a, b) => a.name.localeCompare(b.name))
 
-      const resolved = rows
-        .filter((item): item is PromiseFulfilledResult<Omit<GuildCard, 'readOnly' | 'captain'>> => item.status === 'fulfilled')
-        .map((item) => item.value)
+      // One query for every server instead of one request per Discord server. A failed
+      // lookup degrades to "bot not added" cards, as the old per-guild allSettled did.
+      let rowsById = new Map<string, Guild>()
+      try {
+        rowsById = await getGuildsByIds(supabase, guilds.map((guild) => guild.id))
+      } catch {
+        rowsById = new Map()
+      }
+      const resolved = guilds.map((guild) => ({ guild, row: rowsById.get(guild.id) ?? null }))
 
       // A captain row is an access grant on any plan, with no alias required, so captain
       // servers must show up even when the viewer cannot manage the server.
-      const captainTeams = discordId ? await listCaptainTeams(supabase, discordId) : []
       const captainGuildIds = new Set(captainTeams.map((team) => String(team.guild_id)))
 
       // Managers see their servers. A premium server's alias members also see it,
@@ -221,7 +229,7 @@ export default function ServerPicker() {
               {resolved === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
               {resolved === 'light' ? 'Dark' : 'Light'}
             </Button>
-            <Button variant="ghost" size="sm" onClick={load} loading={loading}>
+            <Button variant="ghost" size="sm" onClick={() => void load(true)} loading={loading}>
               <RefreshCw className="h-4 w-4" />
               Refresh
             </Button>
@@ -274,7 +282,7 @@ export default function ServerPicker() {
                     Sign in again
                   </Button>
                 ) : (
-                  <Button size="sm" variant="secondary" onClick={load}>
+                  <Button size="sm" variant="secondary" onClick={() => void load(true)}>
                     Try again
                   </Button>
                 )}
@@ -303,7 +311,7 @@ export default function ServerPicker() {
                     <ExternalLink className="h-3.5 w-3.5" aria-hidden />
                     Invite the bot
                   </a>
-                  <Button size="sm" variant="secondary" onClick={load} loading={loading}>
+                  <Button size="sm" variant="secondary" onClick={() => void load(true)} loading={loading}>
                     <RefreshCw className="h-3.5 w-3.5" aria-hidden />
                     Refresh
                   </Button>
