@@ -70,8 +70,8 @@ export default function WinterSnow() {
 
     // Dark flakes take the warm token colour; frost flakes are white with a cool edge.
     const snow = getComputedStyle(canvas).color
-    const far = light ? sprite(3, '#ffffff', true, 'rgba(150,198,220,0.45)') : sprite(3, snow, true)
-    const near = light ? sprite(6, '#ffffff', false, 'rgba(150,198,220,0.4)') : sprite(6, snow, false)
+    const far = light ? sprite(3, '#f2fbff', true, 'rgba(92,148,176,0.9)') : sprite(3, snow, true)
+    const near = light ? sprite(6, '#ffffff', false, 'rgba(84,140,168,0.85)') : sprite(6, snow, false)
     const heavy = HEAVY.test(pathname) || pathname.startsWith('/operator')
     const count = heavy ? 11 : light ? (innerWidth <= 768 ? 20 : 40) : innerWidth <= 768 ? 25 : 60
     const bokehCount = heavy ? 0 : light ? (innerWidth <= 768 ? 2 : 4) : innerWidth <= 768 ? 3 : 5
@@ -99,8 +99,10 @@ export default function WinterSnow() {
         y: rnd() * h,
         vx: (rnd() - 0.5) * (b ? 5 : 10),
         vy: b ? 3 + rnd() * 5 : 8 + d * 22,
-        a: b ? 0.06 + rnd() * 0.07 : 0.25 + rnd() * 0.55,
-        s: b ? 36 + rnd() * 34 : 1 + d * 3,
+        // Frost flakes need a stronger cool rim and a touch more opacity: white on
+        // white would read as static even while the canvas is animating.
+        a: b ? (light ? 0.08 + rnd() * 0.08 : 0.06 + rnd() * 0.07) : light ? 0.45 + rnd() * 0.45 : 0.25 + rnd() * 0.55,
+        s: b ? 36 + rnd() * 34 : light ? 1.8 + d * 3.4 : 1 + d * 3,
       }
     }
 
