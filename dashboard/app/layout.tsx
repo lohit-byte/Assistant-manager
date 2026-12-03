@@ -2,7 +2,6 @@ import type { Metadata, Viewport } from 'next'
 import { archivo, mono } from './fonts'
 import { site } from '@/lib/marketing'
 import { IS_WINTER, LIGHT_SKIN, SEASON, SEASON_COLORS } from '@/lib/season'
-import WinterSnow from '@/components/winter-snow'
 import './globals.css'
 
 export const metadata: Metadata = {
@@ -76,10 +75,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </a>
         {IS_WINTER ? (
           <>
-            {/* Warm top glow + bottom snow-drift edge (CSS only, behind content). */}
+            {/* Top glow + bottom snow-drift edge (CSS only, behind content). */}
             <div className="winter-ambient" aria-hidden />
-            {/* One fixed canvas for the whole app; lazy-mounted after first paint. */}
-            <WinterSnow />
           </>
         ) : null}
         <div className="winter-content relative z-10">{children}</div>
