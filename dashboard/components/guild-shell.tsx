@@ -44,13 +44,10 @@ import {
   X,
 } from 'lucide-react'
 import { createClient, signOutToHome } from '@/lib/supabase/client'
-import { getDiscordGuildsCached, syncGuildMembershipCached } from '@/lib/discord-session'
-import {
-  canManageGuild,
-  DiscordApiError,
-  discordIdFromSession,
-  type DiscordGuild,
-} from '@/lib/discord'
+import { reconnectDiscord } from '@/lib/auth-actions'
+import { getMyGuildsCached, syncGuildMembershipCached } from '@/lib/discord-session'
+import { discordIdFromSession } from '@/lib/discord'
+import { SessionExpiredError, type MyGuild } from '@/lib/guild-access'
 import {
   DISCORD_GUILD_ICON,
   PLAN_META,
@@ -208,7 +205,7 @@ export default function GuildShell({
   const [readOnly, setReadOnly] = useState(false)
   const [teams, setTeams] = useState<Team[]>([])
   const [captainTeamIds, setCaptainTeamIds] = useState<number[]>([])
-  const [discordGuild, setDiscordGuild] = useState<DiscordGuild | null>(null)
+  const [discordGuild, setDiscordGuild] = useState<MyGuild | null>(null)
   const [error, setError] = useState<AccessError | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [isDesktop, setIsDesktop] = useState(false)
@@ -248,23 +245,16 @@ export default function GuildShell({
           'Account',
       )
 
-      // Postgres (RLS) has to know which servers this user belongs to before any
-      // guild-scoped row can be read. Best effort: the bot syncs the same table in
-      // the background, so a failure here only falls back to that.
+      // Server access comes from `guild_members` (via /api/guild/mine), the same rows
+      // RLS authorizes against, so it survives the OAuth provider-token expiry. While a
+      // token is still available, sync first: the bot's pass can lag a brand-new member
+      // by up to five minutes.
       const userId = session.user.id
       const providerToken = session.provider_token ?? null
-
-      // Discord's guild list does not depend on the sync or on any database row, so start
-      // it now and await it later. The no-op catch only stops an unhandled-rejection
-      // warning when an early return below never awaits it; the real await still throws.
-      const discordGuildsPromise = providerToken
-        ? getDiscordGuildsCached(providerToken, userId)
-        : null
-      discordGuildsPromise?.catch(() => undefined)
-
       if (providerToken) {
         await syncGuildMembershipCached(providerToken, userId)
       }
+      const myGuilds = await getMyGuildsCached(userId)
 
       // The guild row and the team list are independent reads, so fetch them together.
       // Without the row there is no dashboard at all, so the "bot not added" state still
@@ -326,50 +316,16 @@ export default function GuildShell({
         setReadOnly(readOnlyAccess)
       }
 
-      // A premium server's alias members may view its dashboard read-only. This is
-      // also the fallback when the Discord guild list cannot be loaded (expired token).
+      // A premium server's alias members may view its dashboard read-only.
       const allowReadOnly = async (): Promise<boolean> => {
         if (row.premium_status !== 'premium' || !discordId) return false
         return isAliasMember(supabase, guildId, discordId)
       }
 
-      if (!providerToken || !discordGuildsPromise) {
-        if (isCaptain) {
-          enter(false, false)
-          return
-        }
-        if (await allowReadOnly()) {
-          enter(false, true)
-          return
-        }
-        setError({
-          kind: 'discord',
-          message:
-            'Discord access has expired. Sign out and sign in again to refresh your server permissions.',
-        })
-        return
-      }
-
-      let guilds: DiscordGuild[]
-      try {
-        guilds = await discordGuildsPromise
-      } catch (caught) {
-        // Discord being unreachable must not lock out captains or premium alias members.
-        if (isCaptain) {
-          enter(false, false)
-          return
-        }
-        if (await allowReadOnly()) {
-          enter(false, true)
-          return
-        }
-        throw caught
-      }
-
-      const match = guilds.find((item) => item.id === guildId) ?? null
+      const match = myGuilds.find((item) => item.id === guildId) ?? null
       setDiscordGuild(match)
 
-      if (match && canManageGuild(match)) {
+      if (match?.is_staff) {
         enter(true, false)
         return
       }
@@ -390,7 +346,7 @@ export default function GuildShell({
           'You need the Manage Server or Administrator permission in this server to open its dashboard.',
       })
     } catch (caught) {
-      if (caught instanceof DiscordApiError) {
+      if (caught instanceof SessionExpiredError) {
         setError({ kind: 'discord', message: caught.message })
       } else {
         setError({
@@ -1209,9 +1165,9 @@ function AccessErrorScreen({
               </a>
             ) : null}
             {error.kind === 'discord' ? (
-              <Button onClick={signOutToHome}>
-                <LogOut className="h-4 w-4" />
-                Sign in again
+              <Button onClick={() => void reconnectDiscord(`/dashboard/${guildId}`)}>
+                <RefreshCw className="h-4 w-4" />
+                Reconnect Discord
               </Button>
             ) : null}
             {error.kind === 'unknown' ? (

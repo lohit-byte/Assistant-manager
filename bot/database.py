@@ -96,6 +96,21 @@ def replace_guild_members(guild_id: int, rows: list[dict]) -> None:
         {"p_guild_id": int(guild_id), "p_rows": payload},
     ).execute()
 
+def set_guild_display(guild_id: int, name: str | None, icon: str | None) -> None:
+    """Cache the Discord server name/icon for the dashboard's token-free server list.
+
+    The dashboard cannot refresh Discord OAuth provider tokens (Supabase does not), so it
+    renders the server picker from these columns instead of /users/@me/guilds. Best effort:
+    a failed write must not take the bot down, and the next pass retries.
+    """
+    try:
+        supabase.table("guilds").update({"name": name, "icon": icon}).eq(
+            "guild_id", int(guild_id)
+        ).execute()
+    except Exception as exc:
+        print(f"Could not cache the display name for guild {guild_id}: {exc!r}")
+
+
 _role_cache = {}
 
 def get_staff_role_ids(guild_id: int) -> set:

@@ -70,13 +70,19 @@ export async function getGuildsByIds(
   // One failed chunk must only degrade its own cards, like the old per-guild reads did,
   // not blank out every server in the picker.
   const results = await Promise.allSettled(
-    chunks.map((chunk) => supabase.from('guilds').select('*').in('guild_id', chunk)),
+    // `guild_id::text` keeps 18-digit snowflakes exact; the raw int8 arrives as a JSON
+    // number and loses its last digits, which would break the card/row lookup.
+    chunks.map((chunk) =>
+      supabase.from('guilds').select('*,guild_id_text:guild_id::text').in('guild_id', chunk),
+    ),
   )
   for (const result of results) {
     if (result.status !== 'fulfilled') continue
     const { data, error } = result.value
     if (error) continue
-    for (const row of (data as Guild[] | null) ?? []) found.set(String(row.guild_id), row)
+    for (const row of (data as (Guild & { guild_id_text?: string | null })[] | null) ?? []) {
+      found.set(String(row.guild_id_text ?? row.guild_id), row)
+    }
   }
   return found
 }
@@ -862,11 +868,17 @@ export async function listTeamCaptains(
   if (teamIds.length === 0) return []
   const { data, error } = await supabase
     .from('team_captains')
-    .select('*')
+    .select('*,discord_id_text:discord_id::text')
     .in('team_id', teamIds)
 
   throwIfError(error, 'Could not load team captains')
-  return (data as TeamCaptain[] | null) ?? []
+  // Compare against the exact snowflake, never a JSON-number copy of it.
+  return ((data ?? []) as (TeamCaptain & { discord_id_text?: string | null })[]).map(
+    (captain) => ({
+      ...captain,
+      discord_id: captain.discord_id_text ?? captain.discord_id,
+    }),
+  )
 }
 
 export async function addTeamCaptain(
@@ -946,10 +958,15 @@ export async function listCaptainTeams(
 
   const { data: teams, error: teamsError } = await supabase
     .from('teams')
-    .select('*')
+    .select('*,guild_id_text:guild_id::text')
     .in('id', teamIds)
   if (teamsError) return []
-  return (teams as Team[] | null) ?? []
+  // Snowflakes as text: an int8 read as a JSON number loses precision, so a captain
+  // server would not match the exact Discord id the picker compares against.
+  return ((teams ?? []) as (Team & { guild_id_text?: string | null })[]).map((team) => ({
+    ...team,
+    guild_id: team.guild_id_text ?? team.guild_id,
+  }))
 }
 
 /* -------------------------------------------------------------- activity logs */

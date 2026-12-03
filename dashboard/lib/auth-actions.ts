@@ -29,3 +29,26 @@ export async function beginDiscordSignIn(mode: SignInMode, next?: string): Promi
   })
   if (error) throw new Error(error.message)
 }
+
+/**
+ * Silent re-authorization for a signed-in user whose Discord link is missing or stale.
+ *
+ * `prompt=none` tells Discord to skip the consent screen and bounce straight back with a
+ * fresh code when the app is still authorized, so a reconnect costs one redirect instead
+ * of a click-through. If Discord no longer holds the grant it answers with an OAuth error
+ * and the callback shows the normal sign-in path — never a loop.
+ */
+export async function reconnectDiscord(next?: string): Promise<void> {
+  const supabase = createClient()
+  const target = next ?? window.location.pathname
+  const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(target)}`
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider: 'discord',
+    options: {
+      redirectTo,
+      scopes: 'identify guilds',
+      queryParams: { prompt: 'none' },
+    },
+  })
+  if (error) throw new Error(error.message)
+}

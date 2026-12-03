@@ -26,7 +26,9 @@ CREATE TABLE guilds (
     staff_role_id BIGINT,
     member_role_id BIGINT,
 
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    name TEXT, -- Discord server name, mirrored by the bot (dashboard server picker)
+    icon TEXT  -- Discord icon hash, mirrored by the bot
 );
 
 -- 2. USERS TABLE (per-player blacklists)
@@ -506,7 +508,8 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('2026-11-19-retire-race-tables.sql'),
     ('2026-11-21-revoke-public-execute.sql'),
     ('2026-11-25-heartbeat-and-warning-trace.sql'),
-    ('2026-11-25-player-pass-stacking.sql')
+    ('2026-11-25-player-pass-stacking.sql'),
+    ('2026-12-03T18-30-guild-display.sql')
 ON CONFLICT (version) DO NOTHING;
 
 CREATE OR REPLACE FUNCTION public.schema_version()

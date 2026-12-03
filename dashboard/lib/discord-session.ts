@@ -1,20 +1,21 @@
-import { fetchDiscordGuilds, type DiscordGuild } from './discord'
+import { parseMyGuilds, SessionExpiredError, type MyGuild } from './guild-access'
 import { syncGuildMembership } from './guild-sync'
 
 /**
- * Per-tab, in-memory memo for the two slow Discord-backed calls that every page in the
- * sign-in chain (/choose -> /dashboard -> /dashboard/[id]) used to repeat:
+ * Per-tab, in-memory memo for the two slow calls every page in the sign-in chain
+ * (/choose -> /dashboard -> /dashboard/[id]) used to repeat:
  *
- *  - the `/api/guild/sync` round trip (which itself calls Discord twice), and
- *  - the browser's `/users/@me/guilds` call.
+ *  - `GET /api/guild/mine` — the caller's servers, membership and staff flag, read from
+ *    `guild_members` (bot-synced) instead of Discord's `/users/@me/guilds`, and
+ *  - the best-effort `/api/guild/sync` write that keeps those rows fresh for a member the
+ *    bot has not seen yet (used only when the OAuth provider token is still available).
  *
- * Nothing is persisted: the cache lives in module memory, so it dies on a full page load,
- * and it is keyed by the Supabase user id so a different account can never read it. The
- * provider token is never stored here; it is only passed through.
+ * Nothing is persisted and the cache is keyed by the Supabase user id, so a different
+ * account can never read it. Dying on a full page load is fine: the route is cheap, and
+ * the expensive Discord roundtrips are gone for good.
  *
- * This is a speed-up, not a permission check. Access is enforced by Postgres row-level
- * security and by the server routes; the Discord guild list only decides what the UI shows.
- * `force` bypasses the cache (the Refresh buttons use it).
+ * This is a speed-up, not a permission check. Access stays enforced by Postgres row-level
+ * security (which reads the same `guild_members` table).
  */
 const TTL_MS = 2 * 60_000
 
@@ -24,28 +25,35 @@ interface Entry<T> {
   promise: Promise<T>
 }
 
-let guildsEntry: Entry<DiscordGuild[]> | null = null
+let guildsEntry: Entry<MyGuild[]> | null = null
 let syncEntry: Entry<boolean> | null = null
 
 function fresh<T>(entry: Entry<T> | null, userId: string): entry is Entry<T> {
   return entry !== null && entry.userId === userId && Date.now() - entry.at < TTL_MS
 }
 
-/** The signed-in user's Discord servers; concurrent and repeat callers share one request. */
-export function getDiscordGuildsCached(
-  providerToken: string,
-  userId: string,
-  force = false,
-): Promise<DiscordGuild[]> {
+/** The signed-in user's servers; concurrent and repeat callers share one request. */
+export function getMyGuildsCached(userId: string, force = false): Promise<MyGuild[]> {
   if (!force && fresh(guildsEntry, userId)) return guildsEntry.promise
-  const promise = fetchDiscordGuilds(providerToken)
-  const entry: Entry<DiscordGuild[]> = { userId, at: Date.now(), promise }
+  const promise = fetchMyGuilds()
+  const entry: Entry<MyGuild[]> = { userId, at: Date.now(), promise }
   guildsEntry = entry
-  // Never keep a failure (expired token, Discord 429/5xx): the next caller must retry.
+  // Never pin a failure (expired session, deploy hiccup): the next caller must retry.
   promise.catch(() => {
     if (guildsEntry === entry) guildsEntry = null
   })
   return promise
+}
+
+async function fetchMyGuilds(): Promise<MyGuild[]> {
+  const response = await fetch('/api/guild/mine', { cache: 'no-store' })
+  if (response.status === 401) {
+    throw new SessionExpiredError('Your session has expired. Reconnect Discord to continue.')
+  }
+  if (!response.ok) {
+    throw new Error('Could not load your Discord servers. Try again in a moment.')
+  }
+  return parseMyGuilds(await response.json())
 }
 
 /** Records the user's Discord memberships once per TTL instead of once per page. */

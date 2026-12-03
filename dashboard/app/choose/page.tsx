@@ -6,10 +6,9 @@ import { useRouter } from 'next/navigation'
 import { ArrowRight, LogIn, Moon, RefreshCw, Server } from 'lucide-react'
 import { Wordmark } from '@/components/brand'
 import { Alert, Spinner, buttonClass } from '@/components/ui'
-import { beginDiscordSignIn } from '@/lib/auth-actions'
-import { canManageGuild, DiscordApiError } from '@/lib/discord'
+import { reconnectDiscord } from '@/lib/auth-actions'
 import { createClient } from '@/lib/supabase/client'
-import { getDiscordGuildsCached, syncGuildMembershipCached } from '@/lib/discord-session'
+import { getMyGuildsCached, syncGuildMembershipCached } from '@/lib/discord-session'
 
 type Check = 'checking' | 'staff' | 'player' | 'unknown'
 
@@ -38,13 +37,13 @@ const DOORS = [
 /**
  * The two-door chooser after the Server login.
  *
- * The Discord role check runs here, in the browser, because the OAuth provider
- * token that `/users/@me/guilds` needs is reliably available only in the client
- * session — the same mechanism the existing server picker uses. Outcomes:
- *  - staff: both doors;
- *  - definitely no manageable bot server: straight to the Player Hub;
- *  - check could not run (expired token, Discord/DB error): show both doors plus
- *    a "sign in again" route, never a dead end and never a wrong redirect.
+ * The staff check runs here, in the browser, against `guild_members` (via
+ * `/api/guild/mine`) — the same rows RLS authorizes against — so it needs no Discord
+ * provider token and cannot expire. Outcomes:
+ *  - staff (bot marked any server `is_staff`): both doors;
+ *  - no staff server: straight to the Player Hub;
+ *  - check could not run (session/DB error): show both doors plus a one-click
+ *    reconnect, never a dead end and never a wrong redirect.
  */
 export default function ChoosePage() {
   const router = useRouter()
@@ -63,49 +62,21 @@ export default function ChoosePage() {
         return
       }
 
-      const {
-        data: { session },
-      } = await supabase.auth.getSession()
-      const providerToken = session?.provider_token
-      if (!providerToken) {
-        if (!cancelled) setCheck('unknown')
-        return
-      }
-
       try {
-        // RLS scopes `guilds` to the caller's servers, so record this login's
-        // Discord memberships first or a first-time staff member would look like
-        // a player and be sent to the Player Hub.
-        // The Discord list does not depend on the sync, so run them together; the
-        // `guilds` read below still waits for the sync to finish.
-        const [guilds] = await Promise.all([
-          getDiscordGuildsCached(providerToken, user.id),
-          syncGuildMembershipCached(providerToken, user.id),
-        ])
-        const manageableIds = guilds.filter(canManageGuild).map((guild) => guild.id)
-        if (manageableIds.length === 0) {
-          if (!cancelled) setCheck('player')
-          return
-        }
+        // Freshness only: while the OAuth provider token is still around, record this
+        // login's Discord memberships before reading them. Without it the bot's
+        // five-minute pass is the source, so nothing here depends on the token.
+        const {
+          data: { session },
+        } = await supabase.auth.getSession()
+        const providerToken = session?.provider_token
+        if (providerToken) await syncGuildMembershipCached(providerToken, user.id)
 
-        const { data, error } = await supabase
-          .from('guilds')
-          .select('guild_id')
-          .in('guild_id', manageableIds)
-        if (error) {
-          if (!cancelled) setCheck('unknown')
-          return
-        }
-
-        const botGuildIds = new Set((data ?? []).map((row) => String(row.guild_id)))
-        const isStaff = manageableIds.some((guildId) => botGuildIds.has(guildId))
-        if (!cancelled) setCheck(isStaff ? 'staff' : 'player')
+        const guilds = await getMyGuildsCached(user.id)
+        if (!cancelled) setCheck(guilds.some((guild) => guild.is_staff) ? 'staff' : 'player')
       } catch (error) {
-        // DiscordApiError with 401 means the token expired: ask for a fresh sign-in.
+        console.error('Staff check failed', error instanceof Error ? error.message : error)
         if (!cancelled) setCheck('unknown')
-        if (error instanceof DiscordApiError && error.status !== 401) {
-          console.error('Staff check failed', error.message)
-        }
       }
     }
 
@@ -154,16 +125,16 @@ export default function ChoosePage() {
             <Alert tone="amber" className="mt-6" title="Could not check your Discord roles">
               <div className="flex flex-wrap items-center gap-3">
                 <span>
-                  The Discord session may have expired. Both doors still work; sign in again to
-                  confirm your server permissions.
+                  We could not read your server access. Both doors still work; reconnecting
+                  Discord confirms your permissions in one step.
                 </span>
                 <button
                   type="button"
                   className={buttonClass('secondary', 'sm')}
-                  onClick={() => void beginDiscordSignIn('server')}
+                  onClick={() => void reconnectDiscord('/choose')}
                 >
                   <RefreshCw className="h-4 w-4" aria-hidden />
-                  Sign in again
+                  Reconnect Discord
                 </button>
               </div>
             </Alert>
@@ -209,7 +180,7 @@ export default function ChoosePage() {
 
           <p className="mt-5 flex items-center gap-2 text-[11.5px] leading-4 text-slate-500">
             <LogIn className="h-3.5 w-3.5" aria-hidden />
-            Signed in with Discord. Roles are read once when this page opens.
+            Signed in with Discord. Server access is read once when this page opens.
           </p>
         </div>
       </div>

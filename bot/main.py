@@ -12,6 +12,7 @@ from database import (
     check_premium_status,
     get_staff_role_ids,
     replace_guild_members,
+    set_guild_display,
 )
 from entitlement import player_url
 from heartbeat import heartbeat_loop
@@ -113,6 +114,27 @@ def _member_rows(guild, staff_role_ids: set) -> list[dict]:
     return rows
 
 
+_display_sigs: dict[int, tuple] = {}
+
+
+async def sync_guild_display(guild) -> None:
+    """Mirror the Discord server name/icon the dashboard needs to render the picker.
+
+    Cheap on repeat calls: nothing is written unless the name or icon changed. The
+    dashboard reads these columns through the service role, so it never has to hold a
+    Discord provider token (Supabase does not refresh those).
+    """
+    try:
+        icon = guild.icon.key if guild.icon else None
+        signature = (guild.name, icon)
+        if _display_sigs.get(guild.id) == signature:
+            return
+        await asyncio.to_thread(set_guild_display, guild.id, guild.name, icon)
+        _display_sigs[guild.id] = signature
+    except Exception as e:
+        print(f"❌ Could not cache the display name for guild {guild.id}: {e}")
+
+
 async def sync_guild_members(guild, force: bool = False) -> None:
     """Mirror one guild's Discord membership into ``guild_members``.
 
@@ -121,6 +143,7 @@ async def sync_guild_members(guild, force: bool = False) -> None:
     five-minute loop from writing the same rows forever.
     """
     try:
+        await sync_guild_display(guild)
         role_ids = await asyncio.to_thread(get_staff_role_ids, guild.id)
         rows = await asyncio.to_thread(_member_rows, guild, role_ids)
         signature = tuple((row["discord_id"], row["is_staff"]) for row in rows)
@@ -224,6 +247,13 @@ async def on_guild_join(guild):
     except Exception as e:
         print(f"❌ Could not initialise guild {guild.id}: {e}")
     await sync_guild_members(guild, force=True)
+
+
+@bot.event
+async def on_guild_update(before, after):
+    # Rename or new icon: refresh the cached display fields the dashboard renders.
+    await sync_guild_display(after)
+
 
 @bot.event
 async def on_command_error(ctx, error):

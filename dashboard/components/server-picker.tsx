@@ -15,8 +15,10 @@ import {
   Sun,
 } from 'lucide-react'
 import { createClient, signOutToHome } from '@/lib/supabase/client'
-import { getDiscordGuildsCached, syncGuildMembershipCached } from '@/lib/discord-session'
-import { canManageGuild, DiscordApiError, discordIdFromSession, type DiscordGuild } from '@/lib/discord'
+import { reconnectDiscord } from '@/lib/auth-actions'
+import { getMyGuildsCached, syncGuildMembershipCached } from '@/lib/discord-session'
+import { discordIdFromSession } from '@/lib/discord'
+import { SessionExpiredError, type MyGuild } from '@/lib/guild-access'
 import { BOT_INVITE_URL, DISCORD_GUILD_ICON, PLAN_META, SUPPORT_EMAIL, botInviteUrl } from '@/lib/constants'
 import { Wordmark } from '@/components/brand'
 import { getGuildsByIds, isAliasMember, listCaptainTeams } from '@/lib/data'
@@ -36,7 +38,7 @@ import {
 } from '@/components/ui'
 
 interface GuildCard {
-  guild: DiscordGuild
+  guild: MyGuild
   row: Guild | null
   /** Alias member of a premium server: dashboard opens in read-only mode. */
   readOnly: boolean
@@ -99,25 +101,17 @@ export default function ServerPicker() {
         return
       }
 
-      if (!session.provider_token) {
-        setError({
-          kind: 'discord',
-          message: 'Discord access expired. Sign out and sign in again to refresh your server list.',
-        })
-        return
-      }
-
-      // Same reason as /choose: `guilds` and `aliases` are RLS-scoped to the
-      // caller's servers, so sync the membership rows for this login first.
+      // The server list and the staff flag come from `guild_members` (bot-synced), not
+      // from Discord: the OAuth provider token dies on the first Supabase refresh and used
+      // to force a full re-authorization. Sync first only while a provider token is still
+      // available, so a member the bot has not seen yet also shows up immediately.
       const userId = session.user.id
       const providerToken = session.provider_token
       const discordId = discordIdFromSession(session.user)
+      if (providerToken) await syncGuildMembershipCached(providerToken, userId, force)
 
-      // Discord's list, the membership sync and the captain lookup are independent, so
-      // start them together. Only the guild-row read below has to wait for the sync (RLS).
-      const [guildList, , captainTeams] = await Promise.all([
-        getDiscordGuildsCached(providerToken, userId, force),
-        syncGuildMembershipCached(providerToken, userId, force),
+      const [guildList, captainTeams] = await Promise.all([
+        getMyGuildsCached(userId, force),
         discordId ? listCaptainTeams(supabase, discordId) : Promise.resolve([]),
       ])
       const guilds = [...guildList].sort((a, b) => a.name.localeCompare(b.name))
@@ -140,7 +134,7 @@ export default function ServerPicker() {
       // read-only — same rule as the guild dashboard itself.
       const visible: GuildCard[] = []
       for (const card of resolved) {
-        if (canManageGuild(card.guild)) {
+        if (card.guild.is_staff) {
           visible.push({ ...card, readOnly: false, captain: false })
           continue
         }
@@ -161,7 +155,7 @@ export default function ServerPicker() {
 
       setCards(visible)
     } catch (caught) {
-      if (caught instanceof DiscordApiError) {
+      if (caught instanceof SessionExpiredError) {
         setError({ kind: 'discord', message: caught.message })
       } else {
         setError({
@@ -279,8 +273,8 @@ export default function ServerPicker() {
               <div className="flex flex-wrap items-center gap-3">
                 <span>{error.message}</span>
                 {error.kind === 'discord' ? (
-                  <Button size="sm" onClick={signOutToHome}>
-                    Sign in again
+                  <Button size="sm" onClick={() => void reconnectDiscord('/dashboard')}>
+                    Reconnect Discord
                   </Button>
                 ) : (
                   <Button size="sm" variant="secondary" onClick={() => void load(true)}>
