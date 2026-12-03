@@ -370,3 +370,14 @@ end;
 $$;
 
 notify pgrst, 'reload schema';
+
+-- Record this migration in the ledger so public.schema_version() reports it.
+do $$
+begin
+    if to_regclass('public.schema_migrations') is not null then
+        insert into public.schema_migrations (version)
+        values ('2026-12-03-player-pass-coupons.sql')
+        on conflict (version) do nothing;
+    end if;
+end;
+$$;
