@@ -23,6 +23,7 @@ import {
 import { ConfirmDialog, SegmentedControl } from '@/components/overlays'
 import { BreakdownBar } from '@/components/charts'
 import { StaffOnlyPanel } from '@/components/staff-only'
+import { ServerPassCoupons } from '@/components/pass-coupons'
 import { formatDate, toDate } from '@/lib/format'
 import {
   CURRENCY_META,
@@ -514,6 +515,8 @@ function BillingContent() {
               </p>
             </CardBody>
           </Card>
+
+          <ServerPassCoupons guildId={guildId} />
 
           <Card>
             <CardHeader

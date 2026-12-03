@@ -8,6 +8,7 @@ import { createServiceClient } from '@/lib/supabase/server'
 import { claimOrder, releaseOrder } from '@/lib/orders'
 import { cashfreeRefundOrderId, revokeCashfreeOrder } from '@/lib/payment-lifecycle'
 import { grantStackedPass } from '@/lib/player-data'
+import { ensureYearlyPassCoupon } from '@/lib/coupons'
 import {
   parsePlayerOrderId,
   playerAmount,
@@ -152,6 +153,14 @@ export async function POST(request: Request) {
       currency,
     })
     if (!claimed) {
+      // Duplicate delivery: the plan is already applied. Retry an earlier
+      // coupon-creation failure; creation is idempotent on the order id.
+      await ensureYearlyPassCoupon(supabaseAdmin(), {
+        provider: 'cashfree',
+        orderId,
+        guildId,
+        planId,
+      })
       return NextResponse.json({ status: 'ok' })
     }
 
@@ -171,6 +180,16 @@ export async function POST(request: Request) {
       await releaseOrder(supabaseAdmin(), 'cashfree', orderId)
       throw error
     }
+
+    // A paid yearly invoice mints exactly one coupon. Outside the release block
+    // above: a failure here fails the delivery (so Cashfree retries and the
+    // replay branch mints it) without granting the plan twice.
+    await ensureYearlyPassCoupon(supabaseAdmin(), {
+      provider: 'cashfree',
+      orderId,
+      guildId,
+      planId,
+    })
 
     return NextResponse.json({ status: 'ok' })
   } catch (error) {

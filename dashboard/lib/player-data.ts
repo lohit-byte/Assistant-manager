@@ -686,7 +686,7 @@ function ledgerValueIn(entry: PassLedgerEntry, currency: Currency): number {
   return source > 0 ? entry.value * (target / source) : 0
 }
 
-function ledgerTotal(entries: PassLedgerEntry[], currency: Currency): number {
+export function ledgerTotal(entries: PassLedgerEntry[], currency: Currency): number {
   return entries.reduce((sum, entry) => sum + ledgerValueIn(entry, currency), 0)
 }
 
@@ -695,7 +695,7 @@ function ledgerTotal(entries: PassLedgerEntry[], currency: Currency): number {
  * one synthetic entry per legacy active row (so their leftover value still
  * stacks), plus the new purchase.
  */
-function buildLedger(
+export function buildLedger(
   activePaid: PlayerPassRow[],
   newEntry: PassLedgerEntry,
   currency: Currency,
@@ -950,7 +950,7 @@ async function restoreRetiredPasses(supabase: SupabaseClient, ids: number[]): Pr
  */
 export async function revokePlayerPassValue(
   supabase: SupabaseClient,
-  provider: 'paddle' | 'cashfree',
+  provider: 'paddle' | 'cashfree' | 'manual',
   ref: string,
   now: Date = new Date(),
 ): Promise<boolean> {

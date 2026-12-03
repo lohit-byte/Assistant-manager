@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { revokePlayerPassValue } from './player-data.ts'
+import { disablePassCouponForOrder } from './coupons.ts'
 
 /**
  * Reversals of a paid order: refunds, chargebacks and subscription cancellations.
@@ -150,6 +151,13 @@ export async function revokePaddleEntitlement(
     if (await revokePlayerPassValue(client, 'paddle', ref)) revokedPasses += 1
   }
 
+  // A refunded yearly order also kills the Player Pass coupon it minted and
+  // removes exactly the pass time that coupon granted (the ledger ref, not the
+  // whole term). Idempotent, so a retried adjustment repeats it safely.
+  for (const ref of target.refs) {
+    await disablePassCouponForOrder(client, 'paddle', ref)
+  }
+
   let expiredGuilds = 0
   for (const guildId of guildIds) {
     const { error: guildError } = await client
@@ -245,6 +253,10 @@ export async function revokeCashfreeOrder(
 
   // Player Passes are revoked by value (see revokePlayerPassValue).
   const revokedPasses = (await revokePlayerPassValue(client, 'cashfree', orderId)) ? 1 : 0
+
+  // Kill the coupon minted by this yearly order and remove only the pass time
+  // it granted. Idempotent, so a retried refund repeats it safely.
+  await disablePassCouponForOrder(client, 'cashfree', orderId)
 
   let expiredGuilds = 0
   const guildId =

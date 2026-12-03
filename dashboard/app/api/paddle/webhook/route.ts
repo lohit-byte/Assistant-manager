@@ -6,6 +6,7 @@ import { applyGuildSubscription } from '@/lib/subscription'
 import { createServiceClient } from '@/lib/supabase/server'
 import { paddlePlanFromCustomData, playerPriceId, verifyGuildPurchase } from '@/lib/paddle'
 import { grantStackedPass } from '@/lib/player-data'
+import { ensureYearlyPassCoupon } from '@/lib/coupons'
 import { claimOrder, releaseOrder } from '@/lib/orders'
 import {
   paddleRevocationTarget,
@@ -359,7 +360,35 @@ async function activateGuildSubscription(
     orderId: transaction.id,
     guildId,
   })
-  if (!claimed) return
+  if (!claimed) {
+    // Duplicate delivery: the plan is already applied. A previous delivery may
+    // still have failed to mint the yearly coupon, and creation is idempotent on
+    // the provider order id, so retry it here without touching the plan.
+    await ensureYearlyPassCoupon(supabase, {
+      provider: 'paddle',
+      orderId: transaction.id,
+      guildId,
+      planId,
+    })
+    // The first delivery may have failed before recording the subscription
+    // mapping; record it now so a later cancellation can still find the guild.
+    if (transaction.subscriptionId) {
+      try {
+        await claimOrder(supabase, {
+          provider: 'paddle',
+          orderId: transaction.subscriptionId,
+          guildId,
+        })
+      } catch (mappingError) {
+        console.error(
+          'Paddle webhook: could not record subscription mapping on replay',
+          transaction.subscriptionId,
+          mappingError,
+        )
+      }
+    }
+    return
+  }
 
   try {
     // Paid time stacks with value-proration; the write is compare-and-set so a
@@ -397,4 +426,15 @@ async function activateGuildSubscription(
     await releaseOrder(supabase, 'paddle', transaction.id)
     throw error
   }
+
+  // A paid yearly invoice mints exactly one coupon (monthly plans mint none).
+  // It runs after the plan is safely applied and outside the release-on-error
+  // block: if it fails the delivery still fails (so Paddle retries, and the
+  // replay branch above mints the coupon) but the plan is never applied twice.
+  await ensureYearlyPassCoupon(supabase, {
+    provider: 'paddle',
+    orderId: transaction.id,
+    guildId,
+    planId,
+  })
 }

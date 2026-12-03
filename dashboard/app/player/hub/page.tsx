@@ -36,6 +36,7 @@ import { formatDate, formatDateTime } from '@/lib/format'
 import { useNow } from '@/lib/hooks'
 import { isPassActive, isTrialPass, trialDaysLeft, TRIAL_DAYS } from '@/lib/player-trial'
 import PlanPicker from '@/components/player/plan-picker'
+import { RedeemCouponCard } from '@/components/pass-coupons'
 import MazeTimeline from '@/components/player/maze-timeline'
 import {
   Alert,
@@ -911,6 +912,8 @@ export default function PlayerHubPage() {
               </div>
             </CardBody>
           </Card>
+
+          <RedeemCouponCard />
 
           <Card>
             <CardBody className="flex flex-wrap items-center justify-between gap-3 text-[12.5px] text-slate-400">

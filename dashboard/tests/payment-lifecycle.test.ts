@@ -87,6 +87,12 @@ class FakeClient {
     this.tables[tableName] ??= []
     return new FakeQuery(this, tableName)
   }
+
+  // Coupon revocations are SQL RPCs; the lifecycle tests exercise the pass and
+  // guild writes, so an unknown-coupon result keeps them focused.
+  rpc() {
+    return Promise.resolve({ data: { found: false }, error: null })
+  }
 }
 
 function fakeClient(tables: Record<string, Row[]>): SupabaseClient {
