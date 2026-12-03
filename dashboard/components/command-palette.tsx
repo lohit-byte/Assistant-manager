@@ -127,7 +127,7 @@ export default function CommandPalette({
                   onMouseEnter={() => setCursor(index)}
                   className={cn(
                     'flex w-full items-center gap-2.5 rounded-sm px-2.5 py-2 text-left transition-colors',
-                    index === cursor ? 'bg-white/[0.06]' : 'hover:bg-white/[0.03]',
+                    index === cursor ? 'bg-accent-500/10' : 'hover:bg-white/[0.03]',
                   )}
                 >
                   <Icon

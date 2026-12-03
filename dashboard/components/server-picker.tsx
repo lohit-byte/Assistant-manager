@@ -213,9 +213,10 @@ export default function ServerPicker() {
   const captainServers = cards.filter((card) => card.captain).length
 
   return (
-    <div className="relative min-h-screen bg-ink-950 text-slate-100">
+    <div className="relative min-h-screen text-slate-100">
       <div className="bg-blueprint pointer-events-none absolute inset-x-0 top-0 h-72 opacity-60" aria-hidden />
-      <div className="relative mx-auto max-w-3xl px-4 py-10 sm:px-6 lg:py-14">
+      <div className="winter-hero-glow" aria-hidden />
+      <div className="relative z-10 mx-auto max-w-3xl px-4 py-10 sm:px-6 lg:py-14">
         <div className="mb-8 flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.09] pb-4">
           <Wordmark />
           <div className="flex shrink-0 flex-wrap items-center gap-1.5">
@@ -266,10 +267,10 @@ export default function ServerPicker() {
           <p className="mb-5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] leading-4 text-slate-500">
             <span>Managers, team captains and premium alias members appear here.</span>
             {memberViews ? (
-              <span className="text-slate-600">· {memberViews} read-only</span>
+              <span className="text-slate-500">· {memberViews} read-only</span>
             ) : null}
             {captainServers ? (
-              <span className="text-slate-600">· {captainServers} as team captain</span>
+              <span className="text-slate-500">· {captainServers} as team captain</span>
             ) : null}
           </p>
 
@@ -376,12 +377,15 @@ export default function ServerPicker() {
                         : null
 
                     return (
-                      <li key={guild.id} className="surface surface-lift flex items-center gap-2 p-1 pr-2">
+                      <li
+                        key={guild.id}
+                        className="surface surface-lift flex items-center gap-2 p-1 pr-2 transition-colors hover:border-accent-500/40"
+                      >
                         <button
                           type="button"
                           onClick={() => router.push(`/dashboard/${guild.id}`)}
                           aria-label={`Open the dashboard for ${guild.name}`}
-                          className="group flex min-w-0 flex-1 items-center gap-3 rounded-sm px-2 py-2.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-500/70"
+                          className="group flex min-w-0 flex-1 items-center gap-3 rounded-sm px-2 py-2.5 text-left transition-colors hover:bg-white/[0.03] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-500/70"
                         >
                           {guild.icon ? (
                             // eslint-disable-next-line @next/next/no-img-element
@@ -437,7 +441,7 @@ export default function ServerPicker() {
                               ) : null}
                             </div>
                           </div>
-                          <span className="inline-flex shrink-0 items-center gap-1 text-[11.5px] text-slate-500 transition-colors group-hover:text-slate-200">
+                          <span className="inline-flex shrink-0 items-center gap-1 text-[11.5px] text-slate-500 transition-colors group-hover:text-accent-500">
                             <span className="hidden sm:inline">
                               {readOnly ? 'Open read-only' : 'Open'}
                             </span>
@@ -464,7 +468,7 @@ export default function ServerPicker() {
             </div>
           )}
 
-          <p className="mt-6 text-[11.5px] leading-5 text-slate-600">
+          <p className="mt-6 text-[11.5px] leading-5 text-slate-500">
             Missing a server? Invite the bot, refresh, and check Manage Server in Discord. Email{' '}
             <a
               href={`mailto:${SUPPORT_EMAIL}?subject=Dashboard%20access%20help`}

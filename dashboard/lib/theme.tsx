@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { SEASON_COLORS } from './season'
 
 /**
  * Appearance preference for the dashboard.
@@ -16,8 +17,8 @@ export const THEME_STORAGE_KEY = 'legends-theme'
 
 /** Kept here so the pre-paint script in app/layout.tsx and the Settings page agree. */
 export const THEME_COLORS: Record<ResolvedTheme, string> = {
-  dark: '#000000',
-  light: '#fafafa',
+  dark: SEASON_COLORS.dark,
+  light: SEASON_COLORS.light,
 }
 
 function systemTheme(): ResolvedTheme {

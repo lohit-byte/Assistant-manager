@@ -45,6 +45,14 @@ const config: Config = {
           700: token('--c-accent-700'),
           800: token('--c-accent-800'),
         },
+        // Festive crimson for the primary CTA. The gradient itself lives in
+        // app/globals.css (.btn-paper override under [data-season='winter']).
+        crimson: {
+          400: token('--c-crimson-400'),
+          500: token('--c-crimson-500'),
+          600: token('--c-crimson-600'),
+          700: token('--c-crimson-700'),
+        },
         // Text colour for anything sitting on a solid accent/danger/sage fill. It stays dark in
         // both themes because the fill (the signal orange) stays bright in both.
         'accent-ink': token('--c-accent-ink'),

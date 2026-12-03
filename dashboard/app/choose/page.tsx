@@ -121,7 +121,7 @@ export default function ChoosePage() {
 
   if (check === 'checking' || check === 'player') {
     return (
-      <main className="frame flex min-h-screen flex-col items-center justify-center gap-4">
+      <main className="winter-content frame flex min-h-screen flex-col items-center justify-center gap-4">
         <Spinner />
         <p className="text-[12.5px] leading-5 text-slate-500">
           {check === 'checking' ? 'Checking your Discord roles…' : 'Taking you to the Player Hub…'}
@@ -131,15 +131,16 @@ export default function ChoosePage() {
   }
 
   return (
-    <main id="main" className="frame flex min-h-screen flex-col">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.09] py-4">
+    <main id="main" className="winter-content frame relative isolate flex min-h-screen flex-col">
+      <div className="winter-hero-glow" aria-hidden />
+      <header className="relative z-10 flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.09] py-4">
         <Wordmark subtitle="Pick a door" />
         <Link href="/" className={buttonClass('ghost', 'sm')}>
           Back to site
         </Link>
       </header>
 
-      <div className="flex flex-1 flex-col justify-center py-10 sm:py-14">
+      <div className="relative z-10 flex flex-1 flex-col justify-center py-10 sm:py-14">
         <div className="mx-auto w-full max-w-3xl">
           <p className="mono-label text-slate-500">Two doors, one assistant</p>
           <h1 className="display display-tight mt-3 text-[clamp(1.9rem,4vw,2.6rem)] text-slate-50">
@@ -176,7 +177,7 @@ export default function ChoosePage() {
                 <Link
                   key={door.id}
                   href={door.href}
-                  className="surface surface-lift group flex h-full flex-col p-5 focus:outline-none sm:p-6"
+                  className="surface surface-lift group flex h-full flex-col p-5 transition-colors hover:border-accent-500/40 focus:outline-none sm:p-6"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-baseline gap-2.5">

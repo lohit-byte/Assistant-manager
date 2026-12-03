@@ -200,8 +200,10 @@ export default function OperatorShell({ children }: { children: React.ReactNode 
         ref={asideRef}
         aria-label="Operator navigation"
         className={cn(
-          'fixed inset-y-0 left-0 z-40 flex w-[268px] flex-col transition-[transform,width] duration-200 lg:translate-x-0',
-          menuOpen && !isDesktop ? 'elevated' : 'surface',
+          // Frosted-glass chrome: translucent warm-black (dark) / white (light) with a
+          // hairline edge, so the snow and ambient glow read behind the rail.
+          'fixed inset-y-0 left-0 z-40 flex w-[268px] flex-col border-r border-white/[0.1] backdrop-blur-xl transition-[transform,width] duration-200 lg:translate-x-0',
+          menuOpen && !isDesktop ? 'bg-ink-900/90 shadow-l' : 'bg-ink-900/70',
           railWidth,
           menuOpen ? 'translate-x-0' : '-translate-x-full',
         )}
@@ -389,7 +391,7 @@ export default function OperatorShell({ children }: { children: React.ReactNode 
       </aside>
 
       <div className={cn('transition-[padding] duration-200', contentPad)}>
-        <header className="surface sticky top-0 z-20 hidden lg:block">
+        <header className="sticky top-0 z-20 hidden border-b border-white/[0.1] bg-ink-900/70 backdrop-blur-xl lg:block">
           <div className="mx-auto flex h-12 max-w-[1400px] items-center justify-between gap-4 px-6 lg:px-8">
             <div className="flex min-w-0 items-baseline gap-2">
               <span className="data-mono truncate text-[11px] text-slate-500">Operator</span>
@@ -432,7 +434,7 @@ export default function OperatorShell({ children }: { children: React.ReactNode 
           </div>
         </header>
 
-        <header className="surface sticky top-0 z-20 flex h-12 items-center gap-3 px-4 lg:hidden">
+        <header className="sticky top-0 z-20 flex h-12 items-center gap-3 border-b border-white/[0.1] bg-ink-900/70 px-4 backdrop-blur-xl lg:hidden">
           <button
             type="button"
             onClick={() => setMenuOpen(true)}

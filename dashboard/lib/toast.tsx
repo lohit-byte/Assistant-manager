@@ -200,7 +200,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 held.current.delete(toast.id)
                 schedule(toast.id, toast.variant)
               }}
-              className={`toast-in pointer-events-auto w-full border bg-ink-800 px-3.5 py-3 text-sm shadow-[0_12px_32px_rgba(0,0,0,0.35)] sm:w-auto sm:min-w-[320px] sm:max-w-[420px] ${meta.borderClass}`}
+              className={`toast-in pointer-events-auto w-full border bg-ink-800/90 px-3.5 py-3 text-sm shadow-[0_12px_32px_rgba(0,0,0,0.35)] backdrop-blur-xl sm:w-auto sm:min-w-[320px] sm:max-w-[420px] ${meta.borderClass}`}
             >
               <div className="flex items-start gap-2.5">
                 <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${meta.iconClass}`} aria-hidden />

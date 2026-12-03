@@ -499,7 +499,7 @@ export function BulkBar({
   children: ReactNode
 }): JSX.Element {
   return (
-    <div className="sticky top-0 z-20 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-white/[0.14] bg-[var(--bg-surface)] px-3 py-2">
+    <div className="sticky top-0 z-20 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-white/[0.14] bg-ink-950/80 px-3 py-2 backdrop-blur-md">
       <span className="data-mono text-[11.5px] text-slate-100" aria-live="polite">
         {count} selected
       </span>

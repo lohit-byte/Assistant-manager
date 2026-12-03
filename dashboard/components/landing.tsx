@@ -41,11 +41,18 @@ const TOP_LINKS = [
   { label: 'Questions', href: '#questions' },
 ] as const
 
+// Primary action: .btn-paper is the single CTA role. The winter skin turns it into
+// the crimson gradient; the base theme keeps its paper slab. Never add a second
+// solid accent colour here.
 const PRIMARY_BUTTON =
-  'inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap border border-accent-500 bg-accent-500 px-4 text-[14px] font-medium leading-5 text-accent-ink transition-colors hover:border-accent-600 hover:bg-accent-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 focus-visible:ring-offset-ink-950 disabled:opacity-60'
+  'btn-paper btn-press inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap border px-4 text-[14px] font-medium leading-5 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 focus-visible:ring-offset-ink-950 disabled:opacity-60'
 
 const SECONDARY_BUTTON =
   'inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap border border-white/[0.24] px-4 text-[14px] font-medium leading-5 text-slate-100 transition-colors hover:border-white/[0.4] hover:bg-white/[0.04] focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 focus-visible:ring-offset-ink-950 disabled:opacity-60'
+
+/** Quiet secondary action (the hero's "Add to Discord" link). Gold only on hover. */
+const TEXT_LINK =
+  'inline-flex min-h-11 items-center gap-1.5 text-[14px] font-medium leading-5 text-slate-300 underline decoration-white/25 underline-offset-4 transition-colors hover:text-accent-500 hover:decoration-accent-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 focus-visible:ring-offset-ink-950'
 
 const ICON_BUTTON =
   'inline-flex h-11 w-11 shrink-0 items-center justify-center border border-white/[0.14] text-slate-300 transition-colors hover:border-white/[0.3] hover:text-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500'
@@ -200,7 +207,7 @@ function PreviewPanel({ kind }: { kind: 'race' | 'maze' }) {
         {rows.map((row) => (
           <li key={row.label} className="flex items-center justify-between gap-4 py-2.5 text-[13px]">
             <span className="text-slate-300">{row.label}</span>
-            <span className={row.accent ? 'data-mono text-accent-400' : 'data-mono text-slate-400'}>
+            <span className={row.accent ? 'data-mono text-accent-500' : 'data-mono text-slate-400'}>
               {row.value}
             </span>
           </li>
@@ -304,8 +311,11 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
   }
 
   return (
-    <div ref={rootRef} className="relative min-h-screen overflow-x-clip bg-ink-950 text-slate-200">
-      <header className="sticky top-0 z-40 border-b border-white/[0.12] bg-ink-950">
+    <div
+      ref={rootRef}
+      className="relative min-h-screen overflow-x-clip text-slate-200"
+    >
+      <header className="sticky top-0 z-40 border-b border-white/[0.12] bg-ink-950/85 backdrop-blur-xl">
         <div className="frame flex h-16 items-center justify-between gap-3">
           <Wordmark subtitle="War, race and maze alerts" />
           <nav aria-label="Sections" className="hidden items-center gap-7 lg:flex">
@@ -313,7 +323,7 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
               <a
                 key={item.href}
                 href={item.href}
-                className="py-2 text-[13.5px] text-slate-400 transition-colors hover:text-accent-400"
+                className="py-2 text-[13.5px] text-slate-400 transition-colors hover:text-accent-500"
               >
                 {item.label}
               </a>
@@ -334,7 +344,7 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
               )}
             </button>
             {signedIn ? (
-              <Link href="/choose" className={`${PRIMARY_BUTTON} px-4 text-[13px]`}>
+              <Link href="/choose" className={`${SECONDARY_BUTTON} px-4 text-[13px]`}>
                 Open app
               </Link>
             ) : (
@@ -342,7 +352,7 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
                 type="button"
                 onClick={() => signIn('server')}
                 disabled={busy}
-                className={`${PRIMARY_BUTTON} px-4 text-[13px]`}
+                className={`${SECONDARY_BUTTON} px-4 text-[13px]`}
               >
                 Sign in
               </button>
@@ -365,7 +375,7 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
           <div
             id="site-menu"
             ref={menuRef}
-            className="absolute inset-x-0 top-full border-b border-white/[0.12] bg-ink-950 shadow-panel lg:hidden"
+            className="absolute inset-x-0 top-full border-b border-white/[0.12] bg-ink-950/95 shadow-panel backdrop-blur-xl lg:hidden"
           >
             <nav aria-label="Main" className="frame py-2">
               <ul className="grid sm:flex sm:flex-wrap sm:items-center sm:gap-x-8">
@@ -418,8 +428,11 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
 
       <main id="main">
         {/* Hero: the war timer is the focus and it responds (phase, pause, log an attack). */}
-        <section className="frame pb-20 pt-16 sm:pt-24 lg:pb-28 lg:pt-28">
-          <div className="grid items-center gap-10 lg:grid-cols-2 lg:gap-12">
+        <section className="frame relative isolate pb-20 pt-16 sm:pt-24 lg:pb-28 lg:pt-28">
+          {/* Gold bokeh / top glow. The global snow canvas floats over it. */}
+          <div className="winter-hero-glow" aria-hidden />
+          <div className="winter-vignette" aria-hidden />
+          <div className="relative z-10 grid items-center gap-10 lg:grid-cols-2 lg:gap-12">
             <div>
               <p data-hero className="mono-label flex items-center gap-2 text-slate-400">
                 <span aria-hidden className="inline-block h-px w-5 bg-accent-500" />
@@ -427,7 +440,7 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
               </p>
               <h1
                 data-hero
-                className="display display-tight mt-4 max-w-[23ch] text-[clamp(2.3rem,5vw,4rem)] text-slate-50"
+                className="display display-wide display-tight mt-4 max-w-[20ch] text-[clamp(2.6rem,5.6vw,4.8rem)] text-slate-50"
               >
                 {hero.title.slice(0, hero.title.length - hero.titleAccent.length)}
                 <span className="text-accent-500">{hero.titleAccent}</span>
@@ -441,7 +454,7 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
               {error ? (
                 <p
                   role="alert"
-                  className="mt-6 max-w-xl border border-white/[0.24] px-4 py-3 text-[13px] leading-5 text-slate-200"
+                  className="frost mt-6 max-w-xl px-4 py-3 text-[13px] leading-5 text-slate-200"
                 >
                   {error}
                 </p>
@@ -467,7 +480,7 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
                       href={BOT_INVITE_URL}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className={SECONDARY_BUTTON}
+                      className={TEXT_LINK}
                     >
                       Add to Discord
                       <ArrowUpRight className="h-4 w-4" aria-hidden />
@@ -496,30 +509,36 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
                 </div>
               </div>
             </div>
-            <div data-hero className="flex flex-col gap-4">
-              <div role="tablist" aria-label="Live preview" className="flex flex-wrap gap-2">
-                {heroPreview.tabs.map((tab) => {
-                  const active = previewTab === tab.id
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => setPreviewTab(tab.id as 'war' | 'race' | 'maze')}
-                      className={`min-h-9 border px-3 text-[12.5px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 ${
-                        active
-                          ? 'border-accent-500 bg-accent-500 text-accent-ink'
-                          : 'border-white/[0.18] text-slate-300 hover:border-white/[0.32] hover:text-slate-50'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  )
-                })}
-              </div>
-              <div className="transition-opacity duration-300">
-                {previewTab === 'war' ? <WarTimerPreview /> : <PreviewPanel kind={previewTab} />}
+            <div data-hero className="relative min-w-0">
+              <div
+                aria-hidden
+                className="pointer-events-none absolute -inset-5 bg-[radial-gradient(closest-side,var(--glow-gold),transparent)]"
+              />
+              <div className="frost relative flex flex-col gap-4 p-4 sm:p-5">
+                <div role="tablist" aria-label="Live preview" className="flex flex-wrap gap-2">
+                  {heroPreview.tabs.map((tab) => {
+                    const active = previewTab === tab.id
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => setPreviewTab(tab.id as 'war' | 'race' | 'maze')}
+                        className={`min-h-9 border px-3 text-[12.5px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 ${
+                          active
+                            ? 'border-accent-500 bg-accent-500 text-accent-ink'
+                            : 'border-white/[0.18] text-slate-300 hover:border-white/[0.32] hover:text-slate-50'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    )
+                  })}
+                </div>
+                <div className="transition-opacity duration-300">
+                  {previewTab === 'war' ? <WarTimerPreview /> : <PreviewPanel kind={previewTab} />}
+                </div>
               </div>
             </div>
           </div>
@@ -533,8 +552,8 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
           </h2>
           <ol className="mt-8 grid gap-6 sm:grid-cols-3">
             {howitworks.steps.map((step) => (
-              <li key={step.number} className="border-t-2 border-accent-500 pt-4">
-                <p className="data-mono text-[13px] text-accent-400">Step {step.number}</p>
+              <li key={step.number} className="surface border-t-2 border-t-accent-500 p-5">
+                <p className="data-mono text-[13px] text-accent-500">Step {step.number}</p>
                 <p className="mt-2 text-[15px] font-medium text-slate-50">{step.title}</p>
                 <p className="mt-1.5 text-[13px] leading-5 text-slate-300">{step.description}</p>
               </li>
@@ -590,7 +609,7 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
               <div key={card.id} className="surface flex h-full flex-col p-5">
                 <div className="flex items-baseline justify-between gap-2">
                   <p className="text-[13px] font-medium text-slate-100">{card.name}</p>
-                  {card.tag ? <span className="mono-label text-accent-400">{card.tag}</span> : null}
+                  {card.tag ? <span className="mono-label text-accent-500">{card.tag}</span> : null}
                 </div>
                 <p className="mt-1.5 min-h-[40px] text-[12.5px] leading-5 text-slate-300">
                   {card.detail}
@@ -647,7 +666,7 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
           className="frame scroll-mt-20 border-t border-white/[0.12] py-20 lg:py-28"
         >
           <h2 className="display text-[clamp(2rem,4vw,3.2rem)] text-slate-50">Questions</h2>
-          <div className="mt-8 border-t border-white/[0.14]">
+          <div className="frost mt-8 px-4 sm:px-5">
             {FAQ.map((item) => (
               <details key={item.q} className="group border-b border-white/[0.08] py-4">
                 <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-[15px] font-medium text-slate-100">
@@ -672,7 +691,12 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
           data-reveal
           className="frame border-t border-white/[0.12] py-20 lg:py-28"
         >
-          <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+          <div className="frost relative overflow-hidden p-6 sm:p-8 lg:p-10">
+            <div
+              aria-hidden
+              className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 bg-[radial-gradient(closest-side,var(--glow-gold),transparent)]"
+            />
+            <div className="relative flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
             <div>
               <h2 className="display text-[clamp(2rem,4vw,3.2rem)] text-slate-50">
                 Start tracking your team
@@ -705,6 +729,7 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
                 Add the bot
                 <ArrowUpRight className="h-4 w-4" aria-hidden />
               </a>
+              </div>
             </div>
           </div>
         </section>

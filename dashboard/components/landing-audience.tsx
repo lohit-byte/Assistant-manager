@@ -135,7 +135,7 @@ export function AudienceAndWalkthrough() {
         </div>
 
         <div className={styles.audienceGrid}>
-          <article className={styles.audience} aria-labelledby="landing-individuals">
+          <article className={`${styles.audience} surface`} aria-labelledby="landing-individuals">
             <p className="mono-label">Individual pass</p>
             <h3 className={`display text-slate-50 ${styles.audienceTitle}`} id="landing-individuals">
               For individuals
@@ -157,7 +157,7 @@ export function AudienceAndWalkthrough() {
           </article>
 
           <div
-            className={`${styles.audience} ${styles.serverDoor} ${open ? styles.isDoorActive : ''}`}
+            className={`${styles.audience} ${styles.serverDoor} surface surface-lift ${open ? styles.isDoorActive : ''}`}
             role="button"
             tabIndex={0}
             aria-controls="server-walkthrough"
@@ -250,7 +250,7 @@ export function AudienceAndWalkthrough() {
             }}
           >
             {/* 01 · WAR */}
-            <article className={styles.slide} aria-label="War board feature">
+            <article className={`${styles.slide} surface`} aria-label="War board feature">
               <div className={styles.slideHead}>
                 <p className="mono-label">01 · War</p>
                 <p className={styles.slideMeta}>Defence and attack · 48 hours</p>
@@ -341,7 +341,7 @@ export function AudienceAndWalkthrough() {
             </article>
 
             {/* 02 · RACE */}
-            <article className={styles.slide} aria-label="Race tracker feature">
+            <article className={`${styles.slide} surface`} aria-label="Race tracker feature">
               <div className={styles.slideHead}>
                 <p className="mono-label">02 · Race</p>
                 <p className={styles.slideMeta}>Included in every team plan</p>
@@ -480,7 +480,7 @@ export function AudienceAndWalkthrough() {
             </article>
 
             {/* 03 · MAZE */}
-            <article className={styles.slide} aria-label="Maze feature">
+            <article className={`${styles.slide} surface`} aria-label="Maze feature">
               <div className={styles.slideHead}>
                 <p className="mono-label">03 · Maze</p>
                 <p className={styles.slideMeta}>One schedule · every event</p>

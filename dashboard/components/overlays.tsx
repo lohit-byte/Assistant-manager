@@ -127,7 +127,7 @@ export function Tabs({
                 ? cn(
                     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-500/70',
                     selected
-                      ? 'bg-[var(--bg-elevated)] text-slate-100 shadow-s'
+                      ? 'bg-accent-500/10 text-slate-50 shadow-s'
                       : 'text-slate-500',
                   )
                 : 'tab-item focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-500/70'

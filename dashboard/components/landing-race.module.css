@@ -2,10 +2,12 @@
    War timer hero, the two doors, and the server walkthrough.
    Every colour comes from the app tokens, so the page follows the theme toggle. */
 
+/* The hero mounts this board inside a .frost panel, so the timer itself is
+   transparent and only its inner wells draw a surface. */
 .warTimer {
-  border: 1px solid var(--line-strong);
-  background: var(--panel);
-  padding: clamp(20px, 2.4vw, 30px);
+  border: 0;
+  background: transparent;
+  padding: 0;
 }
 
 .wtHead {
@@ -19,11 +21,11 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  border: 1px solid rgba(234, 88, 12, 0.42);
+  border: 1px solid rgb(var(--c-accent-500) / 0.45);
   padding: 4px 9px;
   font-size: 11px;
   font-weight: 500;
-  color: rgb(var(--c-accent-400));
+  color: var(--accent);
 }
 
 .wtPhases {
@@ -63,7 +65,7 @@
 .wtCell {
   flex: 1;
   border: 1px solid var(--line);
-  background: var(--bg-recessed, #050505);
+  background: var(--bg-recessed);
   padding: 12px 0 9px;
   text-align: center;
 }
@@ -148,6 +150,13 @@
   border-color: var(--accent);
 }
 
+.wtPhase:focus-visible,
+.wtPause:focus-visible,
+.wtReset:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .wtRows {
   margin-top: 16px;
   border-top: 1px solid var(--line);
@@ -173,7 +182,7 @@
 }
 
 .wtRow:hover .wtName {
-  color: rgb(var(--c-accent-400));
+  color: var(--accent);
 }
 
 .wtRow:focus-visible {
@@ -210,7 +219,7 @@
 }
 
 .wtRow.isFull .wtName {
-  color: rgb(var(--c-sage-500));
+  color: rgb(var(--c-sage-400));
 }
 
 .wtNote {
@@ -319,14 +328,15 @@
 }
 
 .serverDoor:hover {
-  border-color: rgba(234, 88, 12, 0.55);
-  background: var(--bg-elevated, var(--panel));
+  border-color: rgb(var(--c-accent-500) / 0.55);
+  background: var(--bg-elevated);
 }
 
 .serverDoor:focus-visible {
-  outline: none;
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(234, 88, 12, 0.35);
+  box-shadow: 0 0 0 2px rgb(var(--c-accent-500) / 0.35);
 }
 
 .serverDoor.isDoorActive {
@@ -348,16 +358,23 @@
   justify-content: center;
   min-height: 40px;
   padding: 0 14px;
-  border: 1px solid var(--accent);
-  background: var(--accent);
-  color: var(--accent-ink);
+  border: 1px solid rgb(var(--c-accent-500) / 0.5);
+  background: transparent;
+  color: var(--accent);
   font-size: 13px;
   font-weight: 500;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.doorCta:hover {
+  border-color: var(--accent);
+  background: rgb(var(--c-accent-500) / 0.1);
 }
 
 .serverDoor.isDoorActive .doorCta {
-  background: transparent;
-  color: rgb(var(--c-accent-400));
+  border-color: var(--accent);
+  background: rgb(var(--c-accent-500) / 0.12);
+  color: var(--accent);
 }
 
 .doorHint {
@@ -450,8 +467,15 @@
 }
 
 .carousel:focus-visible {
-  outline: 1px solid var(--accent);
+  outline: 2px solid var(--accent);
   outline-offset: 4px;
+}
+
+.carBtn:focus-visible,
+.playBtn:focus-visible,
+.dot:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .slide {
@@ -543,7 +567,7 @@
 .inlineCmd {
   display: inline;
   border: 1px solid var(--line);
-  background: var(--bg-recessed, #050505);
+  background: var(--bg-recessed);
   padding: 1px 5px;
   font-family: var(--font-mono);
   font-size: 11.5px;
@@ -566,7 +590,7 @@
   font-family: var(--font-mono);
   font-size: 12px;
   color: var(--ink);
-  background: var(--bg-recessed, #050505);
+  background: var(--bg-recessed);
 }
 
 /* war slide mini board */
@@ -598,12 +622,12 @@
 
 .warPast {
   width: 46%;
-  background: rgb(var(--c-steel-400) / 0.38);
+  background: var(--rail-defence, rgb(var(--c-steel-400) / 0.38));
 }
 
 .warNow {
   flex: 1;
-  background: var(--accent);
+  background: var(--rail-attack, var(--accent));
   opacity: 0.75;
 }
 
@@ -674,11 +698,11 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  border: 1px solid rgba(234, 88, 12, 0.42);
+  border: 1px solid rgb(var(--c-accent-500) / 0.45);
   padding: 4px 9px;
   font-size: 11px;
   font-weight: 500;
-  color: rgb(var(--c-accent-400));
+  color: var(--accent);
 }
 
 .nodeCoord {
@@ -752,8 +776,8 @@
 }
 
 .pip.isNext {
-  border-color: rgba(234, 88, 12, 0.55);
-  background: rgba(234, 88, 12, 0.16);
+  border-color: rgb(var(--c-accent-500) / 0.55);
+  background: rgb(var(--c-accent-500) / 0.16);
 }
 
 .progressNote {
@@ -801,11 +825,11 @@
 }
 
 .jobState.done {
-  color: rgb(var(--c-sage-500));
+  color: rgb(var(--c-sage-400));
 }
 
 .jobState.wip {
-  color: rgb(var(--c-warn-500));
+  color: rgb(var(--c-warn-400));
 }
 
 .nodeFoot {
@@ -861,11 +885,11 @@
 }
 
 .nodeTr.isActive {
-  color: rgb(var(--c-accent-400));
+  color: var(--accent);
 }
 
 .nodeTr.isActive .data {
-  color: rgb(var(--c-accent-400));
+  color: var(--accent);
 }
 
 .nodeTable .nodeTr:first-child {
@@ -925,6 +949,39 @@
 
 .dot.isActive:hover {
   background: var(--accent);
+}
+
+/* ----------------------------------------------------------- winter skin
+   Scoped to the seasonal flag so the base theme is untouched. The outer
+   audience/slide cards use the global .surface role; these nested mini boards
+   sit one step recessed and pick up warm hairlines / frost-blue recessed fills
+   from the [data-season='winter'] tokens. */
+:global([data-season='winter']) .warCard,
+:global([data-season='winter']) .nodeCard,
+:global([data-season='winter']) .slideTable {
+  border-color: var(--glass-border);
+  background-color: var(--bg-recessed);
+  box-shadow: var(--shadow-inset);
+}
+
+:global([data-season='winter']) .status,
+:global([data-season='winter']) .nodeStatus {
+  background-color: rgb(var(--c-accent-500) / 0.1);
+}
+
+:global([data-season='winter']) .wtCell {
+  background-color: var(--bg-recessed);
+}
+
+/* The global .surface role wins the base border in winter; keep the door's
+   gold hover/active edge explicit so the seasonal glass does not flatten it. */
+:global([data-season='winter']) .serverDoor:hover {
+  border-color: rgb(var(--c-accent-500) / 0.55);
+  background-color: var(--glass-fill-strong);
+}
+
+:global([data-season='winter']) .serverDoor.isDoorActive {
+  border-color: var(--accent);
 }
 
 @media (max-width: 1080px) {

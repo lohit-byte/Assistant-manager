@@ -16,6 +16,13 @@ import { useGuild } from '@/components/guild-shell'
 import { useToast } from '@/lib/toast'
 import { useTheme, type ThemePreference } from '@/lib/theme'
 import {
+  readSnowPreference,
+  subscribeSnowPreference,
+  writeSnowPreference,
+  type SnowPreference,
+} from '@/lib/snow'
+import { IS_WINTER } from '@/lib/season'
+import {
   Badge,
   Button,
   Card,
@@ -40,13 +47,13 @@ const TABS = [
 type TabId = (typeof TABS)[number]['id']
 
 const THEME_LABELS: Record<ThemePreference, string> = {
-  light: 'Light',
+  light: 'Frost',
   dark: 'Dark',
   system: 'Match device',
 }
 
 const THEME_CONFIRMATION: Record<ThemePreference, string> = {
-  light: 'Light appearance',
+  light: 'Frost appearance',
   dark: 'Dark appearance',
   system: 'Following device appearance',
 }
@@ -63,8 +70,14 @@ export default function SettingsPage() {
   const toast = useToast()
   const [tab, setTab] = useState<TabId>('appearance')
   const [signOutOpen, setSignOutOpen] = useState(false)
+  const [snow, setSnow] = useState<SnowPreference>('on')
   const [accountName, setAccountName] = useState<string>('Discord account')
   const isCaptain = !isStaff && captainTeamIds.length > 0
+
+  useEffect(() => {
+    setSnow(readSnowPreference())
+    return subscribeSnowPreference(setSnow)
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -132,6 +145,15 @@ export default function SettingsPage() {
     toast.success(THEME_CONFIRMATION[next], 'Saved in this browser')
   }
 
+  const chooseSnow = (next: SnowPreference) => {
+    if (next === snow) return
+    writeSnowPreference(next)
+    toast.success(
+      next === 'on' ? 'Snow effects on' : 'Snow effects off',
+      'Saved in this browser',
+    )
+  }
+
   const ThemeIcon = THEME_ICONS[preference]
 
   return (
@@ -161,12 +183,31 @@ export default function SettingsPage() {
                   value={preference}
                   onChange={(next) => chooseTheme(next as ThemePreference)}
                   options={[
-                    { id: 'light', label: 'Light' },
+                    { id: 'light', label: 'Frost' },
                     { id: 'dark', label: 'Dark' },
                     { id: 'system', label: 'Match device' },
                   ]}
                 />
               </div>
+
+              {IS_WINTER ? (
+                <div>
+                  <p className="mono-label mb-2">Snow effects</p>
+                  <SegmentedControl
+                    ariaLabel="Snow effects"
+                    value={snow}
+                    onChange={(next) => chooseSnow(next as SnowPreference)}
+                    options={[
+                      { id: 'on', label: 'On' },
+                      { id: 'off', label: 'Off' },
+                    ]}
+                  />
+                  <p className="mt-1.5 text-[11.5px] leading-4 text-slate-500">
+                    Gentle background snow, automatically lighter on data-heavy pages. Kept in this
+                    browser only.
+                  </p>
+                </div>
+              ) : null}
 
               <div>
                 <p className="mono-label mb-2">Live preview</p>
