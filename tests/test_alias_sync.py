@@ -63,7 +63,7 @@ def test_plan_reports_a_member_whose_every_name_is_taken():
     assert conflicts == [{"discord_id": 3, "display_name": "sam"}]
 
 
-def test_alias_sync_imports_every_current_member_once(clean_db):
+def test_alias_sync_all_imports_every_current_member_once(clean_db):
     db = clean_db
     ctx = make_ctx()
     ctx.guild.members.extend([
@@ -72,13 +72,13 @@ def test_alias_sync_imports_every_current_member_once(clean_db):
         _member(202, "Helper Bot", username="helper", bot=True, guild=ctx.guild),
     ])
 
-    run(call(Admin.alias_group, admin_cog(), ctx, "sync"))
+    run(call(Admin.alias_group, admin_cog(), ctx, "sync", args="all"))
 
     aliases = {row["alias_name"]: str(row["discord_id"]) for row in db.rows("aliases")}
     assert aliases == {"tester": "1", "fbw alice": "200", "fbw bob": "201"}
     assert any("Added 3 alias" in text for text in ctx.texts)
 
-    run(call(Admin.alias_group, admin_cog(), ctx, "sync"))
+    run(call(Admin.alias_group, admin_cog(), ctx, "sync", args="all"))
     assert any("nothing to import" in text for text in ctx.texts)
     assert len(db.rows("aliases")) == 3
 
@@ -93,7 +93,7 @@ def test_alias_sync_reports_name_conflicts_instead_of_writing_a_duplicate(clean_
     ctx.guild.members.append(
         _member(200, "FBW Alice", username="alice2", guild=ctx.guild))
 
-    run(call(Admin.alias_group, admin_cog(), ctx, "sync"))
+    run(call(Admin.alias_group, admin_cog(), ctx, "sync", args="all"))
 
     assert all(str(row["discord_id"]) != "200" for row in db.rows("aliases"))
     assert any("already used" in text for text in ctx.texts)
@@ -153,7 +153,8 @@ def test_alias_sync_imports_only_members_who_are_on_a_team(clean_db):
                for text in ctx.texts)
 
 
-def test_alias_sync_keeps_importing_everyone_when_teams_have_no_scope(clean_db):
+def test_alias_sync_refuses_to_import_everyone_without_a_scope(clean_db):
+    """No silent import-everyone fallback: visitors must not be swept in."""
     db = clean_db
     seed_team(db)  # a team row with no role and an empty roster
     ctx = make_ctx()
@@ -162,14 +163,30 @@ def test_alias_sync_keeps_importing_everyone_when_teams_have_no_scope(clean_db):
 
     run(call(Admin.alias_group, admin_cog(), ctx, "sync"))
 
+    assert db.rows("aliases") == []
+    assert any("can't tell players from visitors" in text for text in ctx.texts)
+    assert any("!alias sync @Role" in text for text in ctx.texts)
+
+
+def test_alias_sync_all_is_the_deliberate_import_everyone(clean_db):
+    db = clean_db
+    ctx = make_ctx()
+    ctx.guild.members.append(
+        _member(200, "Unassigned", username="unassigned", guild=ctx.guild))
+
+    run(call(Admin.alias_group, admin_cog(), ctx, "sync", args="all"))
+
     aliases = {row["alias_name"] for row in db.rows("aliases")}
     assert aliases == {"tester", "unassigned"}
-    assert any("no roles or rosters" in text for text in ctx.texts)
 
 
 def test_alias_sync_reports_existing_aliases_that_are_not_team_players(clean_db):
     db = clean_db
     seed_team(db, team_role_id=555)
+    db.seed("team_players", {"team_id": 1, "discord_id": 1})  # the author
+    db.seed("users", {"discord_id": 1})
+    db.seed("aliases", {"guild_id": 100, "discord_id": 1,
+                        "alias_name": "tester"})
     db.seed("users", {"discord_id": 900})
     db.seed("aliases", {"guild_id": 100, "discord_id": 900,
                         "alias_name": "visitor"})
@@ -180,7 +197,7 @@ def test_alias_sync_reports_existing_aliases_that_are_not_team_players(clean_db)
 
     run(call(Admin.alias_group, admin_cog(), ctx, "sync"))
 
-    assert [row["alias_name"] for row in db.rows("aliases")] == ["visitor"]
+    assert {row["alias_name"] for row in db.rows("aliases")} == {"tester", "visitor"}
     assert any("not on a team" in text and "prune" in text
                for text in ctx.texts)
 
@@ -264,3 +281,26 @@ def test_alias_sync_for_a_role_reports_when_no_member_has_it(clean_db):
 
     assert db.rows("aliases") == []
     assert any("no server members match" in text.lower() for text in ctx.texts)
+
+def test_alias_prune_with_a_role_removes_only_that_roles_aliases(clean_db):
+    """The visitor cleanup path for servers with no team scope configured."""
+    db = clean_db
+    db.seed("users", {"discord_id": 1})
+    db.seed("aliases", {"guild_id": 100, "discord_id": 1, "alias_name": "tester"})
+    db.seed("users", {"discord_id": 200})
+    db.seed("aliases", {"guild_id": 100, "discord_id": 200, "alias_name": "visitor"})
+    db.seed("users", {"discord_id": 201})
+    db.seed("aliases", {"guild_id": 100, "discord_id": 201, "alias_name": "player"})
+    ctx = make_ctx()
+    ctx.message.role_mentions = [FakeRole(777, "Visitors")]
+    ctx.guild.members.extend([
+        _member(200, "Visitor", username="visitor", guild=ctx.guild,
+                role_ids=[777]),
+        _member(201, "Player", username="player", guild=ctx.guild),
+    ])
+
+    run(call(Admin.alias_group, admin_cog(), ctx, "prune", args="<@&777>"))
+
+    assert {row["alias_name"] for row in db.rows("aliases")} == {"tester", "player"}
+    assert any("<@&777>" in text and "Removed 1 alias" in text
+               for text in ctx.texts)

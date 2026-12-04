@@ -853,7 +853,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'The `Aliases` page is the main editor. Add an alias, rename one, claim an unclaimed alias for a Discord user, or remove aliases. A rename moves live war counts and lists to the new name. `!alias sync` imports server members who are war players — anyone holding a team role, on a team roster or a captain; visitors and staff-only accounts are skipped. Add `@role` or `@user` mentions to import exactly those members instead. `!alias list` flags aliases whose Discord member has left the server, and `!alias prune` removes aliases of departed members and non-players and clears them from active war lists.',
+            text: 'The `Aliases` page is the main editor. Add an alias, rename one, claim an unclaimed alias for a Discord user, or remove aliases. A rename moves live war counts and lists to the new name. `!alias sync` imports server members who are war players — anyone holding a team role, on a team roster or a captain; visitors and staff-only accounts are skipped. If no team role, roster or captain is configured it refuses instead of importing everyone; use `!alias sync @role` / `@user` for an exact pick, or `!alias sync all` to deliberately import every member. `!alias list` flags aliases whose Discord member has left the server, `!alias prune` removes aliases of departed members and non-players, and `!alias prune @role` removes exactly the aliases of that role (the quick way to drop visitor aliases from an older import).',
           },
           {
             kind: 'text',
@@ -888,9 +888,11 @@ export const HELP_GUIDES: HelpGuide[] = [
               { syntax: '!alias list', description: 'Aliases, with departed members flagged.', audience: 'staff' },
               { syntax: '!alias add @user <alias>', description: 'Map a member to an in-game name.', audience: 'staff' },
               { syntax: '!alias rename <old> <new>', description: 'Rename an alias and move live war counts.', audience: 'staff' },
-              { syntax: '!alias sync', description: 'Import team players as aliases; visitors are skipped.', audience: 'staff' },
+              { syntax: '!alias sync', description: 'Import team players as aliases; refuses when no team scope is set.', audience: 'staff' },
               { syntax: '!alias sync @role @user', description: 'Import exactly the mentioned role members or users.', audience: 'staff' },
+              { syntax: '!alias sync all', description: 'Deliberately import every server member.', audience: 'staff' },
               { syntax: '!alias prune', description: 'Remove aliases of departed members and non-players.', audience: 'staff' },
+              { syntax: '!alias prune @role @user', description: 'Remove exactly the mentioned members’ aliases.', audience: 'staff' },
               { syntax: '!team list', description: 'Teams, roster size and war rules.' },
               { syntax: '!team players <team>', description: 'Roster for one team.', audience: 'captain' },
               { syntax: '!team add|remove @user', description: 'Move a player between teams or remove them.', audience: 'captain' },

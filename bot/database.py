@@ -638,9 +638,10 @@ def get_team_member_scope(guild_id: int):
     teams configured" (which would import every visitor).
 
     The signals are the team roles from the dashboard's team setup, the
-    explicit team rosters, and the captains. A server with no teams at all
-    returns team_count 0, which callers treat as the legacy
-    import-every-member mode.
+    explicit team rosters, and the captains. A server with none of them
+    returns team_count 0 and no role ids; callers must not fall back to
+    "import every member" on their own, because that is how visitors ended up
+    with aliases and pings.
     """
     try:
         teams = supabase.table("teams").select(

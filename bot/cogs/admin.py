@@ -54,7 +54,7 @@ class Admin(commands.Cog):
     @commands.command(name="alias")
     @commands.guild_only()
     async def alias_group(self, ctx, action: str = None, *, args: str = None):
-        """Manage player aliases. Usage: !alias add @user Sam | !alias sync [@role|@user] | !alias remove Sam | !alias rename <old> <new> | !alias list | !alias prune"""
+        """Manage player aliases. Usage: !alias add @user Sam | !alias sync [@role|@user|all] | !alias remove Sam | !alias rename <old> <new> | !alias list | !alias prune [@role|@user]"""
         if not await is_staff_member(ctx.author):
             return await ctx.send("❌ Only Admins can manage aliases.")
 
@@ -132,10 +132,19 @@ class Admin(commands.Cog):
                 user for user in getattr(ctx.message, "mentions", []) or []
                 if not getattr(user, "bot", False)
             ]
-            explicit = bool(anchor_roles or anchor_users)
+            all_mode = (
+                not anchor_roles and not anchor_users
+                and (args or "").strip().lower() in ("all", "everyone")
+            )
+            explicit = bool(anchor_roles or anchor_users or all_mode)
             scope = None
             selected_label = ""
-            if explicit:
+            if all_mode:
+                # Deliberate legacy import: a server with no team setup can ask
+                # for every member, knowing the visitor risk.
+                player_ids = None
+                selected_label = " for every server member"
+            elif explicit:
                 wanted_roles = {role.id for role in anchor_roles}
                 everyone = any(
                     getattr(role, "is_default", False) or role.id == ctx.guild.id
@@ -165,11 +174,24 @@ class Admin(commands.Cog):
                     return await ctx.send(
                         "❌ Could not read this server's teams, so I can't tell players "
                         "from visitors. Nothing was imported — try again in a moment.")
-                player_ids = None
-                if scope["role_ids"] or scope["roster_ids"] or scope["captain_ids"]:
-                    player_ids = player_member_ids(
-                        members, scope["role_ids"], scope["roster_ids"],
-                        scope["captain_ids"])
+                if not (scope["role_ids"] or scope["roster_ids"]
+                        or scope["captain_ids"]):
+                    return await ctx.send(
+                        "ℹ️ I can't tell players from visitors in this server — no team "
+                        "role, roster or captain is configured, so importing every "
+                        "member would sweep visitors in too.\n"
+                        "Use `!alias sync @Role` (or `@user`) to import exactly who you "
+                        "pick, or `!alias sync all` to import every member deliberately.\n"
+                        "Set a team role in the dashboard's team setup to make plain "
+                        "`!alias sync` safe.")
+                player_ids = player_member_ids(
+                    members, scope["role_ids"], scope["roster_ids"],
+                    scope["captain_ids"])
+                if not player_ids:
+                    return await ctx.send(
+                        "ℹ️ None of this server's members hold a configured team role or "
+                        "sit on a roster, so nothing was imported. Check the team roles in "
+                        "the dashboard's team setup.")
             skipped = 0
             if player_ids is not None and not explicit:
                 skipped = sum(
@@ -186,6 +208,9 @@ class Admin(commands.Cog):
             # "not on a team" report belongs to the automatic team scope only.
             not_players = [] if explicit else (result.get("not_players") or [])
             if not created and not conflicts and not not_players and not skipped:
+                if all_mode:
+                    return await ctx.send(
+                        "✅ Every member already has an alias — nothing to import.")
                 if explicit:
                     return await ctx.send(
                         "✅ Nothing to import — everyone in that selection already "
@@ -200,12 +225,7 @@ class Admin(commands.Cog):
             if skipped:
                 lines.append(
                     f"⏭️ Skipped {skipped} member(s) who are not on a team "
-                    "(no team role and no roster) — visitors and staff-only accounts.")
-            if scope is not None and scope["team_count"] and player_ids is None:
-                lines.append(
-                    "⚠️ This server's teams have no roles or rosters configured, so "
-                    "every member was imported. Set team roles in the dashboard's team "
-                    "setup to keep visitors out.")
+                    "(no team role or roster) — visitors and staff-only accounts.")
             if not_players:
                 names = ", ".join(f"`{name}`" for name in not_players[:10])
                 lines.append(
@@ -233,27 +253,69 @@ class Admin(commands.Cog):
                     "❌ This server's member list isn't loaded yet, so I can't tell "
                     "who left. Try `!alias prune` again in a moment.")
             present = {member.id for member in ctx.guild.members}
-            try:
-                scope = await asyncio.to_thread(
-                    get_team_member_scope, ctx.guild.id)
-            except Exception as e:
-                return await ctx.send(f"❌ Database error: {e}")
-            if scope is None:
-                return await ctx.send(
-                    "❌ Could not read this server's teams, so I can't tell players "
-                    "from visitors. Nothing was removed — try again in a moment.")
+            member_rows = [
+                {
+                    "discord_id": member.id,
+                    "role_ids": [role.id for role in getattr(member, "roles", []) or []],
+                }
+                for member in ctx.guild.members
+            ]
+            # Explicit cleanup: `!alias prune @Visitor` removes the aliases of
+            # exactly those members. This is the safe way to drop aliases from an
+            # old import when team scoping is not configured.
+            anchor_roles = [
+                role for role in getattr(ctx.message, "role_mentions", []) or []
+            ]
+            anchor_users = [
+                user for user in getattr(ctx.message, "mentions", []) or []
+                if not getattr(user, "bot", False)
+            ]
+            target_label = ""
             player_ids = None
-            if scope["role_ids"] or scope["roster_ids"] or scope["captain_ids"]:
-                members = [
-                    {
-                        "discord_id": member.id,
-                        "role_ids": [role.id for role in getattr(member, "roles", []) or []],
-                    }
-                    for member in ctx.guild.members
-                ]
-                player_ids = player_member_ids(
-                    members, scope["role_ids"], scope["roster_ids"],
-                    scope["captain_ids"])
+            if anchor_roles or anchor_users:
+                wanted_roles = {role.id for role in anchor_roles}
+                everyone = any(
+                    getattr(role, "is_default", False) or role.id == ctx.guild.id
+                    for role in anchor_roles
+                )
+                wanted_users = {user.id for user in anchor_users}
+                target_ids = {
+                    row["discord_id"] for row in member_rows
+                    if row["discord_id"] in wanted_users
+                    or everyone
+                    or any(role_id in wanted_roles
+                           for role_id in row["role_ids"])
+                }
+                if not target_ids:
+                    return await ctx.send(
+                        "ℹ️ No server members match that mention — nothing to prune.")
+                # prune removes aliases whose owner is not a player; here the
+                # mentioned members ARE the ones being removed.
+                player_ids = present - target_ids
+                targets = [role.mention for role in anchor_roles]
+                targets += [user.mention for user in anchor_users]
+                target_label = f" for {' and '.join(targets)}"
+            else:
+                scope = None
+                try:
+                    scope = await asyncio.to_thread(
+                        get_team_member_scope, ctx.guild.id)
+                except Exception as e:
+                    return await ctx.send(f"❌ Database error: {e}")
+                if scope is None:
+                    return await ctx.send(
+                        "❌ Could not read this server's teams, so I can't tell players "
+                        "from visitors. Nothing was removed — try again in a moment.")
+                if scope["role_ids"] or scope["roster_ids"] or scope["captain_ids"]:
+                    player_ids = player_member_ids(
+                        member_rows, scope["role_ids"], scope["roster_ids"],
+                        scope["captain_ids"])
+                    if not player_ids:
+                        return await ctx.send(
+                            "⚠️ None of this server's members hold a configured team "
+                            "role or sit on a roster, so I can't tell players from "
+                            "visitors — nothing was removed. Use "
+                            "`!alias prune @Role` to remove exactly that role's aliases.")
             try:
                 result = await asyncio.to_thread(
                     prune_departed_aliases, ctx.guild.id, present, player_ids)
@@ -263,22 +325,28 @@ class Admin(commands.Cog):
             departed = result.get("departed") or []
             not_players = result.get("not_players") or []
             if not removed:
+                if target_label:
+                    return await ctx.send(f"✅ No aliases to remove{target_label}.")
                 return await ctx.send("✅ Every alias belongs to a current member — nothing to prune.")
-            lines = [f"🧹 Removed {len(removed)} alias(es)."]
-            if departed:
-                names = ", ".join(f"`{name}`" for name in departed[:20])
-                more = " …" if len(departed) > 20 else ""
-                lines.append(f"• Left the server: {names}{more}")
-            if not_players:
-                names = ", ".join(f"`{name}`" for name in not_players[:20])
-                more = " …" if len(not_players) > 20 else ""
-                lines.append(f"• Not on a team (visitor/staff-only): {names}{more}")
+            if target_label:
+                names = ", ".join(f"`{name}`" for name in removed[:20])
+                more = " …" if len(removed) > 20 else ""
+                lines = [f"🧹 Removed {len(removed)} alias(es){target_label}: {names}{more}"]
+            else:
+                lines = [f"🧹 Removed {len(removed)} alias(es)."]
+                if departed:
+                    names = ", ".join(f"`{name}`" for name in departed[:20])
+                    more = " …" if len(departed) > 20 else ""
+                    lines.append(f"• Left the server: {names}{more}")
+                if not_players:
+                    names = ", ".join(f"`{name}`" for name in not_players[:20])
+                    more = " …" if len(not_players) > 20 else ""
+                    lines.append(f"• Not on a team (visitor/staff-only): {names}{more}")
             lines.append("They were also cleared from active war missing/excused lists.")
             return await ctx.send("\n".join(lines))
-
         if not action or not args:
             return await ctx.send(
-                "Usage: `!alias add @user <alias>`, `!alias sync [@role|@user]`, `!alias remove <alias>`, `!alias rename <old> <new>`, `!alias list` or `!alias prune`"
+                "Usage: `!alias add @user <alias>`, `!alias sync [@role|@user|all]`, `!alias remove <alias>`, `!alias rename <old> <new>`, `!alias list` or `!alias prune [@role|@user]`"
             )
 
         if action == "add":
@@ -352,7 +420,7 @@ class Admin(commands.Cog):
             )
         else:
             await ctx.send(
-                "Usage: `!alias add @user <alias>`, `!alias sync [@role|@user]`, `!alias remove <alias>`, `!alias rename <old> <new>`, `!alias list` or `!alias prune`"
+                "Usage: `!alias add @user <alias>`, `!alias sync [@role|@user|all]`, `!alias remove <alias>`, `!alias rename <old> <new>`, `!alias list` or `!alias prune [@role|@user]`"
             )
 
     @commands.command(name="ids")

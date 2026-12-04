@@ -1,7 +1,9 @@
 # Alias import: role targeting and dashboard role preview
 
 Date: 2026-12-04
-Status: Phase 1 shipped; Phase 2 awaiting approval
+Status: Phase 1 shipped; Phase 2 rejected (see Outcome). A follow-up policy fix
+(no silent import-everyone, `!alias sync all`, `!alias prune @role`) shipped
+after a live report that a team-less server imported every member.
 
 ## Problem
 
@@ -105,3 +107,20 @@ member. Without a mention the command behaves exactly as before.
 
 - Server-side bulk-add endpoint (client loop is enough for tens of rows).
 - Role-targeted `!alias sync` from the dashboard preview (bot command covers it).
+
+## Outcome (2026-12-04)
+
+Phase 2 was rejected: duplicated naming rules, non-atomic bulk writes, a racy
+client-side conflict check, a stale mirror window, migration/backfill coupling,
+full-roster service-role exposure, and low value versus the bot command.
+
+A live report (“`!alias sync` in a team channel pulled everyone in”) exposed a
+different gap: a premium server with no dashboard `teams` rows fell through to
+the legacy import-every-member fallback, and `!alias prune` could not identify
+its visitors. Fix:
+
+- plain `!alias sync` now refuses when no team role/roster/captain exists and
+  explains the safe options;
+- `!alias sync all` is the deliberate import-everyone;
+- `!alias prune @role` / `@user` removes exactly those members' aliases, which
+  is how an older import's visitor aliases get cleaned on a team-less server.

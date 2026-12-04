@@ -153,7 +153,7 @@ the pass on every command).
 * **Light & Dark appearance:** a per-browser Light / Dark / Match device switch under **Settings**, applied before first paint (no flash) and remembered on that device.
 * **In-context help and confirmations:** every staff control explains what it changes, and every successful save, edit or delete shows a success notification so staff can see it worked.
 * **Paywall & Trials:** 7-Day Free Trial system integrated with Cashfree subscriptions.
-* **Alias Management:** Player self-service alias creation, inline rename (live war lists move with the name), Staff override tables, and member import — `!alias list` flags members who left, `!alias sync` imports team players only (visitors with no team role or roster are skipped), and `!alias sync @role @user` imports exactly the mentioned members, and `!alias prune` removes aliases of departed members and non-players from the alias list and active war lists.
+* **Alias Management:** Player self-service alias creation, inline rename (live war lists move with the name), Staff override tables, and member import — `!alias list` flags members who left, `!alias sync` imports team players only (visitors with no team role or roster are skipped, and it refuses rather than importing everyone when no team scope is configured), `!alias sync @role @user` imports exactly the mentioned members, `!alias sync all` imports everyone deliberately, and `!alias prune @role` removes exactly that role's aliases, and `!alias prune` removes aliases of departed members and non-players from the alias list and active war lists.
 * **Local Timezones:** Automatic conversion of Maze discount times to the user's local time.
 
 ## 🛠️ Tech Stack
