@@ -631,44 +631,10 @@ class MazeTracker(commands.Cog):
     # -------------------------------------------------------------- commands
 
     async def show_help(self, ctx):
+        from cogs.help import build_topic
+
         is_staff = await is_staff_member(ctx.author)
-        embed = discord.Embed(title="🗺️ Maze Commands", color=discord.Color.purple())
-        embed.add_field(
-            name="Everyone",
-            value=(
-                "`!maze status` — maze, discounts and this server's alert settings\n"
-                "`!maze alerts` — show your alert preference\n"
-                "`!maze alerts here|dm|off` — channel @here (default), DM, or off"
-            ),
-            inline=False,
-        )
-        if is_staff:
-            embed.add_field(
-                name="Staff",
-                value=(
-                    "`!maze start 7d 6d21h47m` — paste the in-game countdown; corrects the shared "
-                    "schedule for every server\n"
-                    "`!maze start 7d 05/11` — set the start date instead\n"
-                    "`!maze stop` — turn this server's alerts off\n"
-                    "`!maze windows` — the discount schedule (platform owner can edit it)\n"
-                    "`!maze windows set ...` — change it for every server (platform owner)\n"
-                    "`!maze windows reset` — back to the built-in schedule\n"
-                    "`!maze set ping here|everyone|role @role|none`\n"
-                    "`!maze ping 20%` — manual discount ping"
-                ),
-                inline=False,
-            )
-        if ctx.author.id in PLATFORM_ADMIN_IDS:
-            embed.add_field(
-                name="Platform owner",
-                value=(
-                    "`!maze cal` — the shared calendar\n"
-                    "`!maze cal add 05/11` — add a predicted maze\n"
-                    "`!maze cal rm 05/11` — remove one"
-                ),
-                inline=False,
-            )
-        await ctx.send(embed=embed)
+        await ctx.send(embed=build_topic("maze", is_staff))
 
     async def windows_command(self, ctx, action, spec_text):
         action = (action or "").lower()
@@ -1151,13 +1117,9 @@ class MazeTracker(commands.Cog):
         )
 
     async def _dm_maze_help(self, ctx):
-        embed = discord.Embed(title="🗺️ Maze in DM", color=discord.Color.purple())
-        embed.description = (
-            "`!maze status` — the live maze, the next discounts and your alert setting\n"
-            "`!maze alerts on|off` — your own discount DMs"
-        )
-        embed.set_footer(text="Staff commands such as `!maze start` work in a server.")
-        await ctx.send(embed=embed)
+        from cogs.help import build_dm_topic
+
+        await ctx.send(embed=build_dm_topic("maze"))
 
     async def _dm_maze_rows(self, ctx):
         try:
