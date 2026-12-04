@@ -6,6 +6,7 @@ from supabase import create_client, Client
 from dotenv import load_dotenv
 
 from alias_logic import plan_member_aliases
+from guild_maintenance import plan_absent_guilds
 
 root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 env_path = os.path.join(root_dir, '.env')
@@ -97,6 +98,37 @@ def replace_guild_members(guild_id: int, rows: list[dict]) -> None:
         "mla_sync_guild_members",
         {"p_guild_id": int(guild_id), "p_rows": payload},
     ).execute()
+
+def prune_absent_guilds(present_ids) -> dict:
+    """Drop data for servers the bot is no longer in.
+
+    'present_ids' is the live Discord guild id set. Membership rows are purged
+    for every absent server; the server row itself is deleted unless it is
+    currently premium (see 'guild_maintenance.plan_absent_guilds'). Called by the
+    bot on startup, after every guild removal, and on a slow periodic loop, so a
+    server that disappears while the bot is offline is still cleaned up.
+
+    Returns {"members_purged": [ids], "guilds_removed": [ids]}.
+    """
+    res = supabase.table("guilds").select(
+        "guild_id, premium_status").execute()
+    purge, delete = plan_absent_guilds(res.data or [], present_ids)
+    for guild_id in purge:
+        try:
+            supabase.table("guild_members").delete().eq(
+                "guild_id", guild_id).execute()
+        except Exception as e:
+            print(f"Could not purge members of stale guild {guild_id}: {e}")
+    removed = []
+    for guild_id in delete:
+        try:
+            supabase.table("guilds").delete().eq(
+                "guild_id", guild_id).execute()
+            removed.append(guild_id)
+        except Exception as e:
+            print(f"Could not remove stale guild {guild_id}: {e}")
+    return {"members_purged": purge, "guilds_removed": removed}
+
 
 def set_guild_display(guild_id: int, name: str | None, icon: str | None) -> None:
     """Cache the Discord server name/icon for the dashboard's token-free server list.

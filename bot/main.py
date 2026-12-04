@@ -13,6 +13,7 @@ from database import (
     get_staff_role_ids,
     replace_guild_members,
     set_guild_display,
+    prune_absent_guilds,
 )
 from entitlement import player_url
 from heartbeat import heartbeat_loop
@@ -98,6 +99,8 @@ bot.remove_command("help")
 # Manage Server / the configured leader, co-lead or staff role.
 _member_sigs: dict[int, tuple] = {}
 MEMBER_SYNC_SECONDS = 300
+# Stale-server sweep: startup, every guild removal, and this slow loop (6 h).
+GUILD_RECONCILE_SECONDS = 6 * 60 * 60
 
 
 def _member_rows(guild, staff_role_ids: set) -> list[dict]:
@@ -155,6 +158,37 @@ async def sync_guild_members(guild, force: bool = False) -> None:
         print(f"❌ Could not sync dashboard members for guild {guild.id}: {e}")
 
 
+async def reconcile_guild_rows() -> None:
+    """Delete rows for servers the bot is no longer a member of.
+
+    A server can disappear while the bot is offline (kicked, deleted), leaving a
+    frozen 'guilds' row and stale 'guild_members' access rows behind. The live
+    guild list is the only authority; an empty list means Discord has not
+    delivered the cache yet, so never treat it as 'every server is gone'.
+    """
+    if not bot.is_ready() or not bot.guilds:
+        return
+    try:
+        result = await asyncio.to_thread(
+            prune_absent_guilds, {guild.id for guild in bot.guilds})
+    except Exception as e:
+        print(f"❌ Stale-server sweep failed: {e}")
+        return
+    removed = result.get("guilds_removed") or []
+    purged = result.get("members_purged") or []
+    if removed:
+        print(f"🧹 Removed stale server row(s): {', '.join(str(gid) for gid in removed)}")
+    if purged:
+        print(f"🧹 Cleared dashboard members for {len(purged)} server(s) the bot left.")
+
+
+async def _guild_reconcile_loop() -> None:
+    await bot.wait_until_ready()
+    while not bot.is_closed():
+        await asyncio.sleep(GUILD_RECONCILE_SECONDS)
+        await reconcile_guild_rows()
+
+
 async def _member_sync_loop() -> None:
     await bot.wait_until_ready()
     while not bot.is_closed():
@@ -198,6 +232,9 @@ async def on_guild_remove(guild):
         _member_sigs.pop(guild.id, None)
     except Exception as e:
         print(f"❌ Could not clear dashboard members for guild {guild.id}: {e}")
+    # Remove the server row too (premium servers keep theirs, see
+    # guild_maintenance.plan_absent_guilds) and any rows left by other lost servers.
+    await reconcile_guild_rows()
 
 
 @bot.event
@@ -225,6 +262,11 @@ async def on_ready():
 
     # Role changes made from the dashboard are picked up within one interval.
     bot.loop.create_task(_member_sync_loop())
+
+    # A server that vanished while the bot was offline must not stay in the
+    # database forever; sweep once on startup and then on a slow loop.
+    await reconcile_guild_rows()
+    bot.loop.create_task(_guild_reconcile_loop())
 
     # Player Pass expiry reminders: one DM per pass, three days before it ends.
     # Started here with the other background work so it runs exactly once and
