@@ -1,8 +1,8 @@
 # Studio preview: what the UI-library video changed
 
-Preview of the war-room console, built from sample data at `/studio`. Live at
-<https://drlohithealth.com/studio>. It is not wired to Supabase and is not part of the
-authenticated console yet.
+Preview of the war-room console at `/studio`, live at <https://drlohithealth.com/studio>.
+The same layout now powers the authenticated Overview's **Live** tab with real Supabase data
+(`dashboard/components/overview-studio.tsx`); `/studio` stays as the public sample.
 
 - Source video: "6 UI Libraries That Make AI Designs Look Custom", Griffin Wooldridge,
   6:45, <https://youtu.be/EDSh-qFHUQA> (watched 2026-12-04).
@@ -50,6 +50,14 @@ limit; the rest is density and truth.
 - `dashboard/components/studio/studio-demo.module.css` - scoped layout, motion, responsive states.
 - `dashboard/components/studio/sample.ts` - the sample guild, players, feed, week and attendance.
 
+
+## Live integration
+
+`OverviewStudio` receives the same `attendance`, `progress`, war window, warnings and maze
+moment the old `LiveBoard` used. The composition is the only change: clock hero, four measured
+stats, reported-by-player board with Owing / All / Excused filters, and a warnings rail.
+Missing data degrades honestly: no war shows an empty clock card, no maze shows `--:--`.
+
 ## Run it
 
 ```bash
@@ -63,7 +71,8 @@ toggle sound and theme. Everything is sample data; there are no writes and no au
 
 ## Limits
 
-- Not wired to `lib/data.ts` and not linked from the authenticated console; direct URL only.
-  It is a direction demo, not a replacement for the Overview.
+- The standalone `/studio` is sample data only; the live Overview is real data.
+- The dashboard keeps `GuildShell`'s sidebar, top bar and tabs, so the sample's ticker and
+  custom sidebar are not carried over. Plan, roster and race cards stay below the Studio block.
 - The mobile view is 390 px wide; the account nav scrolls horizontally rather than collapsing.
 - Sound is opt-in and only a click tick; the toggle state is per-page, not persisted.

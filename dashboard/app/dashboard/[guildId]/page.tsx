@@ -8,7 +8,6 @@ import { effectiveTeamLimit } from '@/lib/plans'
 import { Skeleton } from '@/components/ui'
 import {
   FreshnessPopover,
-  LiveBoard,
   MazeIcon,
   RaceFeed,
   RosterCard,
@@ -18,6 +17,7 @@ import {
   Segmented,
   Card,
 } from '@/components/overview-v2'
+import { OverviewStudio } from '@/components/overview-studio'
 import { activeAbsences, computeAttendance } from '@/lib/attendance'
 import { attackProgress } from '@/lib/overview'
 import { listRaceEvents } from '@/lib/race'
@@ -267,19 +267,21 @@ export default function OverviewPage() {
 
       {tab === 'live' ? (
         <div role="tabpanel" aria-label="Live">
-          <LiveBoard
+          <OverviewStudio
             guildId={guildId}
-            nowMs={now.getTime()}
+            isStaff={isStaff}
             required={required}
+            exemptAbsent={summary?.settings.exempt_absent ?? true}
             progress={progress}
             attendance={attendance}
-            phase={warWindow.phase}
-            warStartMs={warStartMs}
-            warEndMs={warEndMs}
-            warActive={warWindow.active}
             warnings={summary?.warnings ?? []}
             totalWarnings={summary?.warningCount ?? 0}
             nextMoment={nextMoment}
+            warActive={warWindow.active}
+            warPhase={warWindow.phase}
+            warStartMs={warStartMs}
+            warEndMs={warEndMs}
+            nowMs={now.getTime()}
           />
 
           <div className="mt-3.5 grid grid-cols-1 gap-3.5 lg:grid-cols-2">
