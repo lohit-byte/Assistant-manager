@@ -1,7 +1,8 @@
 # Studio preview: what the UI-library video changed
 
-Preview of the war-room console, built from sample data at `/studio`. It is a demo branch
-(`demo/ui-showcase`), not wired to Supabase and not pushed to `main`.
+Preview of the war-room console, built from sample data at `/studio`. Live at
+<https://drlohithealth.com/studio>. It is not wired to Supabase and is not part of the
+authenticated console yet.
 
 - Source video: "6 UI Libraries That Make AI Designs Look Custom", Griffin Wooldridge,
   6:45, <https://youtu.be/EDSh-qFHUQA> (watched 2026-12-04).
@@ -62,6 +63,7 @@ toggle sound and theme. Everything is sample data; there are no writes and no au
 
 ## Limits
 
-- Not wired to `lib/data.ts` and not reachable from the live console; it is a direction demo.
+- Not wired to `lib/data.ts` and not linked from the authenticated console; direct URL only.
+  It is a direction demo, not a replacement for the Overview.
 - The mobile view is 390 px wide; the account nav scrolls horizontally rather than collapsing.
 - Sound is opt-in and only a click tick; the toggle state is per-page, not persisted.
