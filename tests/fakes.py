@@ -409,6 +409,11 @@ class FakeGuild:
                 return member
         return None
 
+    async def chunk(self):
+        # Real Discord fills the member cache here; the fake is always complete.
+        self.chunked = True
+        return None
+
     async def query_members(self, query=None, limit=5):
         query = (query or "").lower()
         return [m for m in self.members if query in m.name.lower()][:limit]

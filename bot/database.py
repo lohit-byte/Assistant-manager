@@ -5,6 +5,8 @@ from datetime import datetime, timezone
 from supabase import create_client, Client
 from dotenv import load_dotenv
 
+from alias_logic import plan_member_aliases
+
 root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 env_path = os.path.join(root_dir, '.env')
 load_dotenv(dotenv_path=env_path)
@@ -559,6 +561,45 @@ def prune_departed_aliases(guild_id: int, present_ids) -> list:
             "missing_list": missing, "absent_list": absent,
         }).eq("channel_id", war["channel_id"]).eq("guild_id", guild_id).execute()
     return sorted(gone_names)
+
+
+def sync_member_aliases(guild_id: int, members) -> dict:
+    """Create an alias for every server member who does not have one yet.
+
+    The bot is the only place that knows a server's member list, so importing
+    it here is what removes the 'copy 400 player IDs' step. Only missing rows
+    are added: an existing alias (and any staff rename) is never touched.
+    Members are skipped when a bot, already aliased, or when every candidate
+    name belongs to another player (returned as conflicts so staff can decide).
+
+    Returns {"created": [...], "conflicts": [...]}.
+    """
+    res = supabase.table("aliases").select(
+        "discord_id, alias_name").eq("guild_id", guild_id).execute()
+    rows, conflicts = plan_member_aliases(res.data or [], members)
+    if not rows:
+        return {"created": [], "conflicts": conflicts}
+
+    # aliases.discord_id is a foreign key into users: parents first, one batch.
+    supabase.table("users").upsert(
+        [{"discord_id": row["discord_id"]} for row in rows],
+        on_conflict="discord_id",
+        ignore_duplicates=True,
+    ).execute()
+    supabase.table("aliases").upsert(
+        [
+            {
+                "guild_id": int(guild_id),
+                "discord_id": row["discord_id"],
+                "alias_name": row["alias_name"],
+            }
+            for row in rows
+        ],
+        on_conflict="guild_id,alias_name",
+        ignore_duplicates=True,
+    ).execute()
+    return {"created": rows, "conflicts": conflicts}
+
 
 
 def rename_alias(guild_id: int, old_name: str, new_name: str):

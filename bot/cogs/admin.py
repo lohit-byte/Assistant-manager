@@ -3,7 +3,7 @@ import shlex
 import discord
 from discord.ext import commands
 from database import (supabase, is_staff_member, ensure_user, prune_departed_aliases,
-                      rename_alias)
+                      rename_alias, sync_member_aliases)
 import asyncio
 
 
@@ -53,7 +53,7 @@ class Admin(commands.Cog):
     @commands.command(name="alias")
     @commands.guild_only()
     async def alias_group(self, ctx, action: str = None, *, args: str = None):
-        """Manage player aliases. Usage: !alias add @user Sam | !alias remove Sam | !alias rename <old> <new> | !alias list | !alias prune"""
+        """Manage player aliases. Usage: !alias add @user Sam | !alias sync | !alias remove Sam | !alias rename <old> <new> | !alias list | !alias prune"""
         if not await is_staff_member(ctx.author):
             return await ctx.send("❌ Only Admins can manage aliases.")
 
@@ -96,6 +96,46 @@ class Admin(commands.Cog):
             )
             return await ctx.send(embed=embed)
 
+        if action in ("sync", "import"):
+            # The member cache has to be complete before importing, or a partial
+            # cache quietly imports a partial roster. Chunking is cheap and
+            # idempotent; a completed cache is reused.
+            if not getattr(ctx.guild, "chunked", False):
+                try:
+                    await ctx.guild.chunk()
+                except Exception as e:
+                    return await ctx.send(f"❌ Could not load this server's members: {e}")
+            members = [
+                {
+                    "discord_id": member.id,
+                    "display_name": member.display_name,
+                    "username": member.name,
+                    "bot": member.bot,
+                }
+                for member in ctx.guild.members
+            ]
+            try:
+                result = await asyncio.to_thread(
+                    sync_member_aliases, ctx.guild.id, members)
+            except Exception as e:
+                return await ctx.send(f"❌ Database error: {e}")
+            created = result.get("created") or []
+            conflicts = result.get("conflicts") or []
+            if not created and not conflicts:
+                return await ctx.send(
+                    "✅ Every member already has an alias — nothing to import.")
+            lines = [f"✅ Added {len(created)} alias(es) from server members."]
+            if conflicts:
+                names = ", ".join(
+                    f"`{entry['display_name']}`" for entry in conflicts[:10])
+                lines.append(
+                    f"⚠️ {len(conflicts)} member(s) skipped because their name is already "
+                    f"used by someone else: {names}"
+                    + (" …" if len(conflicts) > 10 else "")
+                    + "\nAdd those with `!alias add @user <name>`.")
+            lines.append("Rename any wrong in-game names with `!alias rename <old> <new>`.")
+            return await ctx.send("\n".join(lines))
+
         if action in ("prune", "clean"):
             # An incomplete member cache would look like "everyone left" and
             # delete valid aliases: refuse instead.
@@ -120,7 +160,7 @@ class Admin(commands.Cog):
 
         if not action or not args:
             return await ctx.send(
-                "Usage: `!alias add @user <alias>`, `!alias remove <alias>`, `!alias rename <old> <new>`, `!alias list` or `!alias prune`"
+                "Usage: `!alias add @user <alias>`, `!alias sync`, `!alias remove <alias>`, `!alias rename <old> <new>`, `!alias list` or `!alias prune`"
             )
 
         if action == "add":
@@ -194,7 +234,7 @@ class Admin(commands.Cog):
             )
         else:
             await ctx.send(
-                "Usage: `!alias add @user <alias>`, `!alias remove <alias>`, `!alias rename <old> <new>`, `!alias list` or `!alias prune`"
+                "Usage: `!alias add @user <alias>`, `!alias sync`, `!alias remove <alias>`, `!alias rename <old> <new>`, `!alias list` or `!alias prune`"
             )
 
     @commands.command(name="ids")

@@ -102,7 +102,7 @@ def build_overview(is_staff):
     if is_staff:
         e.add_field(
             name="🏷️ Aliases",
-            value="`!alias add @user <name>` · `!alias list` · `!alias prune`",
+            value="`!alias sync` · `!alias add @user <name>` · `!alias list` · `!alias prune`",
             inline=False,
         )
         e.add_field(
@@ -185,7 +185,8 @@ def build_topic(topic, is_staff):
         if is_staff:
             e.add_field(
                 name="Commands",
-                value=("`!alias add @user <alias>`\n`!alias remove <alias>`\n"
+                value=("`!alias sync` — adds an alias for every server member who lacks one\n"
+                       "`!alias add @user <alias>`\n`!alias remove <alias>`\n"
                        "`!alias rename <old> <new>` — keeps the current war counts/lists\n"
                        "`!alias list` — flags aliases whose member left the server\n"
                        "`!alias prune` — removes those aliases and clears them from active war lists"),
