@@ -550,21 +550,44 @@ def _entry_alias_name(entry) -> str:
     return str(entry or "").strip().lower()
 
 
-def prune_departed_aliases(guild_id: int, present_ids) -> list:
-    """Delete aliases whose Discord user left the guild.
+def prune_departed_aliases(guild_id: int, present_ids, player_ids=None) -> dict:
+    """Delete aliases whose Discord user left the guild or is not a war player.
 
     Also removes those players from the guild's active war missing/absent lists
     so reminders and boards stop waiting on someone who is gone. Attack counts
-    are history and are left untouched. Returns the removed alias names.
+    are history and are left untouched.
+
+    'player_ids' (from 'get_team_member_scope' + 'alias_logic.player_member_ids')
+    also removes aliases for members who are still in the server but hold no
+    team role and sit on no roster — visitors and staff-only accounts that an
+    older !alias sync imported. None keeps the legacy departed-only cleanup.
+
+    Returns {"removed": [...], "departed": [...], "not_players": [...]}.
     """
     present = {int(member_id) for member_id in present_ids}
+    players = None
+    if player_ids is not None:
+        players = {int(member_id) for member_id in player_ids}
     res = supabase.table("aliases").select("alias_name, discord_id").eq("guild_id", guild_id).execute()
-    gone = [
-        row for row in (res.data or [])
-        if row.get("discord_id") is None or int(row["discord_id"]) not in present
-    ]
+    gone, departed, not_players = [], [], []
+    for row in res.data or []:
+        discord_id = row.get("discord_id")
+        if discord_id is None:
+            gone.append(row)
+            continue
+        try:
+            discord_id = int(discord_id)
+        except (TypeError, ValueError):
+            gone.append(row)
+            continue
+        if discord_id not in present:
+            gone.append(row)
+            departed.append(row)
+        elif players is not None and discord_id not in players:
+            gone.append(row)
+            not_players.append(row)
     if not gone:
-        return []
+        return {"removed": [], "departed": [], "not_players": []}
     gone_ids = {int(row["discord_id"]) for row in gone if row.get("discord_id") is not None}
     gone_names = {(row.get("alias_name") or "").strip().lower() for row in gone if row.get("alias_name")}
     if gone_ids:
@@ -592,10 +615,104 @@ def prune_departed_aliases(guild_id: int, present_ids) -> list:
         supabase.table("wars").update({
             "missing_list": missing, "absent_list": absent,
         }).eq("channel_id", war["channel_id"]).eq("guild_id", guild_id).execute()
-    return sorted(gone_names)
+
+    def _names(rows):
+        return sorted({
+            (row.get("alias_name") or "").strip()
+            for row in rows if row.get("alias_name")
+        })
+
+    return {
+        "removed": sorted(gone_names),
+        "departed": _names(departed) or sorted(gone_names),
+        "not_players": _names(not_players),
+    }
 
 
-def sync_member_aliases(guild_id: int, members) -> dict:
+def get_team_member_scope(guild_id: int):
+    """Who counts as a war player in this server, for alias import/cleanup.
+
+    Returns {"role_ids", "roster_ids", "captain_ids", "team_count"} or None
+    when the lookup failed. A failed lookup must abort the sync instead of
+    reading as "nobody is a player" (which would skip everyone) or as "no
+    teams configured" (which would import every visitor).
+
+    The signals are the team roles from the dashboard's team setup, the
+    explicit team rosters, and the captains. A server with no teams at all
+    returns team_count 0, which callers treat as the legacy
+    import-every-member mode.
+    """
+    try:
+        teams = supabase.table("teams").select(
+            "id, team_role_id").eq("guild_id", guild_id).execute()
+    except Exception as e:
+        print(f"Team scope lookup failed for guild {guild_id}: {e}")
+        return None
+    rows = teams.data or []
+    role_ids = set()
+    team_ids = []
+    for row in rows:
+        if row.get("id") is not None:
+            team_ids.append(row["id"])
+        role_id = row.get("team_role_id")
+        if role_id is not None:
+            try:
+                role_ids.add(int(role_id))
+            except (TypeError, ValueError):
+                continue
+    roster_ids, captain_ids = set(), set()
+    if team_ids:
+        try:
+            roster = supabase.table("team_players").select(
+                "discord_id").in_("team_id", team_ids).execute()
+        except Exception as e:
+            print(f"Team roster scope lookup failed for guild {guild_id}: {e}")
+            return None
+        roster_ids = {
+            int(row["discord_id"]) for row in roster.data or []
+            if row.get("discord_id") is not None
+        }
+        try:
+            captains = supabase.table("team_captains").select(
+                "discord_id").in_("team_id", team_ids).execute()
+            captain_ids = {
+                int(row["discord_id"]) for row in captains.data or []
+                if row.get("discord_id") is not None
+            }
+        except Exception as e:
+            # Captains are an extra inclusion signal, not the main one: a
+            # failed captain read must not drop roster/role players.
+            print(f"Team captain scope lookup failed for guild {guild_id}: {e}")
+    return {
+        "role_ids": role_ids,
+        "roster_ids": roster_ids,
+        "captain_ids": captain_ids,
+        "team_count": len(team_ids),
+    }
+
+
+def _non_player_alias_names(existing, player_ids, present_ids) -> list:
+    """Aliases of current members who are not war players (departed members are
+    left to the departed-alias cleanup, not reported here)."""
+    if player_ids is None:
+        return []
+    players = {int(member_id) for member_id in player_ids}
+    present = {int(member_id) for member_id in present_ids or ()}
+    names = []
+    for row in existing or []:
+        discord_id = row.get("discord_id")
+        if discord_id is None:
+            continue
+        try:
+            discord_id = int(discord_id)
+        except (TypeError, ValueError):
+            continue
+        if discord_id in present and discord_id not in players:
+            names.append((row.get("alias_name") or "").strip())
+    return sorted(name for name in names if name)
+
+
+def sync_member_aliases(guild_id: int, members, player_ids=None) -> dict:
     """Create an alias for every server member who does not have one yet.
 
     The bot is the only place that knows a server's member list, so importing
@@ -604,13 +721,26 @@ def sync_member_aliases(guild_id: int, members) -> dict:
     Members are skipped when a bot, already aliased, or when every candidate
     name belongs to another player (returned as conflicts so staff can decide).
 
-    Returns {"created": [...], "conflicts": [...]}.
+    'player_ids' (from 'get_team_member_scope' + 'alias_logic.player_member_ids')
+    restricts the import to war players; None keeps the legacy
+    import-every-member behaviour. Existing aliases of non-players are
+    returned in "not_players" so the command can point staff at !alias prune.
+
+    Returns {"created": [...], "conflicts": [...], "not_players": [...]}.
     """
     res = supabase.table("aliases").select(
         "discord_id, alias_name").eq("guild_id", guild_id).execute()
-    rows, conflicts = plan_member_aliases(res.data or [], members)
+    rows, conflicts = plan_member_aliases(res.data or [], members,
+                                          player_ids=player_ids)
+    present_ids = {
+        int(member["discord_id"]) for member in members or []
+        if member.get("discord_id") is not None
+    }
+    not_players = _non_player_alias_names(
+        res.data or [], player_ids, present_ids)
     if not rows:
-        return {"created": [], "conflicts": conflicts}
+        return {"created": [], "conflicts": conflicts,
+                "not_players": not_players}
 
     # aliases.discord_id is a foreign key into users: parents first, one batch.
     supabase.table("users").upsert(
@@ -630,7 +760,8 @@ def sync_member_aliases(guild_id: int, members) -> dict:
         on_conflict="guild_id,alias_name",
         ignore_duplicates=True,
     ).execute()
-    return {"created": rows, "conflicts": conflicts}
+    return {"created": rows, "conflicts": conflicts,
+            "not_players": not_players}
 
 
 

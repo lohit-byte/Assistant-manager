@@ -2044,7 +2044,7 @@ class WarTracker(commands.Cog):
         return owing
 
     async def _missing_roll(self, war, guild=None, roster=None, mention=True, limit=1400,
-                            entries=None):
+                            entries=None, role_id=None):
         """Sorted bullet lines for the aliases that still owe attacks.
 
         Returns ``(text, has_mentions)``. With ``mention=True`` every player we
@@ -2052,20 +2052,39 @@ class WarTracker(commands.Cog):
         pinged; players who left the server/team are skipped and aliases with no
         linked member are listed by name only. One alias per line, alphabetical,
         so a long list stays readable on a phone.
+
+        ``role_id`` is the channel's team role. When it is set, a member who no
+        longer holds that role is not mentioned: an alias row alone must never be
+        enough to ping someone who is not on the team (a visitor imported by an
+        older ``!alias sync``), even if the roster lookup fell back to every
+        alias in the server.
         """
         entries = (_sort_entries(entries) if entries is not None
                    else _sort_entries(war.get("missing_list") or []))
         if not entries:
             return "", False
+        try:
+            wanted_role = int(role_id) if role_id is not None else None
+        except (TypeError, ValueError):
+            wanted_role = None
 
         def _present(discord_id):
             try:
                 value = int(discord_id)
             except (TypeError, ValueError):
                 return False
-            if guild is not None and guild.get_member(value) is None:
+            member = guild.get_member(value) if guild is not None else None
+            if guild is not None and member is None:
                 return False
-            return not roster or value in roster
+            if roster and value not in roster:
+                return False
+            if wanted_role is not None and guild is not None:
+                role = guild.get_role(wanted_role)
+                if role is not None:
+                    return any(
+                        getattr(item, "id", None) == wanted_role
+                        for item in getattr(member, "roles", []) or [])
+            return True
 
         linked = {}
         if mention and war.get("guild_id") and any(
@@ -2109,9 +2128,10 @@ class WarTracker(commands.Cog):
             # earlier could still show an empty list, so refresh it right before
             # the reminder picks the players to ping.
             channel_id = getattr(channel, "id", None)
+            team = None
             if guild_id and channel_id is not None:
                 try:
-                    entries, _skipped, _team = await self._sync_missing(
+                    entries, _skipped, team = await self._sync_missing(
                         guild_id, channel_id, war)
                     war = {**war, "missing_list": entries}
                 except Exception as e:
@@ -2119,12 +2139,14 @@ class WarTracker(commands.Cog):
             cfg = await get_settings(guild_id, channel_id)
             missing = await self._owing_entries(war, cfg["attacks_required"])
             war = {**war, "missing_list": missing}
+            team_role_id = ((team or {}).get("team_role_id")
+                            or war.get("team_role_id"))
             # Build the full roll (no display clipping) and split it below: a
             # clipped roll ends in "...and N more" and those players never get
             # pinged, which is worse than a long message.
             roll, tagged = await self._missing_roll(
                 war, getattr(channel, "guild", None), war.get("team_roster") or None,
-                entries=missing, limit=20000)
+                entries=missing, limit=20000, role_id=team_role_id)
             attack_view = None
             rest = []
             if roll:

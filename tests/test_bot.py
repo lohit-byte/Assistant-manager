@@ -1155,7 +1155,9 @@ def test_war_12h_reminder_mentions_only_missing_players_not_the_team_role(clean_
                    missing_list=[{"name": "sam", "id": 200}])
     _bot, guild, channel = _maze_bot()
     guild.roles.append(FakeRole(777, "Team A"))
-    guild.members.append(FakeMember(200, "Sam", guild=guild))
+    sam = FakeMember(200, "Sam", guild=guild)
+    sam.roles = [FakeRole(777, "Team A")]
+    guild.members.append(sam)
     tracker = war_cog()
 
     run(tracker.send_reminder(channel, war, start, "hours_12", "12h warning"))
@@ -3044,6 +3046,29 @@ def test_12h_reminder_skips_members_who_left(clean_db):
     content = channel.last_text()
     assert "<@900>" in content
     assert "<@200>" not in content and "gone" not in content
+
+
+def test_attack_reminder_does_not_mention_a_member_without_the_team_role(clean_db):
+    db = clean_db
+    seed_alias(db, 900, "sam")
+    seed_alias(db, 901, "bob")
+    now = datetime.now(timezone.utc)
+    start = now - timedelta(hours=37)
+    war = seed_war(db, war_start=start.isoformat(), team_role_id=555,
+                   missing_list=[{"name": "sam", "id": 900},
+                                 {"name": "bob", "id": 901}])
+    _bot, guild, channel = _maze_bot()
+    guild.roles.append(FakeRole(555, "Team A"))
+    player = FakeMember(900, "Sam", guild=guild)
+    player.roles = [FakeRole(555, "Team A")]
+    visitor = FakeMember(901, "Bob", guild=guild)
+    guild.members.extend([player, visitor])
+
+    run(war_cog().send_reminder(channel, war, start, "hours_12", "12h warning"))
+
+    content = channel.last_text()
+    assert "<@900>" in content, "a member with the team role is still pinged"
+    assert "<@901>" not in content, "a visitor must not be pinged"
 
 
 # ------------------------------------ per-team rosters and per-team war rules

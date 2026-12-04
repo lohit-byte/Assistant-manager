@@ -3,7 +3,8 @@ import shlex
 import discord
 from discord.ext import commands
 from database import (supabase, is_staff_member, ensure_user, prune_departed_aliases,
-                      rename_alias, sync_member_aliases)
+                      rename_alias, sync_member_aliases, get_team_member_scope)
+from alias_logic import player_member_ids
 import asyncio
 
 
@@ -116,20 +117,61 @@ class Admin(commands.Cog):
                     "display_name": member.display_name,
                     "username": member.name,
                     "bot": member.bot,
+                    "role_ids": [role.id for role in getattr(member, "roles", []) or []],
                 }
                 for member in ctx.guild.members
             ]
             try:
+                scope = await asyncio.to_thread(
+                    get_team_member_scope, ctx.guild.id)
+            except Exception as e:
+                return await ctx.send(f"❌ Database error: {e}")
+            if scope is None:
+                return await ctx.send(
+                    "❌ Could not read this server's teams, so I can't tell players "
+                    "from visitors. Nothing was imported — try again in a moment.")
+            player_ids = None
+            if scope["role_ids"] or scope["roster_ids"] or scope["captain_ids"]:
+                player_ids = player_member_ids(
+                    members, scope["role_ids"], scope["roster_ids"],
+                    scope["captain_ids"])
+            skipped = 0
+            if player_ids is not None:
+                skipped = sum(
+                    1 for member in members
+                    if not member["bot"] and int(member["discord_id"]) not in player_ids)
+            try:
                 result = await asyncio.to_thread(
-                    sync_member_aliases, ctx.guild.id, members)
+                    sync_member_aliases, ctx.guild.id, members, player_ids)
             except Exception as e:
                 return await ctx.send(f"❌ Database error: {e}")
             created = result.get("created") or []
             conflicts = result.get("conflicts") or []
-            if not created and not conflicts:
+            not_players = result.get("not_players") or []
+            if not created and not conflicts and not not_players and not skipped:
                 return await ctx.send(
                     "✅ Every member already has an alias — nothing to import.")
-            lines = [f"✅ Added {len(created)} alias(es) from server members."]
+            lines = []
+            if created:
+                lines.append(f"✅ Added {len(created)} alias(es) from server members.")
+            else:
+                lines.append("✅ No new aliases to import.")
+            if skipped:
+                lines.append(
+                    f"⏭️ Skipped {skipped} member(s) who are not on a team "
+                    "(no team role and no roster) — visitors and staff-only accounts.")
+            if scope["team_count"] and player_ids is None:
+                lines.append(
+                    "⚠️ This server's teams have no roles or rosters configured, so "
+                    "every member was imported. Set team roles in the dashboard's team "
+                    "setup to keep visitors out.")
+            if not_players:
+                names = ", ".join(f"`{name}`" for name in not_players[:10])
+                lines.append(
+                    f"⚠️ {len(not_players)} existing alias(es) belong to members who "
+                    f"are not on a team: {names}"
+                    + (" …" if len(not_players) > 10 else "")
+                    + "\n`!alias prune` removes them and clears them from active war lists.")
             if conflicts:
                 names = ", ".join(
                     f"`{entry['display_name']}`" for entry in conflicts[:10])
@@ -138,7 +180,8 @@ class Admin(commands.Cog):
                     f"used by someone else: {names}"
                     + (" …" if len(conflicts) > 10 else "")
                     + "\nAdd those with `!alias add @user <name>`.")
-            lines.append("Rename any wrong in-game names with `!alias rename <old> <new>`.")
+            if created or conflicts:
+                lines.append("Rename any wrong in-game names with `!alias rename <old> <new>`.")
             return await ctx.send("\n".join(lines))
 
         if action in ("prune", "clean"):
@@ -150,18 +193,47 @@ class Admin(commands.Cog):
                     "who left. Try `!alias prune` again in a moment.")
             present = {member.id for member in ctx.guild.members}
             try:
-                removed = await asyncio.to_thread(
-                    prune_departed_aliases, ctx.guild.id, present)
+                scope = await asyncio.to_thread(
+                    get_team_member_scope, ctx.guild.id)
             except Exception as e:
                 return await ctx.send(f"❌ Database error: {e}")
+            if scope is None:
+                return await ctx.send(
+                    "❌ Could not read this server's teams, so I can't tell players "
+                    "from visitors. Nothing was removed — try again in a moment.")
+            player_ids = None
+            if scope["role_ids"] or scope["roster_ids"] or scope["captain_ids"]:
+                members = [
+                    {
+                        "discord_id": member.id,
+                        "role_ids": [role.id for role in getattr(member, "roles", []) or []],
+                    }
+                    for member in ctx.guild.members
+                ]
+                player_ids = player_member_ids(
+                    members, scope["role_ids"], scope["roster_ids"],
+                    scope["captain_ids"])
+            try:
+                result = await asyncio.to_thread(
+                    prune_departed_aliases, ctx.guild.id, present, player_ids)
+            except Exception as e:
+                return await ctx.send(f"❌ Database error: {e}")
+            removed = result.get("removed") or []
+            departed = result.get("departed") or []
+            not_players = result.get("not_players") or []
             if not removed:
                 return await ctx.send("✅ Every alias belongs to a current member — nothing to prune.")
-            names = ", ".join(f"`{name}`" for name in removed[:20])
-            more = " …" if len(removed) > 20 else ""
-            return await ctx.send(
-                f"🧹 Removed {len(removed)} alias(es) for members who left: {names}{more}\n"
-                "They were also cleared from active war missing/excused lists."
-            )
+            lines = [f"🧹 Removed {len(removed)} alias(es)."]
+            if departed:
+                names = ", ".join(f"`{name}`" for name in departed[:20])
+                more = " …" if len(departed) > 20 else ""
+                lines.append(f"• Left the server: {names}{more}")
+            if not_players:
+                names = ", ".join(f"`{name}`" for name in not_players[:20])
+                more = " …" if len(not_players) > 20 else ""
+                lines.append(f"• Not on a team (visitor/staff-only): {names}{more}")
+            lines.append("They were also cleared from active war missing/excused lists.")
+            return await ctx.send("\n".join(lines))
 
         if not action or not args:
             return await ctx.send(

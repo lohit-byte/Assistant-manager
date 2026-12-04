@@ -25,12 +25,58 @@ def normalise_alias_name(value) -> str:
     return text[:MAX_ALIAS_NAME].strip().lower()
 
 
-def plan_member_aliases(existing, members):
+def player_member_ids(members, role_ids=(), roster_ids=(), captain_ids=()):
+    """Discord ids of the members who are war players.
+
+    A player is a member who holds one of the server's configured team roles,
+    sits on a team roster, or is a team captain. Everyone else (visitors,
+    staff-only accounts, allies) is deliberately left out: an alias row is
+    what puts a Discord account on war lists and makes it pingable, so only
+    real players may get one.
+
+    Pure so the rule is unit tested; the role/roster rows come from
+    'database.get_team_member_scope'.
+    """
+    wanted_roles = {int(role_id) for role_id in role_ids or ()}
+    wanted_rosters = {int(member_id) for member_id in roster_ids or ()}
+    wanted_captains = {int(member_id) for member_id in captain_ids or ()}
+    ids = set()
+    for member in members or []:
+        discord_id = member.get("discord_id")
+        if discord_id is None:
+            continue
+        try:
+            discord_id = int(discord_id)
+        except (TypeError, ValueError):
+            continue
+        if discord_id in wanted_rosters or discord_id in wanted_captains:
+            ids.add(discord_id)
+            continue
+        if any(
+            _safe_int(role_id) in wanted_roles
+            for role_id in member.get("role_ids") or []
+        ):
+            ids.add(discord_id)
+    return ids
+
+
+def _safe_int(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def plan_member_aliases(existing, members, player_ids=None):
     """Work out which server members still need an alias row.
 
     'existing' is the guild's current alias rows ('alias_name' and
     'discord_id'). 'members' is an iterable of dicts with 'discord_id',
     'display_name', 'username' and 'bot' keys.
+
+    'player_ids' narrows the import to the members who are actually war
+    players (see 'player_member_ids'). When it is None every member is
+    eligible, which is the legacy behaviour for a server with no teams.
 
     Returns (rows, conflicts):
     * rows - {"discord_id": int, "alias_name": str} to insert.
@@ -52,6 +98,10 @@ def plan_member_aliases(existing, members):
         if discord_id is not None:
             aliased_ids.add(str(discord_id))
 
+    players = None
+    if player_ids is not None:
+        players = {_safe_int(member_id) for member_id in player_ids}
+
     rows, conflicts = [], []
     seen_ids = set()
     for member in members or []:
@@ -63,6 +113,8 @@ def plan_member_aliases(existing, members):
             continue
         seen_ids.add(key)
         if member.get("bot"):
+            continue
+        if players is not None and _safe_int(discord_id) not in players:
             continue
 
         chosen = ""

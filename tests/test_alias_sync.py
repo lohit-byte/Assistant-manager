@@ -5,18 +5,20 @@ Run with:  python3 -m pytest tests -q
 
 import asyncio
 
-from fakes import FakeMember, call, make_ctx, run
-from test_bot import admin_cog
+from fakes import FakeMember, FakeRole, call, make_ctx, run
+from test_bot import admin_cog, seed_team
 
 import database
-from alias_logic import normalise_alias_name, plan_member_aliases
+from alias_logic import normalise_alias_name, plan_member_aliases, player_member_ids
 from cogs.admin import Admin
 
 
-def _member(member_id, display_name, username=None, bot=False, guild=None):
+def _member(member_id, display_name, username=None, bot=False, guild=None,
+            role_ids=()):
     member = FakeMember(member_id, display_name, name=username, guild=guild,
                         administrator=False)
     member.bot = bot
+    member.roles = [FakeRole(role_id) for role_id in role_ids]
     return member
 
 
@@ -95,3 +97,110 @@ def test_alias_sync_reports_name_conflicts_instead_of_writing_a_duplicate(clean_
 
     assert all(str(row["discord_id"]) != "200" for row in db.rows("aliases"))
     assert any("already used" in text for text in ctx.texts)
+
+
+# ------------------------------------------------- team-scoped member import
+
+
+def test_player_member_ids_uses_team_roles_rosters_and_captains():
+    members = [
+        {"discord_id": 1, "role_ids": [555]},
+        {"discord_id": 2, "role_ids": []},
+        {"discord_id": 3, "role_ids": []},
+        {"discord_id": 4, "role_ids": [999]},
+    ]
+
+    ids = player_member_ids(members, role_ids={555}, roster_ids={2},
+                            captain_ids={3})
+
+    assert ids == {1, 2, 3}, "a visitor (role 999) is not a player"
+
+
+def test_plan_skips_members_outside_the_player_scope():
+    rows, conflicts = plan_member_aliases(
+        [],
+        [
+            {"discord_id": 1, "display_name": "Player", "username": "player"},
+            {"discord_id": 2, "display_name": "Visitor", "username": "visitor"},
+        ],
+        player_ids={1},
+    )
+
+    assert rows == [{"discord_id": 1, "alias_name": "player"}]
+    assert conflicts == []
+
+
+def test_alias_sync_imports_only_members_who_are_on_a_team(clean_db):
+    db = clean_db
+    seed_team(db, team_role_id=555)
+    db.seed("users", {"discord_id": 200})
+    db.seed("team_players", {"team_id": 1, "discord_id": 200})
+    ctx = make_ctx()
+    ctx.guild.roles.append(FakeRole(555))
+    ctx.guild.members.extend([
+        _member(200, "Rostered", username="rostered", guild=ctx.guild),
+        _member(201, "Team Role", username="teamrole", guild=ctx.guild,
+                role_ids=[555]),
+        _member(202, "Visitor", username="visitor", guild=ctx.guild),
+    ])
+
+    run(call(Admin.alias_group, admin_cog(), ctx, "sync"))
+
+    aliases = {row["alias_name"]: str(row["discord_id"])
+               for row in db.rows("aliases")}
+    assert aliases == {"rostered": "200", "team role": "201"}
+    assert any("Skipped" in text and "not on a team" in text
+               for text in ctx.texts)
+
+
+def test_alias_sync_keeps_importing_everyone_when_teams_have_no_scope(clean_db):
+    db = clean_db
+    seed_team(db)  # a team row with no role and an empty roster
+    ctx = make_ctx()
+    ctx.guild.members.append(
+        _member(200, "Unassigned", username="unassigned", guild=ctx.guild))
+
+    run(call(Admin.alias_group, admin_cog(), ctx, "sync"))
+
+    aliases = {row["alias_name"] for row in db.rows("aliases")}
+    assert aliases == {"tester", "unassigned"}
+    assert any("no roles or rosters" in text for text in ctx.texts)
+
+
+def test_alias_sync_reports_existing_aliases_that_are_not_team_players(clean_db):
+    db = clean_db
+    seed_team(db, team_role_id=555)
+    db.seed("users", {"discord_id": 900})
+    db.seed("aliases", {"guild_id": 100, "discord_id": 900,
+                        "alias_name": "visitor"})
+    ctx = make_ctx()
+    ctx.guild.roles.append(FakeRole(555))
+    ctx.guild.members.append(
+        _member(900, "Visitor", username="visitor", guild=ctx.guild))
+
+    run(call(Admin.alias_group, admin_cog(), ctx, "sync"))
+
+    assert [row["alias_name"] for row in db.rows("aliases")] == ["visitor"]
+    assert any("not on a team" in text and "prune" in text
+               for text in ctx.texts)
+
+
+def test_alias_prune_removes_aliases_of_members_who_are_not_team_players(clean_db):
+    db = clean_db
+    seed_team(db, team_role_id=555)
+    db.seed("users", {"discord_id": 1})
+    db.seed("team_players", {"team_id": 1, "discord_id": 1})
+    db.seed("aliases", {"guild_id": 100, "discord_id": 1,
+                        "alias_name": "tester"})
+    db.seed("users", {"discord_id": 200})
+    db.seed("aliases", {"guild_id": 100, "discord_id": 200,
+                        "alias_name": "visitor"})
+    ctx = make_ctx()
+    ctx.guild.roles.append(FakeRole(555))
+    ctx.guild.members.append(
+        _member(200, "Visitor", username="visitor", guild=ctx.guild))
+
+    run(call(Admin.alias_group, admin_cog(), ctx, "prune"))
+
+    assert [row["alias_name"] for row in db.rows("aliases")] == ["tester"]
+    assert any("not on a team" in text.lower() for text in ctx.texts)
