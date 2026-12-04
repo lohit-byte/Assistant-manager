@@ -64,7 +64,11 @@ class ProgressiveIslands(commands.Cog):
     async def island(self, ctx: commands.Context, action: str = None):
         """Show your island target and your next pings."""
         action = (action or "status").lower()
-        if action not in ("status", "help"):
+        if action == "help":
+            from cogs.help import build_dm_topic
+
+            return await ctx.send(embed=build_dm_topic("island"))
+        if action != "status":
             return await ctx.send("Usage: `!island status`")
 
         now = datetime.now(timezone.utc)

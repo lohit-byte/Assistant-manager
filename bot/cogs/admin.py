@@ -59,6 +59,11 @@ class Admin(commands.Cog):
 
         action = (action or "").lower()
 
+        if action == "help":
+            from cogs.help import build_topic
+
+            return await ctx.send(embed=build_topic("alias", True))
+
         if action in ("list", "show"):
             try:
                 res = await asyncio.to_thread(
@@ -245,6 +250,10 @@ class Admin(commands.Cog):
             return await ctx.send("❌ Staff only.")
 
         q = (query or "").strip()
+        if q.lower() == "help":
+            from cogs.help import build_topic
+
+            return await ctx.send(embed=build_topic("ids", True))
         guild = ctx.guild
 
         # !ids @user — fenced content so mobile users can long-press and copy.
@@ -291,6 +300,10 @@ class Admin(commands.Cog):
             return await ctx.send("❌ Staff only.")
 
         guild = ctx.guild
+        if (query or "").strip().lower() == "help":
+            from cogs.help import build_topic
+
+            return await ctx.send(embed=build_topic("roles", True))
         roles = [r for r in reversed(guild.roles) if r != guild.default_role]
         if not roles:
             return await ctx.send("ℹ️ This server has no roles yet.")

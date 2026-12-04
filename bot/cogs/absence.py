@@ -147,6 +147,10 @@ class AbsenceWatcher(commands.Cog):
         if not await is_staff_member(ctx.author):
             return await ctx.send("❌ Staff only.")
         action = (action or "").lower()
+        if action == "help":
+            from cogs.help import build_topic
+
+            return await ctx.send(embed=build_topic("absence", True))
         if action in ("timezone", "tz"):
             return await self.absence_timezone(ctx, args)
         return await ctx.send(

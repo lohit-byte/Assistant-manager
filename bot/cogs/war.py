@@ -3323,6 +3323,10 @@ class WarTracker(commands.Cog):
     async def warning_dispatch(self, ctx, action, target, reason):
         if not await is_staff_member(ctx.author): return await ctx.send("❌ Staff only.")
         action = (action or "").lower()
+        if action in ("help", ""):
+            from cogs.help import build_topic
+
+            return await ctx.send(embed=build_topic("warning", True))
         usage = "Usage: `!warning add @user <reason>` · `!warning list [@user]` · `!warning remove <id>`"
         if action not in ("add", "list", "remove"):
             return await ctx.send(usage)

@@ -1068,6 +1068,11 @@ class RaceTracker(commands.Cog):
     async def race_group(self, ctx, action: str = None, subaction: str = None,
                          *, args: str = None):
         action = (action or "").lower()
+        if action == "help":
+            from cogs.help import build_topic
+
+            is_staff = await is_staff_member(ctx.author)
+            return await ctx.send(embed=build_topic("race", is_staff))
         if not action:
             if not await self._gate(ctx):
                 return

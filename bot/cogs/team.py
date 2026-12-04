@@ -57,6 +57,11 @@ class Teams(commands.Cog):
     async def team_group(self, ctx, action: str = None, *, args: str = None):
         """Teams and rosters. Usage: !team list | !team players <team> | !team add @user <team> | !team remove @user"""
         action = (action or "list").lower()
+        if action == "help":
+            from cogs.help import build_topic
+
+            is_staff = await is_staff_member(ctx.author)
+            return await ctx.send(embed=build_topic("team", is_staff))
         if action in ("list", "show"):
             return await self.list_teams(ctx)
         if action in ("players", "roster"):
