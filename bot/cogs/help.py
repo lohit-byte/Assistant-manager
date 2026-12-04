@@ -303,7 +303,8 @@ def build_topic(topic, is_staff):
                     "`!alias add @user <alias>` · `!alias remove <alias>`\n"
                     "`!alias rename <old> <new>` — keeps war counts\n"
                     "`!alias list` — flags aliases of members who left\n"
-                    "`!alias sync` — import players; skips visitors who hold no team role/roster\n"
+                    "`!alias sync` — import team players; visitors and staff-only are skipped\n"
+                    "`!alias sync @role @user` — import exactly those members\n"
                     "`!alias prune` — remove aliases of departed members and non-players"
                 ),
                 inline=False,

@@ -204,3 +204,63 @@ def test_alias_prune_removes_aliases_of_members_who_are_not_team_players(clean_d
 
     assert [row["alias_name"] for row in db.rows("aliases")] == ["tester"]
     assert any("not on a team" in text.lower() for text in ctx.texts)
+
+
+# ------------------------------------- explicit role / member targeting
+
+
+def test_alias_sync_with_a_role_imports_only_that_roles_members(clean_db):
+    db = clean_db
+    ctx = make_ctx()
+    ctx.message.role_mentions = [FakeRole(555, "Team A")]
+    ctx.guild.members.extend([
+        _member(200, "Team Player", username="team", guild=ctx.guild,
+                role_ids=[555]),
+        _member(201, "Visitor", username="visitor", guild=ctx.guild),
+    ])
+
+    run(call(Admin.alias_group, admin_cog(), ctx, "sync", args="<@&555>"))
+
+    aliases = {row["alias_name"] for row in db.rows("aliases")}
+    assert aliases == {"team player"}, "the author and the visitor stay out"
+    assert any("added 1 alias" in text.lower() and "<@&555>" in text
+               for text in ctx.texts)
+
+
+def test_alias_sync_with_a_user_mention_imports_only_that_member(clean_db):
+    db = clean_db
+    ctx = make_ctx()
+    member = _member(200, "Sam", username="sam", guild=ctx.guild)
+    ctx.guild.members.append(member)
+    ctx.message.mentions = [member]
+
+    run(call(Admin.alias_group, admin_cog(), ctx, "sync", args="<@200>"))
+
+    aliases = {row["alias_name"] for row in db.rows("aliases")}
+    assert aliases == {"sam"}
+    assert any("added 1 alias" in text.lower() for text in ctx.texts)
+
+
+def test_alias_sync_for_a_role_reports_when_everyone_already_has_an_alias(clean_db):
+    db = clean_db
+    db.seed("users", {"discord_id": 200})
+    db.seed("aliases", {"guild_id": 100, "discord_id": 200, "alias_name": "sam"})
+    ctx = make_ctx()
+    ctx.message.role_mentions = [FakeRole(555, "Team A")]
+    ctx.guild.members.append(
+        _member(200, "Sam", username="sam", guild=ctx.guild, role_ids=[555]))
+
+    run(call(Admin.alias_group, admin_cog(), ctx, "sync", args="<@&555>"))
+
+    assert any("selection already has an alias" in text for text in ctx.texts)
+
+
+def test_alias_sync_for_a_role_reports_when_no_member_has_it(clean_db):
+    db = clean_db
+    ctx = make_ctx()
+    ctx.message.role_mentions = [FakeRole(555, "Empty Team")]
+
+    run(call(Admin.alias_group, admin_cog(), ctx, "sync", args="<@&555>"))
+
+    assert db.rows("aliases") == []
+    assert any("no server members match" in text.lower() for text in ctx.texts)

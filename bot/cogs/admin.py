@@ -54,7 +54,7 @@ class Admin(commands.Cog):
     @commands.command(name="alias")
     @commands.guild_only()
     async def alias_group(self, ctx, action: str = None, *, args: str = None):
-        """Manage player aliases. Usage: !alias add @user Sam | !alias sync | !alias remove Sam | !alias rename <old> <new> | !alias list | !alias prune"""
+        """Manage player aliases. Usage: !alias add @user Sam | !alias sync [@role|@user] | !alias remove Sam | !alias rename <old> <new> | !alias list | !alias prune"""
         if not await is_staff_member(ctx.author):
             return await ctx.send("❌ Only Admins can manage aliases.")
 
@@ -121,22 +121,57 @@ class Admin(commands.Cog):
                 }
                 for member in ctx.guild.members
             ]
-            try:
-                scope = await asyncio.to_thread(
-                    get_team_member_scope, ctx.guild.id)
-            except Exception as e:
-                return await ctx.send(f"❌ Database error: {e}")
-            if scope is None:
-                return await ctx.send(
-                    "❌ Could not read this server's teams, so I can't tell players "
-                    "from visitors. Nothing was imported — try again in a moment.")
-            player_ids = None
-            if scope["role_ids"] or scope["roster_ids"] or scope["captain_ids"]:
-                player_ids = player_member_ids(
-                    members, scope["role_ids"], scope["roster_ids"],
-                    scope["captain_ids"])
+            # Targeted import: `!alias sync @Role @user` narrows the run to exactly
+            # those members. The role/user mention is the staff's explicit statement
+            # of who belongs, so it replaces (not combines with) the team-role
+            # auto-scope below.
+            anchor_roles = [
+                role for role in getattr(ctx.message, "role_mentions", []) or []
+            ]
+            anchor_users = [
+                user for user in getattr(ctx.message, "mentions", []) or []
+                if not getattr(user, "bot", False)
+            ]
+            explicit = bool(anchor_roles or anchor_users)
+            scope = None
+            selected_label = ""
+            if explicit:
+                wanted_roles = {role.id for role in anchor_roles}
+                everyone = any(
+                    getattr(role, "is_default", False) or role.id == ctx.guild.id
+                    for role in anchor_roles
+                )
+                wanted_users = {user.id for user in anchor_users}
+                player_ids = {
+                    member["discord_id"] for member in members
+                    if member["discord_id"] in wanted_users
+                    or everyone
+                    or any(role_id in wanted_roles
+                           for role_id in member["role_ids"])
+                }
+                targets = [role.mention for role in anchor_roles]
+                targets += [user.mention for user in anchor_users]
+                selected_label = f" for {' and '.join(targets)}" if targets else ""
+                if not player_ids:
+                    return await ctx.send(
+                        f"ℹ️ No server members match{selected_label} — nothing to import.")
+            else:
+                try:
+                    scope = await asyncio.to_thread(
+                        get_team_member_scope, ctx.guild.id)
+                except Exception as e:
+                    return await ctx.send(f"❌ Database error: {e}")
+                if scope is None:
+                    return await ctx.send(
+                        "❌ Could not read this server's teams, so I can't tell players "
+                        "from visitors. Nothing was imported — try again in a moment.")
+                player_ids = None
+                if scope["role_ids"] or scope["roster_ids"] or scope["captain_ids"]:
+                    player_ids = player_member_ids(
+                        members, scope["role_ids"], scope["roster_ids"],
+                        scope["captain_ids"])
             skipped = 0
-            if player_ids is not None:
+            if player_ids is not None and not explicit:
                 skipped = sum(
                     1 for member in members
                     if not member["bot"] and int(member["discord_id"]) not in player_ids)
@@ -147,20 +182,26 @@ class Admin(commands.Cog):
                 return await ctx.send(f"❌ Database error: {e}")
             created = result.get("created") or []
             conflicts = result.get("conflicts") or []
-            not_players = result.get("not_players") or []
+            # An explicit role/user selection is the staff's own scope: the
+            # "not on a team" report belongs to the automatic team scope only.
+            not_players = [] if explicit else (result.get("not_players") or [])
             if not created and not conflicts and not not_players and not skipped:
+                if explicit:
+                    return await ctx.send(
+                        "✅ Nothing to import — everyone in that selection already "
+                        "has an alias.")
                 return await ctx.send(
                     "✅ Every member already has an alias — nothing to import.")
             lines = []
             if created:
-                lines.append(f"✅ Added {len(created)} alias(es) from server members.")
+                lines.append(f"✅ Added {len(created)} alias(es){selected_label}.")
             else:
                 lines.append("✅ No new aliases to import.")
             if skipped:
                 lines.append(
                     f"⏭️ Skipped {skipped} member(s) who are not on a team "
                     "(no team role and no roster) — visitors and staff-only accounts.")
-            if scope["team_count"] and player_ids is None:
+            if scope is not None and scope["team_count"] and player_ids is None:
                 lines.append(
                     "⚠️ This server's teams have no roles or rosters configured, so "
                     "every member was imported. Set team roles in the dashboard's team "
@@ -237,7 +278,7 @@ class Admin(commands.Cog):
 
         if not action or not args:
             return await ctx.send(
-                "Usage: `!alias add @user <alias>`, `!alias sync`, `!alias remove <alias>`, `!alias rename <old> <new>`, `!alias list` or `!alias prune`"
+                "Usage: `!alias add @user <alias>`, `!alias sync [@role|@user]`, `!alias remove <alias>`, `!alias rename <old> <new>`, `!alias list` or `!alias prune`"
             )
 
         if action == "add":
@@ -311,7 +352,7 @@ class Admin(commands.Cog):
             )
         else:
             await ctx.send(
-                "Usage: `!alias add @user <alias>`, `!alias sync`, `!alias remove <alias>`, `!alias rename <old> <new>`, `!alias list` or `!alias prune`"
+                "Usage: `!alias add @user <alias>`, `!alias sync [@role|@user]`, `!alias remove <alias>`, `!alias rename <old> <new>`, `!alias list` or `!alias prune`"
             )
 
     @commands.command(name="ids")

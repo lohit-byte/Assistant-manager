@@ -853,7 +853,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'The `Aliases` page is the main editor. Add an alias, rename one, claim an unclaimed alias for a Discord user, or remove aliases. A rename moves live war counts and lists to the new name. `!alias sync` imports server members who are war players — anyone holding a team role, on a team roster or a captain; visitors and staff-only accounts are skipped. `!alias list` flags aliases whose Discord member has left the server, and `!alias prune` removes aliases of departed members and non-players and clears them from active war lists.',
+            text: 'The `Aliases` page is the main editor. Add an alias, rename one, claim an unclaimed alias for a Discord user, or remove aliases. A rename moves live war counts and lists to the new name. `!alias sync` imports server members who are war players — anyone holding a team role, on a team roster or a captain; visitors and staff-only accounts are skipped. Add `@role` or `@user` mentions to import exactly those members instead. `!alias list` flags aliases whose Discord member has left the server, and `!alias prune` removes aliases of departed members and non-players and clears them from active war lists.',
           },
           {
             kind: 'text',
@@ -889,6 +889,7 @@ export const HELP_GUIDES: HelpGuide[] = [
               { syntax: '!alias add @user <alias>', description: 'Map a member to an in-game name.', audience: 'staff' },
               { syntax: '!alias rename <old> <new>', description: 'Rename an alias and move live war counts.', audience: 'staff' },
               { syntax: '!alias sync', description: 'Import team players as aliases; visitors are skipped.', audience: 'staff' },
+              { syntax: '!alias sync @role @user', description: 'Import exactly the mentioned role members or users.', audience: 'staff' },
               { syntax: '!alias prune', description: 'Remove aliases of departed members and non-players.', audience: 'staff' },
               { syntax: '!team list', description: 'Teams, roster size and war rules.' },
               { syntax: '!team players <team>', description: 'Roster for one team.', audience: 'captain' },
