@@ -996,6 +996,38 @@
   font-size: 13px;
 }
 
+/* The six split-flap tiles cannot shrink below their 1ch slots, so in a narrow
+   card (the mobile two-up stat grid) the clock is wider than the card and paints
+   off the screen edge. .odo-fit is the card's clock wrapper: below 230px the
+   tiles and colon gaps tighten first, then the type scales with the wrapper
+   width. Wider cards keep the original size and spacing untouched. */
+.odo-fit {
+  container-type: inline-size;
+}
+
+/* Wherever the container is narrower than the clock's natural width, cap it. */
+.odo-fit .odo-clock--md {
+  font-size: min(clamp(1.5rem, 3vw, 2rem), max(10px, calc(18cqw - 15px)));
+}
+
+@container (max-width: 230px) {
+  .odo-fit .odo-sep {
+    margin: 0 3px;
+  }
+
+  .odo-fit .odo-pair {
+    gap: 2px;
+  }
+
+  .odo-fit .odo-slot {
+    --odo-pad: 1px;
+  }
+
+  .odo-fit .odo-clock--md {
+    font-size: min(clamp(1.5rem, 3vw, 2rem), max(10px, calc(18cqw - 7px)));
+  }
+}
+
 .odo-pair {
   display: inline-flex;
   gap: 3px;

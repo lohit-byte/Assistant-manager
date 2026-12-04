@@ -310,7 +310,7 @@ export function KpiBand({
           <span className="d2-label">Next discount</span>
           <Zap size={14} strokeWidth={1.7} style={{ color: 'var(--d2-accent)' }} aria-hidden />
         </div>
-        <div className="mt-4">
+        <div className="odo-fit mt-4">
           {nextMoment ? (
             <NextDiscountClock moment={nextMoment} />
           ) : (
