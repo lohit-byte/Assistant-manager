@@ -14,6 +14,7 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import {
   ArrowLeft,
+  BookOpen,
   Check,
   ChevronsUpDown,
   CreditCard,
@@ -568,6 +569,13 @@ export default function GuildShell({
         icon: Sparkles,
       },
       {
+        name: 'Help and guides',
+        hint: 'Setup, permissions and troubleshooting',
+        group: 'Account',
+        href: '/help',
+        icon: BookOpen,
+      },
+      {
         name: 'Billing',
         hint: 'Trial, plan and payments',
         group: 'Account',
@@ -960,6 +968,17 @@ export default function GuildShell({
                 >
                   <ArrowLeft className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden />
                   <span className={cn(collapsed && 'lg:hidden')}>Switch server</span>
+                </Link>
+                <Link
+                  href="/help"
+                  className={cn(
+                    'flex items-center gap-2.5 rounded-sm px-2 py-1.5 text-[12px] text-slate-400 transition-colors hover:bg-white/[0.03] hover:text-slate-100',
+                    collapsed && 'lg:justify-center lg:px-0',
+                  )}
+                  title="Help and guides"
+                >
+                  <BookOpen className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden />
+                  <span className={cn(collapsed && 'lg:hidden')}>Help &amp; guides</span>
                 </Link>
                 <a
                   href={`mailto:${SUPPORT_EMAIL}`}

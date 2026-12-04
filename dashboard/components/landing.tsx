@@ -749,6 +749,9 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
               <a className="py-1 hover:text-slate-100" href="#pricing">
                 Pricing
               </a>
+              <Link className="py-1 hover:text-slate-100" href="/help">
+                Help and guides
+              </Link>
               <Link className="py-1 hover:text-slate-100" href="/legal">
                 Terms and privacy
               </Link>

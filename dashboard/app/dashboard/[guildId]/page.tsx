@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { ArrowUpRight, RefreshCw, Sparkles } from 'lucide-react'
+import { ArrowUpRight, BookOpen, RefreshCw, Sparkles } from 'lucide-react'
 import { useGuild } from '@/components/guild-shell'
 import { effectiveTeamLimit } from '@/lib/plans'
 import { Skeleton } from '@/components/ui'
@@ -439,6 +439,29 @@ export default function OverviewPage() {
           </Card>
         </div>
       ) : null}
+
+      <Link
+        href="/help"
+        className="surface group mt-4 flex flex-wrap items-center justify-between gap-3 p-4 transition-colors hover:border-white/[0.18]"
+      >
+        <span className="flex min-w-0 items-start gap-3">
+          <BookOpen className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-hidden />
+          <span>
+            <span className="block text-[13px] font-medium text-slate-100">
+              Need a guide or stuck on a permission?
+            </span>
+            <span className="mt-0.5 block text-[12px] leading-5 text-slate-400">
+              Search the help library for setup, war, maze pings, aliases and billing, or contact
+              support. Most "the bot is silent" cases are a missing View Channel or Send Messages
+              permission on that one channel.
+            </span>
+          </span>
+        </span>
+        <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-accent-300 group-hover:text-accent-200">
+          Open help and guides
+          <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
+        </span>
+      </Link>
     </div>
   )
 }

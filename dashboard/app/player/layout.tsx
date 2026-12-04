@@ -23,6 +23,9 @@ export default function PlayerLayout({ children }: { children: React.ReactNode }
               Maze discounts and Progressive Islands alerts, delivered by DM.
             </p>
             <div className="flex items-center gap-4 text-[11.5px] text-slate-500">
+              <a href="/help" className="inline-block py-2 hover:text-slate-200">
+                Help and guides
+              </a>
               <a href="/legal" className="inline-block py-2 hover:text-slate-200">
                 Terms and privacy
               </a>
