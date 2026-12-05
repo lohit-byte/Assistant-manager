@@ -304,10 +304,23 @@ def build_topic(topic, is_staff):
                     "`!alias rename <old> <new>` — keeps war counts\n"
                     "`!alias list` — flags aliases of members who left\n"
                     "`!alias sync` — import team players; refuses if no team role/roster is set\n"
-                    "`!alias sync @role @user` — import exactly those members\n"
+                    "`!alias sync @TeamRole` — import every member with that role; "
+                    "add several roles or users to import more than one team at once "
+                    "(e.g. `!alias sync @FBW @LC`)\n"
                     "`!alias sync all` — deliberately import every member\n"
                     "`!alias prune` — remove departed and non-player aliases\n"
                     "`!alias prune @role @user` — remove exactly those aliases"
+                ),
+                inline=False,
+            )
+            e.add_field(
+                name="How sync names players",
+                value=(
+                    "The alias is the member's server nickname, or their Discord "
+                    "username if that name is taken. Members who already have an alias "
+                    "are left alone, and members whose names are all taken are listed "
+                    "so you can use `!alias add @user <name>`. Fix wrong in-game names "
+                    "with `!alias rename`."
                 ),
                 inline=False,
             )
