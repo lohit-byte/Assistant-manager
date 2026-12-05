@@ -889,7 +889,7 @@ export const HELP_GUIDES: HelpGuide[] = [
               { syntax: '!alias add @user <alias>', description: 'Map a member to an in-game name.', audience: 'staff' },
               { syntax: '!alias rename <old> <new>', description: 'Rename an alias and move live war counts.', audience: 'staff' },
               { syntax: '!alias sync', description: 'Import team players as aliases; refuses when no team scope is set.', audience: 'staff' },
-              { syntax: '!alias sync @role @user', description: 'Import exactly the mentioned role members or users.', audience: 'staff' },
+              { syntax: '!alias sync @TeamRole', description: 'Import every member with that team role, named from their server nickname (username if taken). Mention several roles or users to import more than one team, e.g. !alias sync @FBW @LC. Members with an alias already are skipped; members whose names are all taken are listed so you can use !alias add.', audience: 'staff' },
               { syntax: '!alias sync all', description: 'Deliberately import every server member.', audience: 'staff' },
               { syntax: '!alias prune', description: 'Remove aliases of departed members and non-players.', audience: 'staff' },
               { syntax: '!alias prune @role @user', description: 'Remove exactly the mentioned members’ aliases.', audience: 'staff' },
