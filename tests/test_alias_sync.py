@@ -213,6 +213,7 @@ def test_alias_prune_removes_aliases_of_members_who_are_not_team_players(clean_d
     db.seed("aliases", {"guild_id": 100, "discord_id": 200,
                         "alias_name": "visitor"})
     ctx = make_ctx()
+    ctx.guild.owner = ctx.author  # the owner prunes directly; staff would queue
     ctx.guild.roles.append(FakeRole(555))
     ctx.guild.members.append(
         _member(200, "Visitor", username="visitor", guild=ctx.guild))
@@ -292,6 +293,7 @@ def test_alias_prune_with_a_role_removes_only_that_roles_aliases(clean_db):
     db.seed("users", {"discord_id": 201})
     db.seed("aliases", {"guild_id": 100, "discord_id": 201, "alias_name": "player"})
     ctx = make_ctx()
+    ctx.guild.owner = ctx.author  # the owner prunes directly; staff would queue
     ctx.message.role_mentions = [FakeRole(777, "Visitors")]
     ctx.guild.members.extend([
         _member(200, "Visitor", username="visitor", guild=ctx.guild,

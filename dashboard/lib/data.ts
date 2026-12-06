@@ -8,6 +8,11 @@ import {
 } from './constants'
 import { captainLimitError } from './setup'
 import {
+  parsePendingChange,
+  type ApprovalKind,
+  type PendingChange,
+} from './approvals'
+import {
   parseGuildAccess,
   parseGuildStaffRow,
   type Feature,
@@ -2169,4 +2174,67 @@ export async function removeGuildStaff(guildId: string, discordId: string): Prom
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ guildId, discordId }),
   })
+}
+
+/* ------------------------------------------------------- approval queue */
+
+function pendingChangeFrom(value: unknown): PendingChange {
+  const change = parsePendingChange(value)
+  if (!change) {
+    throw new Error('The approval queue returned a row this page could not read. Reload and try again.')
+  }
+  return change
+}
+
+/**
+ * Pending requests and the settled audit history of one server (owner/creator
+ * route). A pre-migration database returns two empty lists, never an error.
+ */
+export async function listApprovals(
+  guildId: string,
+): Promise<{ pending: PendingChange[]; history: PendingChange[] }> {
+  const payload = await requestApiJson(
+    '/api/guild/approvals?guildId=' + encodeURIComponent(guildId),
+  )
+  const record = recordOf(payload)
+  const read = (value: unknown): PendingChange[] =>
+    Array.isArray(value)
+      ? value
+          .map((row) => parsePendingChange(row))
+          .filter((change): change is PendingChange => change !== null)
+      : []
+  return { pending: read(record?.pending), history: read(record?.history) }
+}
+
+/**
+ * Queue one sensitive action for the owner instead of applying it. Owner/creator
+ * callers are refused by the route (they write directly). The returned row is
+ * still pending: the bot DMs the owner and applies it only after Accept.
+ */
+export async function requestApproval(input: {
+  guildId: string
+  kind: ApprovalKind
+  payload: Record<string, unknown>
+  summary: string
+}): Promise<PendingChange> {
+  const payload = await requestApiJson('/api/guild/approvals', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+  return pendingChangeFrom(recordOf(payload)?.pending)
+}
+
+/** Owner decision on a queued action. 404 when the row is no longer pending. */
+export async function decideApproval(input: {
+  guildId: string
+  id: number
+  decision: 'approve' | 'reject'
+}): Promise<PendingChange> {
+  const payload = await requestApiJson('/api/guild/approvals', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+  return pendingChangeFrom(recordOf(payload)?.pending)
 }

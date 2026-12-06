@@ -2980,6 +2980,7 @@ def test_alias_prune_removes_departed_aliases_and_active_war_lists(clean_db):
              absent_list=[{"name": "gone", "id": 200}],
              attack_counts={"here": 2, "gone": 4})
     ctx = make_ctx()
+    ctx.guild.owner = ctx.author  # the owner prunes directly; staff would queue
 
     run(call(Admin.alias_group, admin_cog(), ctx, "prune"))
 

@@ -54,6 +54,7 @@ import {
   nextMissingExcluded,
   nextPlayerAttackReset,
   recordStaffAttacks,
+  requestApproval,
   resetPlayerAttacks,
   retryWarningPing,
   saveWarSettings,
@@ -72,6 +73,7 @@ import {
 import { computeRatings, type RatingRow } from '@/lib/rating'
 import { discordIdFromSession } from '@/lib/discord'
 import { createClient } from '@/lib/supabase/client'
+import { needsOwnerApproval } from '@/lib/approvals'
 import { useToast } from '@/lib/toast'
 import {
   DEFAULT_ATTACKS_REQUIRED,
@@ -239,7 +241,7 @@ export default function WarPage() {
 }
 
 function WarContent() {
-  const { guildId, isStaff, teams, canManageChannel } = useGuild()
+  const { guildId, isStaff, teams, canManageChannel, access } = useGuild()
   const router = useRouter()
   const searchParams = useSearchParams()
   const toast = useToast()
@@ -730,6 +732,42 @@ function WarContent() {
         'Reset is only available while the war is active.',
         'A finished war’s attack counts and warning row stay unchanged.',
       )
+      return
+    }
+    // Non-owner staff (a captain or war staff) queue the destructive reset; only
+    // the owner's own click rewrites the war row directly (Phase 2 approval queue).
+    if (needsOwnerApproval(access)) {
+      setBusy('reset')
+      try {
+        await requestApproval({
+          guildId,
+          kind: 'reset_war_attacks',
+          payload: {
+            channel_id: String(channelId),
+            alias: row.alias,
+            discord_id:
+              row.discordId === null || row.discordId === undefined
+                ? null
+                : String(row.discordId),
+          },
+          summary: `Reset war attacks for ${row.alias}.`,
+        })
+        setConfirmReset(false)
+        closeRowModal()
+        toast.info(
+          'Reset request sent to the owner',
+          'The attack counts stay unchanged until the owner accepts.',
+        )
+        await load('refresh')
+      } catch (caught) {
+        setConfirmReset(false)
+        toast.error(
+          'Could not send the reset request.',
+          caught instanceof Error ? caught.message : undefined,
+        )
+      } finally {
+        setBusy(null)
+      }
       return
     }
     const next = nextPlayerAttackReset({

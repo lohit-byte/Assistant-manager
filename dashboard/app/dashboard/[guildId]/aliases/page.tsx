@@ -24,7 +24,8 @@ import {
 } from '@/components/data-table'
 import { Modal } from '@/components/overlays'
 import { FeatureOnlyPanel } from '@/components/staff-only'
-import { addAlias, deleteAlias, listAliases, renameAlias } from '@/lib/data'
+import { addAlias, deleteAlias, listAliases, renameAlias, requestApproval } from '@/lib/data'
+import { needsOwnerApproval } from '@/lib/approvals'
 import { createClient } from '@/lib/supabase/client'
 import { isSnowflake } from '@/lib/format'
 import { useToast } from '@/lib/toast'
@@ -39,7 +40,7 @@ export default function AliasesPage() {
 type DialogState = { mode: 'create' } | { mode: 'edit'; alias: Alias } | null
 
 function AliasesContent() {
-  const { guildId } = useGuild()
+  const { guildId, access } = useGuild()
   const toast = useToast()
   const [aliases, setAliases] = useState<Alias[]>([])
   const [loading, setLoading] = useState(true)
@@ -238,6 +239,44 @@ function AliasesContent() {
     const ids = new Set(Array.from(table.selectedIds).map(Number))
     const removed = aliases.filter((alias) => ids.has(alias.id))
     if (removed.length === 0) return
+    if (needsOwnerApproval(access)) {
+      // Non-owner staff: one queued alias_bulk row for the whole selection. The
+      // rows stay until the owner accepts, so nothing is removed optimistically.
+      setBusy('bulk-remove')
+      try {
+        await requestApproval({
+          guildId,
+          kind: 'alias_bulk',
+          payload: {
+            action: 'remove',
+            aliases: removed.map((alias) => ({
+              discord_id:
+                alias.discord_id === null || alias.discord_id === undefined
+                  ? null
+                  : String(alias.discord_id),
+              alias_name: alias.alias_name,
+            })),
+          },
+          summary: `Remove ${removed.length} alias${removed.length === 1 ? '' : 'es'}: ${removed
+            .map((alias) => alias.alias_name)
+            .join(', ')}.`,
+        })
+        table.clearSelection()
+        toast.info(
+          `${removed.length} alias removal${removed.length === 1 ? '' : 's'} sent to the owner`,
+          'The aliases stay until the owner accepts.',
+        )
+        await load('refresh')
+      } catch (caught) {
+        toast.error(
+          'Could not send the removal request',
+          caught instanceof Error ? caught.message : 'Nothing was changed.',
+        )
+      } finally {
+        setBusy(null)
+      }
+      return
+    }
     const snapshot = aliases
     setAliases((current) => current.filter((alias) => !ids.has(alias.id)))
     table.clearSelection()
@@ -425,7 +464,13 @@ function AliasesContent() {
                 Claim {unclaimedSelected}
               </Button>
             ) : null}
-            <Button variant="danger" size="sm" onClick={() => void bulkRemove()}>
+            <Button
+              variant="danger"
+              size="sm"
+              onClick={() => void bulkRemove()}
+              loading={busy === 'bulk-remove'}
+              disabled={busy !== null && busy !== 'bulk-remove'}
+            >
               <Trash2 className="h-3.5 w-3.5" aria-hidden />
               Delete selected
             </Button>

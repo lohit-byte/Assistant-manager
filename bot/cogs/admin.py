@@ -1,6 +1,7 @@
 import shlex
 
 import discord
+import approvals
 from discord.ext import commands
 from database import (supabase, is_staff_member, has_feature, feature_denied,
                       ensure_user, prune_departed_aliases,
@@ -317,34 +318,67 @@ class Admin(commands.Cog):
                             "role or sit on a roster, so I can't tell players from "
                             "visitors — nothing was removed. Use "
                             "`!alias prune @Role` to remove exactly that role's aliases.")
+
+            async def _prune_now():
+                try:
+                    result = await asyncio.to_thread(
+                        prune_departed_aliases, ctx.guild.id, present, player_ids)
+                except Exception as e:
+                    return await ctx.send(f"❌ Database error: {e}")
+                removed = result.get("removed") or []
+                departed = result.get("departed") or []
+                not_players = result.get("not_players") or []
+                if not removed:
+                    if target_label:
+                        return await ctx.send(f"✅ No aliases to remove{target_label}.")
+                    return await ctx.send("✅ Every alias belongs to a current member — nothing to prune.")
+                if target_label:
+                    names = ", ".join(f"`{name}`" for name in removed[:20])
+                    more = " …" if len(removed) > 20 else ""
+                    lines = [f"🧹 Removed {len(removed)} alias(es){target_label}: {names}{more}"]
+                else:
+                    lines = [f"🧹 Removed {len(removed)} alias(es)."]
+                    if departed:
+                        names = ", ".join(f"`{name}`" for name in departed[:20])
+                        more = " …" if len(departed) > 20 else ""
+                        lines.append(f"• Left the server: {names}{more}")
+                    if not_players:
+                        names = ", ".join(f"`{name}`" for name in not_players[:20])
+                        more = " …" if len(not_players) > 20 else ""
+                        lines.append(f"• Not on a team (visitor/staff-only): {names}{more}")
+                lines.append("They were also cleared from active war missing/excused lists.")
+                return await ctx.send("\n".join(lines))
+
+            if approvals.is_queue_bypass(ctx.author):
+                return await _prune_now()
+
+            # Staff/team leads (and Discord admins) cannot prune directly: queue
+            # the exact alias rows for the owner. Nothing is deleted here.
             try:
-                result = await asyncio.to_thread(
-                    prune_departed_aliases, ctx.guild.id, present, player_ids)
+                plan = await asyncio.to_thread(
+                    prune_departed_aliases, ctx.guild.id, present, player_ids, True)
             except Exception as e:
                 return await ctx.send(f"❌ Database error: {e}")
-            removed = result.get("removed") or []
-            departed = result.get("departed") or []
-            not_players = result.get("not_players") or []
-            if not removed:
+            planned = [
+                row for row in (plan.get("rows") or [])
+                if row.get("discord_id") is not None and row.get("alias_name")
+            ]
+            if not planned:
                 if target_label:
                     return await ctx.send(f"✅ No aliases to remove{target_label}.")
                 return await ctx.send("✅ Every alias belongs to a current member — nothing to prune.")
-            if target_label:
-                names = ", ".join(f"`{name}`" for name in removed[:20])
-                more = " …" if len(removed) > 20 else ""
-                lines = [f"🧹 Removed {len(removed)} alias(es){target_label}: {names}{more}"]
-            else:
-                lines = [f"🧹 Removed {len(removed)} alias(es)."]
-                if departed:
-                    names = ", ".join(f"`{name}`" for name in departed[:20])
-                    more = " …" if len(departed) > 20 else ""
-                    lines.append(f"• Left the server: {names}{more}")
-                if not_players:
-                    names = ", ".join(f"`{name}`" for name in not_players[:20])
-                    more = " …" if len(not_players) > 20 else ""
-                    lines.append(f"• Not on a team (visitor/staff-only): {names}{more}")
-            lines.append("They were also cleared from active war missing/excused lists.")
-            return await ctx.send("\n".join(lines))
+            payload = {
+                "action": "remove",
+                "aliases": [
+                    {"discord_id": str(row["discord_id"]),
+                     "alias_name": str(row["alias_name"])}
+                    for row in planned
+                ],
+            }
+            summary = (f"Remove {len(payload['aliases'])} alias(es){target_label} "
+                       "and clear them from active war lists.")
+            return await approvals.queue_sensitive(
+                ctx, "alias_bulk", payload, summary, _prune_now)
         if not action or not args:
             return await ctx.send(
                 "Usage: `!alias add @user <alias>`, `!alias sync [@role|@user|all]`, `!alias remove <alias>`, `!alias rename <old> <new>`, `!alias list` or `!alias prune [@role|@user]`"

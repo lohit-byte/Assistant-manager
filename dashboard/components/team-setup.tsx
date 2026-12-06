@@ -15,13 +15,16 @@ import {
   Select,
   TextInput,
 } from '@/components/ui'
+import { useGuild } from '@/components/guild-shell'
 import {
   addTeamCaptain,
   createTeam,
   deleteTeam,
   removeTeamCaptain,
+  requestApproval,
   saveTeam,
 } from '@/lib/data'
+import { needsOwnerApproval } from '@/lib/approvals'
 import { createClient } from '@/lib/supabase/client'
 import { effectiveTeamLimit, isPremiumActive, planLabel, teamLimitLabel } from '@/lib/plans'
 import { aliasForDiscordId, isSnowflake, NO_ALIAS_LABEL } from '@/lib/format'
@@ -59,6 +62,16 @@ interface EditorState {
   /** Null while creating a new team. */
   team: Team | null
   draft: TeamDraft
+}
+
+/** Channel/role fields a team edit can change; a non-owner sends only the changed ones. */
+const TEAM_CHANNEL_FIELDS = ['war_channel_id', 'team_role_id', 'race_channel_id', 'race_role_id'] as const
+
+const TEAM_FIELD_LABELS: Record<(typeof TEAM_CHANNEL_FIELDS)[number], string> = {
+  war_channel_id: 'war channel',
+  team_role_id: 'team role',
+  race_channel_id: 'race channel',
+  race_role_id: 'race role',
 }
 
 /** Only validation and write errors stay inline; successes are confirmed with a toast. */
@@ -107,6 +120,7 @@ export function TeamSetup({
   detectedWarChannels,
   onChanged,
 }: TeamSetupProps) {
+  const { access } = useGuild()
   const [server, setServer] = useState<GuildSetupValues>(() => guildSetupValues(guild))
   const [serverErrors, setServerErrors] = useState<GuildSetupErrors>({})
   const [editor, setEditor] = useState<EditorState | null>(null)
@@ -191,6 +205,26 @@ export function TeamSetup({
 
     setBusy('server')
     try {
+      // Non-owner staff queue the channel change for the owner; only the owner's own
+      // click writes the guild row directly (Phase 2 approval queue).
+      if (needsOwnerApproval(access)) {
+        await requestApproval({
+          guildId: String(guild.guild_id),
+          kind: 'change_channels',
+          payload: {
+            maze_channel_id: result.update.maze_channel_id,
+            absence_channel_id: result.update.absence_channel_id,
+          },
+          summary: `Change server channels — maze: ${result.update.maze_channel_id ?? 'not set'}, absence: ${result.update.absence_channel_id ?? 'not set'}.`,
+        })
+        await reload()
+        toast.info(
+          'Channel change sent to the owner',
+          'The channels change only after the owner accepts.',
+        )
+        return
+      }
+
       // One write for the channel fields. The deprecated role ids are carried through
       // unchanged so saving never clears a value the bot no longer reads.
       const { error } = await createClient()
@@ -230,6 +264,41 @@ export function TeamSetup({
       const supabase = createClient()
       const guildId = String(guild.guild_id)
       if (editor.team) {
+        // Editing an existing team: the owner writes directly, everyone else queues a
+        // change_channels request with only the fields that actually changed.
+        if (needsOwnerApproval(access)) {
+          const team = editor.team
+          const before = valuesFromTeam(team)
+          const payload: Record<string, unknown> = { team_id: team.id }
+          if (name !== team.name) payload.name = name
+          for (const field of TEAM_CHANNEL_FIELDS) {
+            const next = values[field].trim()
+            if (next !== before[field].trim()) payload[field] = next || null
+          }
+          const changed = Object.keys(payload).filter((key) => key !== 'team_id')
+          if (changed.length === 0) {
+            setEditor(null)
+            toast.info('Nothing to change', 'Edit the team name or a channel id first.')
+            return
+          }
+          await requestApproval({
+            guildId,
+            kind: 'change_channels',
+            payload,
+            summary: `Change team “${team.name}” — ${changed
+              .map((key) =>
+                key === 'name' ? 'name' : TEAM_FIELD_LABELS[key as (typeof TEAM_CHANNEL_FIELDS)[number]],
+              )
+              .join(', ')} updated.`,
+          })
+          setEditor(null)
+          await reload()
+          toast.info(
+            `Team “${team.name}” change sent to the owner`,
+            'The team changes only after the owner accepts.',
+          )
+          return
+        }
         await saveTeam(supabase, editor.team, { ...values, name })
       } else {
         await createTeam(supabase, guildId, { ...values, name })
@@ -248,9 +317,12 @@ export function TeamSetup({
   }
 
   const removeTeam = async (team: Team) => {
+    const queued = needsOwnerApproval(access)
     if (
       !window.confirm(
-        `Delete “${team.name}”? Its war data is kept — only the team and its captains are removed.`,
+        queued
+          ? `Ask the owner to delete “${team.name}”? Its war data is kept — only the team and its captains are removed, and only after the owner accepts.`
+          : `Delete “${team.name}”? Its war data is kept — only the team and its captains are removed.`,
       )
     ) {
       return
@@ -258,6 +330,21 @@ export function TeamSetup({
     setBusy(`delete-${team.id}`)
     setFeedback(null)
     try {
+      if (queued) {
+        await requestApproval({
+          guildId: String(guild.guild_id),
+          kind: 'delete_team',
+          payload: { team_id: team.id },
+          summary: `Delete team “${team.name}” and its captain slots (war history is kept).`,
+        })
+        setEditor(null)
+        await reload()
+        toast.info(
+          `Delete request for “${team.name}” sent to the owner`,
+          'The team is removed only after the owner accepts.',
+        )
+        return
+      }
       await deleteTeam(createClient(), team.id)
       setEditor(null)
       await reload()

@@ -702,7 +702,84 @@ def _entry_alias_name(entry) -> str:
     return str(entry or "").strip().lower()
 
 
-def prune_departed_aliases(guild_id: int, present_ids, player_ids=None) -> dict:
+def _clean_war_entries(guild_id: int, gone_ids, gone_names) -> None:
+    """Drop players from every active war's missing/absent lists in one guild."""
+    gone_ids = {int(value) for value in gone_ids or [] if value is not None}
+    gone_names = {(str(value) or "").strip().lower()
+                  for value in gone_names or [] if value}
+    if not gone_ids and not gone_names:
+        return
+    try:
+        wars = supabase.table("wars").select(
+            "channel_id, missing_list, absent_list").eq("guild_id", guild_id).eq(
+            "is_active", True).execute()
+    except Exception as e:
+        print(f"War cleanup lookup failed for guild {guild_id}: {e}")
+        return
+
+    def gone(entry):
+        if isinstance(entry, dict) and entry.get("id") is not None:
+            try:
+                if int(entry["id"]) in gone_ids:
+                    return True
+            except (TypeError, ValueError):
+                pass
+        return _entry_alias_name(entry) in gone_names
+
+    for war in wars.data or []:
+        missing = [entry for entry in war.get("missing_list") or [] if not gone(entry)]
+        absent = [entry for entry in war.get("absent_list") or [] if not gone(entry)]
+        if (len(missing) == len(war.get("missing_list") or [])
+                and len(absent) == len(war.get("absent_list") or [])):
+            continue
+        try:
+            supabase.table("wars").update({
+                "missing_list": missing, "absent_list": absent,
+            }).eq("channel_id", war["channel_id"]).eq(
+                "guild_id", guild_id).execute()
+        except Exception as e:
+            print(f"War cleanup write failed for channel {war.get('channel_id')}: {e}")
+
+
+def delete_aliases(guild_id: int, entries) -> int:
+    """Delete exactly these alias rows and clear them from active war lists.
+
+    Used by the alias_bulk approval applier: it performs the same maintenance as
+    the bot's prune path (alias rows plus active war missing/absent lists), one
+    entry at a time so a bad row does not block the rest.
+    """
+    removed_ids, removed_names, removed = set(), set(), 0
+    for entry in entries or []:
+        if not isinstance(entry, dict):
+            continue
+        alias_name = (entry.get("alias_name") or "").strip().lower()
+        if not alias_name:
+            continue
+        query = supabase.table("aliases").delete().eq(
+            "guild_id", guild_id).eq("alias_name", alias_name)
+        if entry.get("discord_id") is not None:
+            try:
+                query = query.eq("discord_id", int(entry["discord_id"]))
+            except (TypeError, ValueError):
+                pass
+        res = query.execute()
+        rows = res.data or []
+        removed += len(rows)
+        for row in rows:
+            if row.get("discord_id") is not None:
+                try:
+                    removed_ids.add(int(row["discord_id"]))
+                except (TypeError, ValueError):
+                    pass
+            if row.get("alias_name"):
+                removed_names.add(str(row["alias_name"]).strip().lower())
+    if removed:
+        _clean_war_entries(guild_id, removed_ids, removed_names)
+    return removed
+
+
+def prune_departed_aliases(guild_id: int, present_ids, player_ids=None,
+                           dry_run: bool = False) -> dict:
     """Delete aliases whose Discord user left the guild or is not a war player.
 
     Also removes those players from the guild's active war missing/absent lists
@@ -715,6 +792,9 @@ def prune_departed_aliases(guild_id: int, present_ids, player_ids=None) -> dict:
     older !alias sync imported. None keeps the legacy departed-only cleanup.
 
     Returns {"removed": [...], "departed": [...], "not_players": [...]}.
+    With 'dry_run' the same rows are returned under "rows" and nothing is
+    deleted or rewritten: the approval queue uses it to show the owner exactly
+    what the staff prune would remove.
     """
     present = {int(member_id) for member_id in present_ids}
     players = None
@@ -740,33 +820,21 @@ def prune_departed_aliases(guild_id: int, present_ids, player_ids=None) -> dict:
             not_players.append(row)
     if not gone:
         return {"removed": [], "departed": [], "not_players": []}
+    if dry_run:
+        return {
+            "removed": [], "departed": [], "not_players": [],
+            "rows": [
+                {"discord_id": row.get("discord_id"),
+                 "alias_name": row.get("alias_name")}
+                for row in gone
+            ],
+        }
     gone_ids = {int(row["discord_id"]) for row in gone if row.get("discord_id") is not None}
     gone_names = {(row.get("alias_name") or "").strip().lower() for row in gone if row.get("alias_name")}
     if gone_ids:
         supabase.table("aliases").delete().eq("guild_id", guild_id).in_(
             "discord_id", sorted(gone_ids)).execute()
-    try:
-        wars = supabase.table("wars").select(
-            "channel_id, missing_list, absent_list").eq("guild_id", guild_id).eq(
-            "is_active", True).execute()
-    except Exception as e:
-        print(f"Departed-alias war cleanup lookup failed: {e}")
-        wars = None
-    def _departed(entry):
-        if isinstance(entry, dict) and entry.get("id") is not None:
-            try:
-                return int(entry["id"]) in gone_ids
-            except (TypeError, ValueError):
-                pass
-        return _entry_alias_name(entry) in gone_names
-    for war in (wars.data or []) if wars else []:
-        missing = [entry for entry in war.get("missing_list") or [] if not _departed(entry)]
-        absent = [entry for entry in war.get("absent_list") or [] if not _departed(entry)]
-        if len(missing) == len(war.get("missing_list") or []) and len(absent) == len(war.get("absent_list") or []):
-            continue
-        supabase.table("wars").update({
-            "missing_list": missing, "absent_list": absent,
-        }).eq("channel_id", war["channel_id"]).eq("guild_id", guild_id).execute()
+    _clean_war_entries(guild_id, gone_ids, gone_names)
 
     def _names(rows):
         return sorted({

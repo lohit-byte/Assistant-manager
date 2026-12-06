@@ -18,6 +18,7 @@ from database import (
 )
 from entitlement import player_url
 from heartbeat import heartbeat_loop
+import approvals
 
 load_dotenv()
 TOKEN = os.getenv("DISCORD_TOKEN")
@@ -74,6 +75,9 @@ class MonsterBot(commands.Bot):
         if self._heartbeat_task is not None:
             self._heartbeat_task.cancel()
             self._heartbeat_task = None
+        for task in getattr(self, "_approval_tasks", None) or []:
+            task.cancel()
+        self._approval_tasks = []
         await super().close()
 
     async def setup_hook(self):
@@ -286,6 +290,21 @@ async def on_ready():
     # again after a reconnect, so only start the writer when no live task exists.
     if bot._heartbeat_task is None or bot._heartbeat_task.done():
         bot._heartbeat_task = bot.loop.create_task(heartbeat_loop(bot, supabase))
+
+    # Owner approval queue: DM the owner about new sensitive actions (30s) and
+    # apply accepted ones through the normal code paths (20s). Started once,
+    # like the other background loops.
+    if getattr(bot, "_approval_tasks", None) is None:
+        bot._approval_tasks = [
+            bot.loop.create_task(approvals.dispatch_loop(bot)),
+            bot.loop.create_task(approvals.apply_loop(bot)),
+        ]
+    # Buttons in owner DMs sent before this restart must keep working; only a
+    # persistent view (custom_ids + no timeout) is dispatched by discord.py.
+    try:
+        await approvals.register_persistent_views(bot)
+    except Exception as e:
+        print(f"❌ Could not register approval buttons: {e}")
 
     print("🚀 Bot is ready.")
 

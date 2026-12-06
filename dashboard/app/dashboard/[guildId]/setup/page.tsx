@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { ArrowLeft, Check, RefreshCw } from 'lucide-react'
 import { useGuild } from '@/components/guild-shell'
 import { FeatureOnlyPanel } from '@/components/staff-only'
+import { ApprovalsPanel } from '@/components/approvals-panel'
 import { StaffAppointments } from '@/components/staff-appointments'
 import { TeamSetup } from '@/components/team-setup'
 import {
@@ -26,6 +27,7 @@ import { createClient } from '@/lib/supabase/client'
 import { effectiveTeamLimit } from '@/lib/plans'
 import { buildSetupSummary } from '@/lib/setup'
 import { canManageStaff } from '@/lib/permissions'
+import { canDecideApprovals } from '@/lib/approvals'
 import type { Alias, TeamCaptain } from '@/lib/types'
 
 /**
@@ -244,6 +246,10 @@ function SetupContent() {
 
             {canManageStaff(access) ? (
               <StaffAppointments guildId={guildId} aliases={aliases} />
+            ) : null}
+
+            {canDecideApprovals(access) ? (
+              <ApprovalsPanel guildId={guildId} aliases={aliases} />
             ) : null}
 
             <TeamSetup

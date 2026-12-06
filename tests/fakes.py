@@ -46,7 +46,7 @@ class FakeDB:
         "guilds", "users", "aliases", "warnings", "war_settings", "wars",
         "maze_events", "maze_schedules", "maze_settings", "maze_pings",
         "player_ping_settings", "teams", "team_captains", "team_players", "war_logs",
-        "war_pings", "guild_staff",
+        "war_pings", "guild_staff", "pending_changes",
     )
 
     def __init__(self):
@@ -170,6 +170,13 @@ class _Query:
                         f'FK violation: {table}.{col}={row[col]} missing in {parent}'
                     )
 
+    def _generated_id(self, row, rows):
+        # pending_changes uses a database identity column; tests need real ids.
+        if self.name == "pending_changes" and row.get("id") is None:
+            row["id"] = max((int(existing.get("id") or 0)
+                             for existing in rows), default=0) + 1
+        return row
+
     def _upsert_one(self, rows, payload):
         conflict = [c.strip() for c in (self.on_conflict or "").split(",") if c.strip()]
         existing = None
@@ -215,12 +222,12 @@ class _Query:
                 out = []
                 for item in self.payload:
                     self._check_fk(item)
-                    row = dict(item)
+                    row = self._generated_id(dict(item), rows)
                     rows.append(row)
                     out.append(dict(row))
                 return _Resp(out)
             self._check_fk(self.payload)
-            row = dict(self.payload)
+            row = self._generated_id(dict(self.payload), rows)
             rows.append(row)
             return _Resp([dict(row)])
 
