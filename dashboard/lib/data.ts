@@ -890,7 +890,7 @@ export async function addTeamCaptain(
   const cleanId = discordId.replace(/\D/g, '')
   if (cleanId.length < 17) throw new Error('Enter a valid Discord user ID (17–20 digits).')
 
-  // A team's captains are its staff; the game allows 1 leader + 3 co-leads, so four.
+  // A team's captains are its staff; the game allows 1 leader + 3 co-leads + 1 helper, so five.
   const existing = await supabase
     .from('team_captains')
     .select('discord_id')

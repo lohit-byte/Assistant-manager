@@ -50,6 +50,8 @@ function compile() {
       '--strict',
       '--esModuleInterop',
       '--skipLibCheck',
+      // lib/plans.ts imports './pricing.ts' with the extension; rewrite it for emit.
+      '--rewriteRelativeImportExtensions',
     ],
     { cwd: ROOT, encoding: 'utf8' },
   )
@@ -319,12 +321,12 @@ check('buildSetupSummary without a plan limit still gives a readable team value'
   return problems
 })
 
-check('captainLimitError caps a team at 4 staff (1 leader + 3 co-leads)', () => {
+check('captainLimitError caps a team at 5 staff (1 leader + 3 co-leads + 1 helper)', () => {
   const problems = []
-  if (MAX_TEAM_CAPTAINS !== 4) problems.push(`MAX_TEAM_CAPTAINS = ${MAX_TEAM_CAPTAINS}, want 4`)
-  const four = ['111111111111111111', '222222222222222222', '333333333333333333', '444444444444444444']
-  if (captainLimitError(four, '555555555555555555') === null) problems.push('a fifth captain was allowed')
-  if (captainLimitError(four.slice(0, 3), '555555555555555555') !== null) problems.push('a fourth captain was refused')
+  if (MAX_TEAM_CAPTAINS !== 5) problems.push(`MAX_TEAM_CAPTAINS = ${MAX_TEAM_CAPTAINS}, want 5`)
+  const five = ['111111111111111111', '222222222222222222', '333333333333333333', '444444444444444444', '555555555555555555']
+  if (captainLimitError(five, '666666666666666666') === null) problems.push('a sixth captain was allowed')
+  if (captainLimitError(five.slice(0, 4), '666666666666666666') !== null) problems.push('a fifth captain was refused')
   if (captainLimitError([], '555555555555555555') !== null) problems.push('the first captain was refused')
   return problems
 })

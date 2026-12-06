@@ -875,7 +875,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'Each team can have up to 4 captains: 1 leader and 3 co-leads. Captains act as staff for their own team only, in the bot and on the dashboard. They cannot open server settings or billing, and they cannot manage another team. Assign captains on the `Server setup` page.',
+            text: 'Each team can have up to 5 captains: 1 leader, 3 co-leads and 1 helper. Every slot is optional, so fill only the ones you use. Captains act as staff for their own team only, in the bot and on the dashboard. They cannot open server settings or billing, and they cannot manage another team. Assign captains on the `Server setup` page.',
           },
         ],
       },
@@ -954,7 +954,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'Create a team, give it a name, paste its team role ID and war channel ID, and save. Then add captains, up to 4 per team. The team role lets the bot check reports in that team war channel even when a player posts from a second account.',
+            text: 'Create a team, give it a name, paste its team role ID and war channel ID, and save. Then add captains, up to 5 per team (1 leader, 3 co-leads and 1 helper; fill only what you need). The team role lets the bot check reports in that team war channel even when a player posts from a second account.',
           },
         ],
       },

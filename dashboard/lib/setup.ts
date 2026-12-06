@@ -57,10 +57,11 @@ export const GUILD_SETUP_LABELS: Record<GuildSetupField, string> = {
 }
 
 /**
- * A team's captains are its staff on the bot. The game allows one alliance leader plus
- * three co-leaders, so four staff per team is the most anybody can actually hold.
+ * A team's captains are its staff on the bot. The game allows one alliance leader, three
+ * co-leaders and one helper, so five staff per team is the most anybody can actually hold.
+ * Every slot is optional: a team can run with fewer captains.
  */
-export const MAX_TEAM_CAPTAINS = 4
+export const MAX_TEAM_CAPTAINS = 5
 
 /**
  * Why adding this player to the team's captains should be refused, or null when it is
@@ -71,7 +72,7 @@ export function captainLimitError(captainIds: string[], discordId: string): stri
   const ids = captainIds.map((id) => String(id).replace(/\D/g, ''))
   if (ids.includes(clean)) return null
   if (ids.length >= MAX_TEAM_CAPTAINS) {
-    return `A team can have up to ${MAX_TEAM_CAPTAINS} staff (1 leader + 3 co-leads). Remove one before adding another.`
+    return `A team can have up to ${MAX_TEAM_CAPTAINS} staff (1 leader, 3 co-leads and 1 helper). Remove one before adding another.`
   }
   return null
 }

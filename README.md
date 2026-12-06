@@ -138,7 +138,7 @@ the pass on every command).
 ### 📊 Web Dashboard
 * **One-stop Overview:** Server settings, teams, captains and the live per-team snapshot on one page.
 * **Server setup page:** staff-only **Manage → Server setup** is the single place to link each subteam’s war channel, name the team, assign its captains, set the **Maze channel** and **Absence channel**, and set the **Leader**, **Helper staff (co-lead)** and **Staff** role IDs the bot treats as staff (the Overview and Settings pages link straight to it).
-* **Teams & Captains:** Link a war channel, name the team, and assign up to **4 captains per team** (1 leader + 3 co-leads, matching the game) who act as staff for that team only (bot commands + dashboard, never settings, billing or other teams).
+* **Teams & Captains:** Link a war channel, name the team, and assign up to **5 captains per team** (1 leader + 3 co-leads + 1 helper, matching the game; every slot is optional) who act as staff for that team only (bot commands + dashboard, never settings, billing or other teams).
 * **Current-war attendance:** every rostered alias with attacks reported vs required —
   Done / Partial / Not reported / Excused — visible to members so the team can chase itself;
   staff can still add or remove missing entries, but never add a player who already reported.

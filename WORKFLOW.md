@@ -68,7 +68,7 @@ There is no dashboard background worker. Dashboard pages read and write the data
 | Guild settings row | Bot on install; dashboard setup/billing; payment webhooks | Server plan, trial/paid dates, team cap, staff roles, maze and absence channels |
 | Guild-members mirror | Bot (5-minute sync and Discord events); dashboard login sync | Who belongs to which server and who is staff — the dashboard's access source |
 | Users and aliases | Dashboard, bot commands | Discord id ↔ in-game alias. The alias table is the membership source for war lists |
-| Teams, team players, team captains | Dashboard and bot team commands | Team war channel, roster, up to four captains (one leader + three co-leads) |
+| Teams, team players, team captains | Dashboard and bot team commands | Team war channel, roster, up to five captains (one leader, three co-leads and one helper; all slots optional) |
 | War settings | Dashboard and bot commands | Required attacks and whether absences are excused; per-team override, server default fallback |
 | War row | Bot during the war; dashboard for attendance actions | One row per war channel: timeline, phase, active flag, missing list, excused list, attack counts, suppressed names, sent reminders, board message |
 | Attack log | Bot | Signed per-report rows: self-reports positive, staff corrections and undo can be negative; the raw trail behind ratings and audit |
@@ -97,7 +97,7 @@ There is no dashboard background worker. Dashboard pages read and write the data
 2. **Bot install creates the server row.** The bot creates a guild row with plan status trial and a trial end date seven days out, mirrors the member list, and starts its background loops. If the row already exists, the original trial dates are kept.
 3. **First dashboard login.** A staff member signs in through the Server door. The chooser checks Discord management rights, the membership sync runs, and staff choose between the server dashboard and the Player Hub.
 4. **Server setup page.** Staff set the Leader role, Helper role, Staff role, Maze channel and Absence channel. These are optional snowflake ids; empty means "not set". Discord owners, Administrators and Manage Server holders are staff even without these roles.
-5. **Create teams.** Each team gets a name, a war channel, an announcement/team role, a required-attack value (1–6) and an excused-absence rule. Up to four captains can be assigned per team. The team cap comes from the plan: trial and Starter = 1 team, Pro = 3, Elite = unlimited.
+5. **Create teams.** Each team gets a name, a war channel, an announcement/team role, a required-attack value (1–6) and an excused-absence rule. Up to five captains can be assigned per team (1 leader, 3 co-leads, 1 helper; none of the slots is mandatory). The team cap comes from the plan: trial and Starter = 1 team, Pro = 3, Elite = unlimited.
 6. **Aliases and roster.** Add each player's alias first; a roster cannot accept a player without an alias. Add players to the team roster, then assign captains.
 7. **First war.** Staff run the war clock in that team's war channel. The war row is created for that channel, and the rest of the lifecycle in section 4.4 begins.
 
