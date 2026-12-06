@@ -56,7 +56,9 @@ import {
   TRIAL_DAYS,
   botInviteUrl,
 } from '@/lib/constants'
-import { getGuild, isAliasMember, listTeamCaptains, listTeams } from '@/lib/data'
+import { getGuild, getGuildAccess, isAliasMember, listTeamCaptains, listTeams } from '@/lib/data'
+import { buildGuildAccess, canUseFeature as featureAllowed, type Feature, type GuildAccess } from '@/lib/permissions'
+import { filterNavGroups, navViewer } from '@/lib/nav-access'
 import { cn, isGuildActive, toDate } from '@/lib/format'
 import type { Guild, Team } from '@/lib/types'
 import { Badge, Button, Card, CardBody, Spinner, buttonClass } from '@/components/ui'
@@ -68,8 +70,15 @@ import CommandPalette from '@/components/command-palette'
 interface GuildContextValue {
   guildId: string
   guild: Guild
-  /** True when the viewer has Discord Manage Server/Administrator here. */
+  /**
+   * Effective access to this server (owner / creator / appointed staff / Discord
+   * Administrator). Null only while it is loading or when the lookup failed.
+   */
+  access: GuildAccess | null
+  /** True when the viewer has any staff capability: owner, creator, appointed or Discord Manage. */
   isStaff: boolean
+  /** Feature check for pages and controls (owner, creator and Discord Manage hold every feature). */
+  canUseFeature(feature: Feature): boolean
   /**
    * True when the viewer can edit nothing (no staff, no captain teams): a premium server's
    * alias member, or a captain of nothing. Captains get write on their own team channels only,
@@ -120,7 +129,7 @@ const NAV_GROUPS = [
         name: 'Server setup',
         segment: '/setup',
         icon: ServerCog,
-        hint: 'Teams, channels and staff roles',
+        hint: 'Teams, channels and staff appointments',
       },
       { name: 'Aliases', segment: '/aliases', icon: Users, hint: 'In-game names to Discord users' },
     ],
@@ -139,13 +148,6 @@ const NAV_GROUPS = [
   },
 ]
 
-// Pages that change server state. Read-only members never see these in the nav and
-// render a "Staff only" panel if they open the URL directly.
-const STAFF_ONLY_SEGMENTS = new Set(['/aliases', '/billing', '/setup', '/race'])
-
-// Captains can only act on their own team's channels. Settings stays available because the
-// appearance preference is personal, not server configuration.
-const CAPTAIN_SEGMENTS = new Set(['', '/war', '/race', '/settings'])
 
 const SIDEBAR_STORAGE_KEY = 'legends-sidebar-collapsed'
 
@@ -202,6 +204,7 @@ export default function GuildShell({
   const { resolved, setTheme } = useTheme()
   const [loading, setLoading] = useState(true)
   const [guild, setGuild] = useState<Guild | null>(null)
+  const [access, setAccess] = useState<GuildAccess | null>(null)
   const [isStaff, setIsStaff] = useState(false)
   const [readOnly, setReadOnly] = useState(false)
   const [teams, setTeams] = useState<Team[]>([])
@@ -223,6 +226,7 @@ export default function GuildShell({
   const load = useCallback(async () => {
     setLoading(true)
     setError(null)
+    setAccess(null)
     setIsStaff(false)
     setReadOnly(false)
     setTeams([])
@@ -260,11 +264,17 @@ export default function GuildShell({
       // The guild row and the team list are independent reads, so fetch them together.
       // Without the row there is no dashboard at all, so the "bot not added" state still
       // wins before we reason about Discord permissions.
-      const [row, teamsResult] = await Promise.all([
+      // The permission API is independent of the guild row, so fetch it with the
+      // other reads. A failure degrades to the Discord-only signals below.
+      const [row, teamsResult, accessResult] = await Promise.all([
         getGuild(supabase, guildId),
         listTeams(supabase, guildId).then(
           (value) => ({ ok: true as const, value }),
           () => ({ ok: false as const, value: [] as Team[] }),
+        ),
+        getGuildAccess(guildId).then(
+          (value) => ({ ok: true as const, value }),
+          () => ({ ok: false as const, value: null as GuildAccess | null }),
         ),
       ])
       if (!row) {
@@ -326,7 +336,31 @@ export default function GuildShell({
       const match = myGuilds.find((item) => item.id === guildId) ?? null
       setDiscordGuild(match)
 
-      if (match?.is_staff) {
+      // Effective access: owner mirror + appointments + the Discord Manage safety
+      // net. When the permission API is unavailable, fall back to the Discord
+      // signal so existing staff are never locked out by a transient failure.
+      const viewerAccess =
+        accessResult.value ??
+        (discordId
+          ? buildGuildAccess({
+              guildId,
+              discordId,
+              ownerDiscordId: null,
+              creatorIds: [],
+              hasDiscordManage: match?.is_staff === true,
+            })
+          : null)
+      setAccess(viewerAccess)
+
+      const hasStaffCapability = Boolean(
+        viewerAccess &&
+          (viewerAccess.isOwner ||
+            viewerAccess.isCreator ||
+            viewerAccess.tier !== null ||
+            viewerAccess.hasDiscordManage),
+      )
+
+      if (hasStaffCapability) {
         enter(true, false)
         return
       }
@@ -531,13 +565,20 @@ export default function GuildShell({
     [captainTeamIds, isStaff, locked, teams],
   )
 
+  const canUseFeature = useCallback(
+    (feature: Feature): boolean => featureAllowed(access, feature),
+    [access],
+  )
+
   const context = useMemo<GuildContextValue | null>(
     () =>
       guild
         ? {
             guildId,
             guild,
+            access,
             isStaff,
+            canUseFeature,
             readOnly,
             locked,
             teams,
@@ -546,7 +587,19 @@ export default function GuildShell({
             refresh,
           }
         : null,
-    [canManageChannel, captainTeamIds, guild, guildId, isStaff, locked, readOnly, refresh, teams],
+    [
+      access,
+      canManageChannel,
+      canUseFeature,
+      captainTeamIds,
+      guild,
+      guildId,
+      isStaff,
+      locked,
+      readOnly,
+      refresh,
+      teams,
+    ],
   )
 
   // Hooks must run on every render, so the palette entries are built before the
@@ -608,17 +661,13 @@ export default function GuildShell({
   const allItems = NAV_GROUPS.flatMap((group) => group.items)
   const activeItem =
     allItems.find((item) => pathname === `/dashboard/${guildId}${item.segment}`) ?? allItems[0]
-  const isCaptain = !context.isStaff && context.captainTeamIds.length > 0
-  // Staff see everything; captains only Overview/War; read-only alias members lose the
-  // staff-only pages but keep their read-only Maze view.
-  const navGroups = context.isStaff
-    ? NAV_GROUPS
-    : NAV_GROUPS.map((group) => ({
-        ...group,
-        items: group.items.filter((item) =>
-          isCaptain ? CAPTAIN_SEGMENTS.has(item.segment) : !STAFF_ONLY_SEGMENTS.has(item.segment),
-        ),
-      })).filter((group) => group.items.length > 0)
+  const isCaptain = context.captainTeamIds.length > 0
+  // Overview, Settings, Billing and Help stay open to every member; every other
+  // page needs its feature. A captain keeps War and Race for their own team.
+  const navGroups = filterNavGroups(
+    NAV_GROUPS,
+    navViewer(context.access, context.captainTeamIds),
+  )
   const initials = userLabel.slice(0, 2).toUpperCase()
   const railWidth = collapsed ? 'lg:w-[64px]' : 'lg:w-[248px]'
   const contentPad = collapsed ? 'lg:pl-[64px]' : 'lg:pl-[248px]'
@@ -913,7 +962,7 @@ export default function GuildShell({
 
             {/* Footer: rarely used links pushed to the bottom, plus the plan nudge. */}
             <div className="border-t border-white/[0.07] p-2.5">
-              {context.isStaff && activeGuild.premium_status !== 'premium' ? (
+              {activeGuild.premium_status !== 'premium' ? (
                 <Link
                   href={`/dashboard/${guildId}/billing`}
                   className={cn(
@@ -1088,14 +1137,12 @@ export default function GuildShell({
                     <p className="mt-0.5 text-[12.5px] leading-5 text-slate-400">
                       The trial has ended. Data is visible, saving is locked and the bot is paused.
                     </p>
-                    {context.isStaff ? (
-                      <Link
-                        href={`/dashboard/${guildId}/billing`}
-                        className="mt-1 inline-block text-[12px] font-medium text-accent-300 hover:text-accent-200"
-                      >
-                        Activate a plan
-                      </Link>
-                    ) : null}
+                    <Link
+                      href={`/dashboard/${guildId}/billing`}
+                      className="mt-1 inline-block text-[12px] font-medium text-accent-300 hover:text-accent-200"
+                    >
+                      Activate a plan
+                    </Link>
                   </div>
                 </div>
               ) : null}

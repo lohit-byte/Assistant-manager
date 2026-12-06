@@ -881,7 +881,7 @@ def test_non_staff_denied_through_async_role_lookup(clean_db):
 
     run(call(Admin.alias_group, admin_cog(), ctx, "list"))
 
-    assert any("Only Admins" in text for text in ctx.texts)
+    assert any("Aliases permission" in text for text in ctx.texts)
 
 
 # --------------------------------------------------- feature: maze alerts
@@ -1040,12 +1040,13 @@ def test_war_missing_add_is_alias_only_and_does_not_ping(clean_db):
     assert all("<@200>" not in (content or "") for content, _embed in ctx.channel.messages)
 
 
-def test_finish_war_pings_staff_roles(clean_db):
+def test_finish_war_falls_back_to_the_team_role_without_staff_roles(clean_db):
+    """Phase 1 dropped the old staff-role ping; the war-end notice pings the team role."""
     db = clean_db
-    db.one("guilds", guild_id=GUILD)["staff_role_id"] = 555
     now = datetime.now(timezone.utc)
-    seed_war(db, war_start=(now - timedelta(hours=49)).isoformat())
-    _bot, _guild, channel = _maze_bot()
+    seed_war(db, war_start=(now - timedelta(hours=49)).isoformat(), team_role_id=555)
+    _bot, guild, channel = _maze_bot()
+    guild.roles.append(FakeRole(555, "Team A"))
 
     run(war_cog().finish_war(CHANNEL, channel))
 
@@ -1551,37 +1552,6 @@ def test_plain_member_is_not_team_staff(clean_db):
     assert run(database.is_team_staff(member, CHANNEL)) is False
 
 
-def test_staff_role_columns_cover_leader_helper_and_staff(clean_db):
-    """Dashboard "Server setup" edits Leader / Helper staff (co-lead) / Staff role ids on
-    guilds. The bot must treat all three as staff, otherwise a role saved in the dashboard
-    would still be denied the bot's staff commands."""
-    db = clean_db
-    db.one("guilds", guild_id=GUILD).update(
-        {"leader_role_id": 111, "colead_role_id": 222, "staff_role_id": 333}
-    )
-    database._role_cache.clear()
-
-    assert database.get_staff_role_ids(GUILD) == {111, 222, 333}
-
-    guild = FakeGuild(GUILD, me=FakeMember(999, "Bot", administrator=False))
-    for member_id, role_id in ((901, 111), (902, 222), (903, 333)):
-        member = FakeMember(member_id, "Tier", administrator=False, guild=guild)
-        member.roles = [FakeRole(role_id)]
-        assert run(database.is_staff_member(member)) is True
-
-    outsider = FakeMember(904, "Outsider", administrator=False, guild=guild)
-    outsider.roles = [FakeRole(444)]
-    assert run(database.is_staff_member(outsider)) is False
-
-
-def test_staff_lookup_tolerates_guilds_without_role_columns(clean_db):
-    """An existing database that predates the role columns returns a row without
-    them; the lookup must yield an empty set instead of raising and denying staff."""
-    database._role_cache.clear()
-
-    assert database.get_staff_role_ids(GUILD) == set()
-
-
 def test_global_staff_is_team_staff_without_any_team(clean_db):
     database._team_cache.clear()
     guild = FakeGuild(GUILD, me=FakeMember(999, "Bot", administrator=False))
@@ -1682,7 +1652,7 @@ def test_alias_rename_requires_guild_staff(clean_db):
     run(call(Admin.alias_group, admin_cog(), ctx, "rename", args="sam sammy"))
 
     assert db.one("aliases", alias_name="sam", guild_id=GUILD) is not None
-    assert any("Only Admins" in text for text in ctx.texts)
+    assert any("Aliases permission" in text for text in ctx.texts)
 
 
 def test_rename_alias_helper_returns_errors_instead_of_raising(clean_db):
@@ -2106,7 +2076,7 @@ def test_plain_member_cannot_run_team_commands(clean_db):
 
     assert [entry["name"] for entry in db.one("wars", channel_id=CHANNEL)["missing_list"]] == [
         "sam", "bob"]
-    assert any("Staff only" in text for text in ctx.texts)
+    assert any("War permission" in text for text in ctx.texts)
 
 
 def test_captain_cannot_manage_another_teams_channel(clean_db):
@@ -2122,7 +2092,7 @@ def test_captain_cannot_manage_another_teams_channel(clean_db):
     run(call(WarTracker.war_group, war_cog(), ctx, "missing", "add", args="sam"))
 
     assert db.one("wars", channel_id=12)["missing_list"] == []
-    assert any("Staff only" in text for text in ctx.texts)
+    assert any("War permission" in text for text in ctx.texts)
 
 
 def test_captain_cannot_issue_warnings(clean_db):
@@ -3163,7 +3133,7 @@ def test_team_captain_can_manage_only_their_own_roster(clean_db):
 
     ctx.sent.clear()
     run(call(Teams.team_group, Teams(FakeBot()), ctx, "add", args=f"{target.mention} B"))
-    assert any("Staff only" in text for text in ctx.texts)
+    assert any("Teams permission" in text for text in ctx.texts)
     assert db.one("team_players", discord_id=200)["team_id"] == 1
 
 

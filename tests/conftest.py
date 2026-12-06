@@ -63,9 +63,15 @@ def clean_db():
     seed_guild()
     try:
         import database
-        database._role_cache.clear()
+        database.clear_guild_staff_cache()
         database._team_cache.clear()
         database._roster_cache.clear()
+    except Exception:
+        pass
+    try:
+        import main as botmain
+        botmain._display_sigs.clear()
+        botmain._member_sigs.clear()
     except Exception:
         pass
     try:

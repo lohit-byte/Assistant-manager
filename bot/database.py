@@ -130,12 +130,15 @@ def prune_absent_guilds(present_ids) -> dict:
     return {"members_purged": purge, "guilds_removed": removed}
 
 
-def set_guild_display(guild_id: int, name: str | None, icon: str | None) -> None:
-    """Cache the Discord server name/icon for the dashboard's token-free server list.
+def set_guild_display(guild_id: int, name: str | None, icon: str | None,
+                      owner_discord_id: int | None = None) -> None:
+    """Cache the Discord server name/icon and mirror its owner id.
 
     The dashboard cannot refresh Discord OAuth provider tokens (Supabase does not), so it
     renders the server picker from these columns instead of /users/@me/guilds. Best effort:
-    a failed write must not take the bot down, and the next pass retries.
+    a failed write must not take the bot down, and the next pass retries. The owner mirror
+    is a separate write, so a database that predates guilds.owner_discord_id still gets the
+    display columns and never fails the sync.
     """
     try:
         supabase.table("guilds").update({"name": name, "icon": icon}).eq(
@@ -143,44 +146,185 @@ def set_guild_display(guild_id: int, name: str | None, icon: str | None) -> None
         ).execute()
     except Exception as exc:
         print(f"Could not cache the display name for guild {guild_id}: {exc!r}")
-
-
-_role_cache = {}
-
-def get_staff_role_ids(guild_id: int) -> set:
-    now = time.time()
-    cached = _role_cache.get(guild_id)
-    if cached and now - cached[0] < 60:
-        return cached[1]
-    ids = set()
+    if owner_discord_id is None:
+        return
     try:
-        # select("*") rather than the three role columns: an existing database that
-        # predates the leader/co-lead roles must still resolve its staff role instead
-        # of failing the whole select and silently denying every role-based staff member.
-        res = supabase.table("guilds").select("*").eq("guild_id", guild_id).limit(1).execute()
-        if not res.data:
-            # A brand-new guild may not have its row yet; do not cache "no staff
-            # roles" for a minute or the first configured staff member is denied.
-            return set()
-        row = res.data[0]
-        for key in ("staff_role_id", "leader_role_id", "colead_role_id"):
-            v = row.get(key)
-            if v:
-                ids.add(int(v))
-    except Exception as e:
-        # Do not cache a failed lookup as "no staff roles" for the next minute.
-        print(f"Role lookup failed: {e}")
-        return set()
-    _role_cache[guild_id] = (now, ids)
+        supabase.table("guilds").update(
+            {"owner_discord_id": int(owner_discord_id)}
+        ).eq("guild_id", int(guild_id)).execute()
+    except Exception as exc:
+        print(f"Could not mirror the owner id for guild {guild_id}: {exc!r}")
+
+
+# ---------------------------------------------------------------------------
+# Permissions: creator / owner / appointed server staff (Phase 1 of the approved
+# owner/staff/team model: docs/design/2026-12-06-owner-staff-permissions.md).
+#
+# Truth for staff and features is Discord + the guild_staff table:
+#   * creator  - Discord ids in CREATOR_DISCORD_IDS (falls back to DEVELOPER_IDS /
+#                DEVELOPER_ID). Owner-level everywhere they are a member.
+#   * owner    - the Discord server owner (guild.owner_id).
+#   * staff    - a guild_staff row appointed by the owner, with feature checkboxes.
+#   * safety net - Discord Administrator / Manage Server always count as staff.
+# The old leader/co-lead/staff role-id model is gone: role ids are never read.
+# ---------------------------------------------------------------------------
+
+# The feature checkboxes a server owner can grant in server setup.
+FEATURES = ("war", "race", "maze", "aliases", "teams", "server_setup")
+FEATURE_LABELS = {
+    "war": "War",
+    "race": "Race",
+    "maze": "Maze",
+    "aliases": "Aliases",
+    "teams": "Teams",
+    "server_setup": "Server setup",
+}
+
+
+def feature_denied(feature: str) -> str:
+    """The one denial message every feature-gated command sends."""
+    label = FEATURE_LABELS.get(str(feature or "").strip().lower(), "staff")
+    return f"❌ You need the {label} permission for this. Ask the server owner."
+
+
+def _id_set(*names: str) -> set[int]:
+    """Parse one or more comma-separated Discord-id env vars into a set."""
+    ids: set[int] = set()
+    for name in names:
+        for part in (os.getenv(name) or "").replace(" ", "").split(","):
+            if part.isdigit():
+                ids.add(int(part))
     return ids
 
-async def is_staff_member(m) -> bool:
-    p = m.guild_permissions
-    if p.administrator or p.manage_guild:
+
+def get_creator_ids() -> set[int]:
+    """The creator tier: server-side CREATOR_DISCORD_IDS, else the developer ids.
+
+    Read on every call so a deployment can change the allowlist without a code
+    change (and so tests can exercise both paths). Empty means nobody.
+    """
+    ids = _id_set("CREATOR_DISCORD_IDS")
+    if not ids:
+        ids = _id_set("DEVELOPER_IDS", "DEVELOPER_ID")
+    return ids
+
+
+def _is_owner(m) -> bool:
+    guild = getattr(m, "guild", None)
+    if guild is None:
+        return False
+    owner_id = getattr(guild, "owner_id", None)
+    if owner_id is None:
+        owner_id = getattr(getattr(guild, "owner", None), "id", None)
+    try:
+        return owner_id is not None and int(owner_id) == int(m.id)
+    except (TypeError, ValueError):
+        return False
+
+
+def _has_discord_manage(m) -> bool:
+    permissions = getattr(m, "guild_permissions", None)
+    return bool(permissions and (permissions.administrator or permissions.manage_guild))
+
+
+_guild_staff_cache = {}
+STAFF_CACHE_SECONDS = 60
+
+
+def clear_guild_staff_cache() -> None:
+    _guild_staff_cache.clear()
+
+
+def get_guild_staff_rows(guild_id: int) -> list[dict]:
+    """The appointed staff rows of one guild, cached for ~60 seconds.
+
+    Fails open to deny: an error (network, or the guild_staff table missing before
+    the migration) logs and returns no rows. A failed lookup is never cached as
+    "no staff" for the next minute, so a first appointment is picked up at once.
+    """
+    now = time.time()
+    cached = _guild_staff_cache.get(guild_id)
+    if cached and now - cached[0] < STAFF_CACHE_SECONDS:
+        return cached[1]
+    try:
+        res = supabase.table("guild_staff").select(
+            "discord_id, tier, features").eq("guild_id", guild_id).execute()
+    except Exception as e:
+        print(f"guild_staff lookup failed for guild {guild_id}: {e}")
+        return []
+    rows = []
+    for row in res.data or []:
+        try:
+            rows.append({
+                "discord_id": int(row["discord_id"]),
+                "tier": row.get("tier"),
+                "features": [str(f) for f in (row.get("features") or [])],
+            })
+        except (KeyError, TypeError, ValueError):
+            continue
+    _guild_staff_cache[guild_id] = (now, rows)
+    return rows
+
+
+def get_guild_staff_row(guild_id: int, discord_id: int):
+    """The appointment row for one member, or None."""
+    for row in get_guild_staff_rows(guild_id):
+        if row["discord_id"] == int(discord_id):
+            return row
+    return None
+
+
+def get_guild_staff_ids(guild_id: int) -> set:
+    """Discord ids of every appointed staff member of a guild."""
+    return {row["discord_id"] for row in get_guild_staff_rows(guild_id)}
+
+
+def is_creator(m) -> bool:
+    try:
+        return int(m.id) in get_creator_ids()
+    except (AttributeError, TypeError, ValueError):
+        return False
+
+
+async def has_feature(m, feature: str) -> bool:
+    """True when the member may use one feature on the current server.
+
+    Features are war, race, maze, aliases, teams and server_setup. Creator, guild
+    owner and Discord Administrator/Manage Server always pass; everyone else needs
+    a guild_staff appointment whose features include it.
+    """
+    feature = str(feature or "").strip().lower()
+    if feature not in FEATURES:
+        return False
+    if is_creator(m) or _is_owner(m):
         return True
-    # Role lookup hits Supabase (cached for 60s): keep it off the event loop.
-    role_ids = await asyncio.to_thread(get_staff_role_ids, m.guild.id)
-    return any(r.id in role_ids for r in m.roles)
+    guild = getattr(m, "guild", None)
+    if guild is None:
+        return False
+    # An appointment is the owner's explicit grant and takes precedence over the
+    # Discord Administrator / Manage Server safety net. (The dashboard mirrors
+    # appointees into guild_members.is_staff, so "Manage Server" cannot be told
+    # apart from an appointment there; both sides apply the same precedence.)
+    row = await asyncio.to_thread(get_guild_staff_row, guild.id, m.id)
+    if row is not None:
+        return feature in row["features"]
+    return _has_discord_manage(m)
+
+
+async def is_staff_member(m) -> bool:
+    """Is this member server staff at all?
+
+    Creator, owner, Discord Administrator/Manage Server, or any guild_staff
+    appointment (whatever features it has). Team captains are not server staff:
+    they are handled separately by is_team_staff.
+    """
+    if is_creator(m) or _is_owner(m) or _has_discord_manage(m):
+        return True
+    guild = getattr(m, "guild", None)
+    if guild is None:
+        return False
+    row = await asyncio.to_thread(get_guild_staff_row, guild.id, m.id)
+    return row is not None
 
 
 _team_cache = {}
@@ -226,9 +370,17 @@ def get_team_captain_map(guild_id: int) -> dict:
     return mapping
 
 
-async def is_team_staff(m, channel_id: int) -> bool:
-    """Staff for one team channel: global staff, or a captain of that team."""
-    if await is_staff_member(m):
+async def is_team_staff(m, channel_id: int, feature: str | None = None) -> bool:
+    """Staff for one team channel: global staff, or a captain of that team.
+
+    With a feature (war/race/teams/...), the global-staff half requires that
+    feature, so an appointment without it does not slip into a team command; the
+    captain half is unchanged (a captain acts on their own team only).
+    """
+    if feature is not None:
+        if await has_feature(m, feature):
+            return True
+    elif await is_staff_member(m):
         return True
     if m.guild is None or channel_id is None:
         return False

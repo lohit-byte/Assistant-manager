@@ -9,8 +9,8 @@ A Discord bot and web dashboard for Monster Legends. Two products, one codebase:
   $2.49/mo or $19/yr (₹99/₹799) to keep it. No server admin needed.
 
 The landing page has **two front doors** (Player login and Server login). After Discord login,
-staff of a bot server choose between the server dashboard and their Player Hub; everyone else
-lands in the Player Hub. The individual trial starts from the **Start my free trial** button on
+the server owner and appointed staff choose between the server dashboard and their Player Hub;
+everyone else lands in the Player Hub. The individual trial starts from the **Start my free trial** button on
 the player page: one click, no card, one trial per Discord id, full access for 14 days, locked on
 day 8 until a pass is paid for.
 
@@ -136,9 +136,10 @@ the pass on every command).
   redirect there.
 
 ### 📊 Web Dashboard
-* **One-stop Overview:** Server settings, teams, captains and the live per-team snapshot on one page.
-* **Server setup page:** staff-only **Manage → Server setup** is the single place to link each subteam’s war channel, name the team, assign its captains, set the **Maze channel** and **Absence channel**, and set the **Leader**, **Helper staff (co-lead)** and **Staff** role IDs the bot treats as staff (the Overview and Settings pages link straight to it).
-* **Teams & Captains:** Link a war channel, name the team, and assign up to **5 captains per team** (1 leader + 3 co-leads + 1 helper, matching the game; every slot is optional) who act as staff for that team only (bot commands + dashboard, never settings, billing or other teams).
+* **One-stop Overview:** Server settings, teams, captains and the live per-team snapshot on one page. Overview, Billing, plan information and Help & Support are open to every member, so any member can start a payment for the owner; paying activates premium only and never grants staff or owner rights.
+* **Owner & staff permissions:** the Discord server owner has every feature on that server, and ownership transfers are picked up automatically. Everyone else gets only the features the owner ticks when appointing staff (Admin defaults to all; Helper to War, Race, Maze and Aliases; Staff to War and Race); Discord Administrator/Manage Server holders keep full access. The creator tier (`CREATOR_DISCORD_IDS`, set on the bot host and Vercel) is owner-level where present and never appears in Server setup or a staff list. Captains are team-scoped; members with an alias are read-only.
+* **Server setup page:** **Manage → Server setup** is the single place to link each subteam’s war channel, name the team, assign its captains, set the **Maze channel** and **Absence channel**, and appoint server staff. Only the owner appoints staff, and only from the server’s alias list (run `!alias sync` in Discord first when it is empty): pick a tier — **Admin**, **Helper** or **Staff** — and tick the features that person may use. Defaults: Admin = War, Race, Maze, Aliases, Teams and Server setup; Helper = War, Race, Maze and Aliases; Staff = War and Race. Appointees are listed with their features; editing and removal are owner-only. The old Leader / Helper / Staff role-ID fields are gone. The Overview and Settings pages link straight to it.
+* **Teams & Captains:** Link a war channel, name the team, and assign up to **5 captain slots per team** (1 lead + 3 co-leads + 1 helper, matching the game; every slot is optional) who act on that team only — war board, attacks, missing/absent, race board and roster, in the bot and on the dashboard — and never on server settings, billing, aliases, maze or another team. The owner assigns them on the team editor.
 * **Current-war attendance:** every rostered alias with attacks reported vs required —
   Done / Partial / Not reported / Excused — visible to members so the team can chase itself;
   staff can still add or remove missing entries, but never add a player who already reported.
@@ -147,9 +148,9 @@ the pass on every command).
   channel ping (works for a finished war too).
 * **Activity Rating:** One war score and grade (A+ … D) per player, visible to members; the raw attack log and undo trail stay staff/captain-only.
 * **Two-door Discord OAuth2 login:** **Player login** goes straight to the Player Hub;
-  **Server login** checks the visitor's Discord roles — staff get a chooser (server dashboard or
-  Player Hub), everyone else is led to the Player Hub instead of a dead end. Server selection
-  still lists every server you administer.
+  **Server login** checks the visitor's access — the server owner and appointed staff get a chooser
+  (server dashboard or Player Hub), everyone else is led to the Player Hub instead of a dead end.
+  Server selection still lists every server you administer.
 * **Light & Dark appearance:** a per-browser Light / Dark / Match device switch under **Settings**, applied before first paint (no flash) and remembered on that device.
 * **In-context help and confirmations:** every staff control explains what it changes, and every successful save, edit or delete shows a success notification so staff can see it worked.
 * **Paywall & Trials:** 7-Day Free Trial system integrated with Cashfree subscriptions.
@@ -193,6 +194,7 @@ Set these as process environment variables (Fly secrets / Wispbyte env) or in a
 | `SUPABASE_URL` | yes | Supabase project URL |
 | `SUPABASE_SECRET_KEY` | yes | Service-role key (server-side only, bypasses RLS) |
 | `DASHBOARD_URL` | optional | Links shown in billing notices and in the DM player surfaces (falls back to `https://drlohithealth.com`) |
+| `CREATOR_DISCORD_IDS` | optional | Comma-separated Discord ids with owner-level access on every server where they are members. Never shown in Server setup or a staff list; the bot falls back to `DEVELOPER_IDS` when unset. Set it on the bot host **and** on Vercel (server-side only). |
 
 ## 🔐 Bot intents and permissions
 
@@ -232,7 +234,10 @@ war/maze pings fail silently; re-invite with that URL after granting the two int
    (`shared/migrations/2026-11-18-war-warning-list.sql`: `warnings.status/source/...`,
    `war_pings.war_start`, `wars.missing_excluded`). `2026-11-17-tenant-rls.sql` (run before the
    2026-11-18 file) replaces the coarse policies with tenant-scoped RLS; the warning-list
-   migration only adds columns/indexes, so it needs no new policies.
+   migration only adds columns/indexes, so it needs no new policies. The phase-1 permission
+   migration (`shared/migrations/2026-12-06T15-30-owner-staff-permissions.sql`) adds
+   `guilds.owner_discord_id` (the Discord owner mirror), the `guild_staff` appointment table and
+   the staff-recognition helper, replacing the old leader/co-lead/staff role columns.
 2. **Player Pass migration detail:** `shared/migrations/2026-11-16-player-modes.sql` creates the
    player tables (`island_events`, `island_schedules`, `player_passes`, `maze_subscriptions`,
    `island_subscriptions`, `player_admins`), the `current_discord_id()` / `is_player_admin()`
@@ -254,12 +259,14 @@ war/maze pings fail silently; re-invite with that URL after granting the two int
    checks, the attack log and Player Pass DMs need the new tables.
 4. **Dashboard:** redeploy (Vercel) with the env vars from `dashboard/.env.example`:
    `NEXT_PUBLIC_SUPABASE_*`, `SUPABASE_SERVICE_ROLE_KEY`, `CASHFREE_*` (server plans and the
-   INR Player Pass checkout) and `PADDLE_*` + `NEXT_PUBLIC_PADDLE_*` (server plans in USD and
-   the USD Player Pass checkout). The
-   Cashfree and Paddle server/client pairs must point at the same environment (both
-   production or both sandbox); team Paddle price ids are production ids in
-   `dashboard/lib/pricing.ts`. Then open **Overview → Setup**, add each team (or import the
-   channels the bot already tracks), assign captains, and save.
+   INR Player Pass checkout), `PADDLE_*` + `NEXT_PUBLIC_PADDLE_*` (server plans in USD and
+   the USD Player Pass checkout) and `CREATOR_DISCORD_IDS` (owner-level ids, server-side only;
+   set the same ids on the bot host). The Cashfree and Paddle server/client pairs must point at
+   the same environment (both production or both sandbox); team Paddle price ids are production
+   ids in `dashboard/lib/pricing.ts`. Apply the phase-1 permission migration first, then run
+   `!alias sync` in the server, open **Overview → Setup**, add each team (or import the channels
+   the bot already tracks), appoint staff under **Server setup → Staff**, assign captains, and
+   save.
 5. **Player Pass operator:** insert one row into `player_admins` with the operator's Discord user
    id (taken from server-side config/env, not hardcoded in the repo), then publish a maze or
    island event from `/operator`. The maze discount ladder itself is shared with the team
@@ -275,8 +282,9 @@ enabled with an `authenticated` policy, so anonymous PostgREST calls cannot read
 identity in `guild_members`, which the bot keeps in sync (and `/api/guild/sync` records on
 first dashboard load), so a signed-in user can no longer reach another guild's rows by crafting
 API calls — including update/delete by a bare row id. Within that guild, writes additionally
-require the identity to be guild staff (Administrator, Manage Server, or the configured
-leader/co-lead/staff role) **and** the server's plan to be active; reads also cover captains.
+require the identity to be guild staff (the Discord server owner, the creator ids, Discord
+Administrator/Manage Server, or an appointed `guild_staff` row) **and** the server's plan to be
+active; per-feature checks then gate individual pages and actions, and reads also cover captains.
 The shared maze calendar and discount ladder are writable only by platform operators
 (`player_admins`), so staff of one server can no longer change every server's schedule.
 Subscription columns (`premium_status`, `plan`, `max_teams`, `premium_ends_at`, `trial_ends_at`,
@@ -289,10 +297,10 @@ replay-safe and the Cashfree handler also enforces a timestamp window and a plan
 Per-team *captain* write scope and the premium read-only UI are still enforced by the UI and the
 bot's service-role code.
 
-**Known follow-ups:** finer-grained staff/captain enforcement inside a guild would move
-dashboard writes behind a server route that verifies Discord permissions before using the
-service role. The trial lock is a UI gate — the bot re-checks the pass before every DM, but RLS
-does not yet enforce pass-active on subscription writes.
+**Known follow-ups:** per-feature staff enforcement is in place, but the owner-approval queue for
+sensitive staff actions and the team-scoped war-end pings are phase 2 and phase 3. The trial lock
+is a UI gate — the bot re-checks the pass before every DM, but RLS does not yet enforce
+pass-active on subscription writes.
 
 ## 🧪 Tests
 The bot tests run fully offline — no Discord/Supabase keys and no network

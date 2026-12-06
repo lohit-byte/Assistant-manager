@@ -66,12 +66,9 @@ type Feedback = { tone: 'red'; text: string } | null
 
 /** Guild-row ids rendered in the text inputs; empty string means "not set". */
 function guildSetupValues(row: Guild): GuildSetupValues {
-  const id = (value: Guild['leader_role_id']) =>
+  const id = (value: Guild['maze_channel_id']) =>
     value !== null && value !== undefined ? String(value) : ''
   return {
-    leader_role_id: id(row.leader_role_id),
-    colead_role_id: id(row.colead_role_id),
-    staff_role_id: id(row.staff_role_id),
     maze_channel_id: id(row.maze_channel_id),
     absence_channel_id: id(row.absence_channel_id),
   }
@@ -98,9 +95,9 @@ function validateChannelId(value: string, label: string): string | null {
 }
 
 /**
- * Staff-only server configuration: the guild-level staff roles, maze and absence channels,
- * plus the teams (one war channel each) and their captains. TeamSetup owns every write; the
- * setup page only loads the extra rows it needs and reloads after each save.
+ * Server configuration (Server setup / Teams feature): the maze and absence channels, plus
+ * the teams (one war channel each) and their captains. TeamSetup owns every write; the setup
+ * page only loads the extra rows it needs and reloads after each save.
  */
 export function TeamSetup({
   guild,
@@ -122,14 +119,7 @@ export function TeamSetup({
   // The parent refreshes the guild row after a save; keep the server fields in sync with it.
   useEffect(() => {
     setServer(guildSetupValues(guild))
-  }, [
-    guild.guild_id,
-    guild.leader_role_id,
-    guild.colead_role_id,
-    guild.staff_role_id,
-    guild.maze_channel_id,
-    guild.absence_channel_id,
-  ])
+  }, [guild.guild_id, guild.maze_channel_id, guild.absence_channel_id])
 
   /** Editing a field clears its inline error; the next save re-validates everything. */
   const updateServer = (field: GuildSetupField, value: string) => {
@@ -201,7 +191,8 @@ export function TeamSetup({
 
     setBusy('server')
     try {
-      // One write for all five fields: the role ids and the channels travel together.
+      // One write for the channel fields. The deprecated role ids are carried through
+      // unchanged so saving never clears a value the bot no longer reads.
       const { error } = await createClient()
         .from('guilds')
         .update(result.update)
@@ -535,59 +526,10 @@ export function TeamSetup({
       <section id="setup-roles" className="scroll-mt-20">
         <Card>
           <CardHeader
-            title="Roles and channels"
-            description="The bot reads these IDs. Empty means not set."
+            title="Channels"
+            description="The bot reads these channel IDs. Empty means not set."
           />
         <CardBody className="space-y-4">
-          <div>
-            <p className="mono-label mb-2">Staff roles</p>
-            <p className="mb-3 text-[11.5px] leading-5 text-slate-500">
-              Who counts as staff, in this order: the server owner, then Administrator or Manage
-              Server (both automatic — no ID needed), then the optional Leader, Helper and Staff
-              roles below. Leave a role empty if you do not use it.
-            </p>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field
-                label={GUILD_SETUP_LABELS.leader_role_id}
-                error={serverErrors.leader_role_id}
-              >
-                <TextInput
-                  value={server.leader_role_id}
-                  onChange={(event) => updateServer('leader_role_id', event.target.value)}
-                  placeholder="Role ID"
-                  inputMode="numeric"
-                  className="data-mono"
-                />
-              </Field>
-              <Field
-                label={`${GUILD_SETUP_LABELS.colead_role_id} (co-lead)`}
-                error={serverErrors.colead_role_id}
-              >
-                <TextInput
-                  value={server.colead_role_id}
-                  onChange={(event) => updateServer('colead_role_id', event.target.value)}
-                  placeholder="Role ID"
-                  inputMode="numeric"
-                  className="data-mono"
-                />
-              </Field>
-              <Field
-                label={GUILD_SETUP_LABELS.staff_role_id}
-                error={serverErrors.staff_role_id}
-              >
-                <TextInput
-                  value={server.staff_role_id}
-                  onChange={(event) => updateServer('staff_role_id', event.target.value)}
-                  placeholder="Role ID"
-                  inputMode="numeric"
-                  className="data-mono"
-                />
-              </Field>
-            </div>
-          </div>
-
-          <Divider />
-
           <div>
             <p className="mono-label mb-2">Channels</p>
             <div className="grid gap-4 sm:grid-cols-2">

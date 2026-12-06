@@ -7,6 +7,14 @@ import {
   type MazeWindow,
 } from './constants'
 import { captainLimitError } from './setup'
+import {
+  parseGuildAccess,
+  parseGuildStaffRow,
+  type Feature,
+  type GuildAccess,
+  type GuildStaffMember,
+  type StaffTier,
+} from './permissions'
 import type {
   Alias,
   Guild,
@@ -2059,4 +2067,106 @@ export async function deleteRaceIgnore(
     .eq('guild_id', guildId)
     .eq('discord_id', discordId)
   throwIfError(error, 'Could not unmute race pings for that player')
+}
+
+/* --------------------------------------------------- permissions and staff */
+
+/**
+ * The permission and staff routes return JSON with an `error` string on failure.
+ * Turn that into a normal Error so the calling page can show it in a toast, the
+ * same way the Supabase mutators above behave.
+ */
+async function requestApiJson(path: string, init?: RequestInit): Promise<unknown> {
+  const response = await fetch(path, { cache: 'no-store', ...init })
+  let payload: unknown = null
+  try {
+    payload = await response.json()
+  } catch {
+    payload = null
+  }
+  if (!response.ok) {
+    const record = recordOf(payload)
+    const message = typeof record?.error === 'string' ? record.error : null
+    if (response.status === 401) {
+      throw new Error(message ?? 'Your session has expired. Reconnect Discord to continue.')
+    }
+    throw new Error(message ?? 'The request failed. Try again in a moment.')
+  }
+  return payload
+}
+
+function recordOf(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' ? (value as Record<string, unknown>) : null
+}
+
+/**
+ * Effective access of the signed-in viewer in one server: owner, creator,
+ * appointed tier/features and the Discord Manage Server safety net.
+ */
+export async function getGuildAccess(guildId: string): Promise<GuildAccess> {
+  const payload = await requestApiJson(
+    '/api/guild/permissions?guildId=' + encodeURIComponent(guildId),
+  )
+  const access = parseGuildAccess(payload)
+  if (!access) {
+    throw new Error('Could not read your permissions for this server. Reload the page and try again.')
+  }
+  return access
+}
+
+/** Every appointed staff member of one server (owner/creator only route). */
+export async function listGuildStaff(guildId: string): Promise<GuildStaffMember[]> {
+  const payload = await requestApiJson('/api/guild/staff?guildId=' + encodeURIComponent(guildId))
+  const rows = recordOf(payload)?.staff
+  if (!Array.isArray(rows)) return []
+  return rows
+    .map((row) => parseGuildStaffRow(row))
+    .filter((member): member is GuildStaffMember => member !== null)
+}
+
+/** Appoint a member from the alias list, or re-save their tier/features. */
+export async function appointGuildStaff(input: {
+  guildId: string
+  aliasName: string
+  tier: StaffTier
+  features: Feature[]
+}): Promise<GuildStaffMember> {
+  const payload = await requestApiJson('/api/guild/staff', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+  const member = parseGuildStaffRow(recordOf(payload)?.member)
+  if (!member) {
+    throw new Error('The appointment was saved, but the response could not be read. Reload the page.')
+  }
+  return member
+}
+
+/** Change the tier/features of an existing appointment. */
+export async function updateGuildStaff(input: {
+  guildId: string
+  discordId: string
+  tier?: StaffTier
+  features?: Feature[]
+}): Promise<GuildStaffMember> {
+  const payload = await requestApiJson('/api/guild/staff', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+  const member = parseGuildStaffRow(recordOf(payload)?.member)
+  if (!member) {
+    throw new Error('The update was saved, but the response could not be read. Reload the page.')
+  }
+  return member
+}
+
+/** Remove one appointment. */
+export async function removeGuildStaff(guildId: string, discordId: string): Promise<void> {
+  await requestApiJson('/api/guild/staff', {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ guildId, discordId }),
+  })
 }

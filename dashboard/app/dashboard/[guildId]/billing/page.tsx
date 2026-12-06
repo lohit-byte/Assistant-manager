@@ -22,7 +22,6 @@ import {
 } from '@/components/ui'
 import { ConfirmDialog, SegmentedControl } from '@/components/overlays'
 import { BreakdownBar } from '@/components/charts'
-import { StaffOnlyPanel } from '@/components/staff-only'
 import { ServerPassCoupons } from '@/components/pass-coupons'
 import { formatDate, toDate } from '@/lib/format'
 import {
@@ -78,8 +77,8 @@ function beforeDate(end: Date, days: number): Date {
 }
 
 export default function BillingPage() {
-  const { isStaff } = useGuild()
-  if (!isStaff) return <StaffOnlyPanel area="Billing" />
+  // Any member may start a payment on the owner's behalf: Billing is never
+  // staff-only and is not gated by a feature checkbox.
   return <BillingContent />
 }
 

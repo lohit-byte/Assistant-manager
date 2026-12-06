@@ -12,7 +12,7 @@ How to trust this document: code and the live database are the source of truth, 
 
 | Surface | Who uses it | How it is reached | What it owns |
 | --- | --- | --- | --- |
-| Discord bot — server commands | Alliance staff, team captains, players | Prefix commands in guild channels (`!`) | Wars, missing/excused lists, warnings, aliases, teams, maze alerts, server plans |
+| Discord bot — server commands | Owner, appointed staff, team captains, players | Prefix commands in guild channels (`!`) | Wars, missing/excused lists, warnings, aliases, teams, maze alerts, server plans |
 | Discord bot — DMs | Any player, including players in no server | Direct message to the bot | Player Pass state, maze DM preferences, island status, onboarding link |
 | Server dashboard | Staff, plus captains for their team's war view | `/dashboard/<guild id>` and its pages | Setup, teams, war attendance/warnings, aliases, maze subscription, billing |
 | Player Hub | Individual players | `/player`, `/player/hub`, `/player/maze`, `/player/islands` | Trial, Player Pass, alert toggles, island plans |
@@ -28,13 +28,17 @@ There is no dashboard background worker. Dashboard pages read and write the data
 
 ### 2.1 Discord-side actors
 
-- **Player** — a Discord account. War tracking requires an **alias**; team-channel reporting also requires membership of that team (role first, roster fallback).
-- **Team captain** — team-scoped staff for their own team's channel: can run war operations there (start/stop the team's war clock, manage that team's missing/excused lists, correct attacks, and use that team's war controls). Captains do **not** get server settings, alias management, warnings, billing, or other teams. The bot's global staff checks still apply where noted.
-- **Server staff** — Discord server owner, Administrator, Manage Server, or a holder of the configured Leader, Helper (co-lead) or Staff role. Staff can manage aliases, manual warnings, server war defaults and the server's maze subscription.
+- **Member** — a Discord account with an **alias**. War tracking requires the alias; team-channel reporting also requires membership of that team (role first, roster fallback). Members get a read-only dashboard and can always open Overview, Billing, plan information and Help & Support.
+- **Server staff** — appointed by the owner on **Dashboard → Server setup → Staff**, picked from the server's alias list (run `!alias sync` first when there are no aliases). Each appointee has one tier (Admin / Helper / Staff) and the features the owner ticks (Admin defaults to all; Helper to War, Race, Maze and Aliases; Staff to War and Race). Appointees get only those features, in the dashboard and the bot. Appointing, editing and removing are owner-only; the creator never appears in the list.
+- **Owner** — the Discord server owner, mirrored to `guilds.owner_discord_id` by the bot on startup, the 5-minute sync and `on_guild_update`, so an ownership transfer is picked up automatically. Every feature on that server: billing, teams, appointments, feature toggles, channels.
+- **Creator** — Discord ids in `CREATOR_DISCORD_IDS` (set on the bot host and on Vercel). Owner-level on every server where they are a member; never listed in Server setup or any staff list; may also hold normally granted access.
+- **Team lead / co-lead / helper** — up to five captain slots per team, assigned by the owner on the team editor. Team-scoped: war board, attacks, missing/absent, race board and roster for that team only. They do **not** get server settings, alias management, maze, billing or other teams. The bot's global staff checks still apply where noted.
 - **Platform operator** — two separate layers exist:
   - Dashboard operator pages: Discord ids in the database allowlist. Only they can publish shared events/ladders and grant/revoke passes by hand.
   - Bot-wide maze administration: ids configured as maze administrators/developers. Only they can edit the shared maze calendar and the shared discount table, from Discord or the operator dashboard.
 - **Developer** — ids configured as developers bypass the server premium gate and may run the force-upgrade command.
+
+Paying for a plan activates premium only: it never grants staff or owner rights and never changes the owner.
 
 ### 2.2 Bot command gates
 
@@ -50,13 +54,14 @@ There is no dashboard background worker. Dashboard pages read and write the data
 - If the lookup itself fails, the command is refused with a "try again in a minute" message; a database outage never silently unlocks a command.
 - If the plan is inactive, the bot replies with a lock message and a link to that server's billing page.
 - Player DM commands are separately gated by the Player Pass. A guild command is never gated by the Player Pass, and a DM command is never gated by a server plan.
+- Server staff commands are further gated by the actor's granted features: the owner, creator and Discord Administrator/Manage Server holders get all features; appointed staff get only their ticked features. Team-scoped commands use the captain slot for that team.
 
 ### 2.3 Dashboard gates
 
 - Discord OAuth is the only login. The callback accepts local paths only and lands the Player door on the player surface and the Server door on the chooser.
-- The chooser reads the visitor's Discord guild list in the browser, records the membership first, then checks whether the visitor can manage any server where the bot is installed. Outcomes: staff (both doors), not staff (Player Hub), or check unavailable (both doors plus a sign-in-again path; never a dead end).
+- The chooser reads the visitor's Discord guild list in the browser, records the membership first, then checks whether the visitor is the owner, creator or appointed staff on any server where the bot is installed. Outcomes: staff access (both doors), no staff access (Player Hub), or check unavailable (both doors plus a sign-in-again path; never a dead end).
 - The middleware requires a signed-in session for dashboard, chooser and operator routes. The Player Hub itself stays public so its sign-in card can render.
-- Server pages then rely on the guild-members mirror: a person is staff in the dashboard only if the bot's member sync marked them staff. The mirror is refreshed immediately on join/leave and on member role/permission changes, including role edits, with the 5-minute loop as a fallback. A first-time staff member is recorded during the login flow so they are not mistaken for a player.
+- Server pages then rely on the guild-members mirror plus the owner mirror and `guild_staff`: a person is staff in the dashboard only if the bot's member sync marked them a member of that server and they are its `owner_discord_id`, an appointed `guild_staff` row, a creator id, or hold Discord Administrator/Manage Server. The mirror is refreshed immediately on join/leave and on member role/permission changes, including role edits, with the 5-minute loop as a fallback. A first-time staff member is recorded during the login flow so they are not mistaken for a player.
 - Database row-level security scopes dashboard reads and staff writes to the caller's servers; the bot uses the service role and bypasses RLS.
 
 ---
@@ -65,10 +70,11 @@ There is no dashboard background worker. Dashboard pages read and write the data
 
 | Object | Written by | Meaning / lifetime |
 | --- | --- | --- |
-| Guild settings row | Bot on install; dashboard setup/billing; payment webhooks | Server plan, trial/paid dates, team cap, staff roles, maze and absence channels |
-| Guild-members mirror | Bot (5-minute sync and Discord events); dashboard login sync | Who belongs to which server and who is staff — the dashboard's access source |
+| Guild settings row | Bot on install; dashboard setup/billing; payment webhooks | Server plan, trial/paid dates, team cap, owner mirror (`owner_discord_id`), maze and absence channels |
+| Staff appointments (`guild_staff`) | Owner through the dashboard (service role); phase-1 migration | One row per appointed staff member: tier and feature checkboxes. Read by the dashboard and bot feature checks |
+| Guild-members mirror | Bot (5-minute sync and Discord events); dashboard login sync | Who belongs to which server; combined with the owner mirror and `guild_staff` it is the dashboard's access source |
 | Users and aliases | Dashboard, bot commands | Discord id ↔ in-game alias. The alias table is the membership source for war lists |
-| Teams, team players, team captains | Dashboard and bot team commands | Team war channel, roster, up to five captains (one leader, three co-leads and one helper; all slots optional) |
+| Teams, team players, team captains | Dashboard and bot team commands | Team war channel, roster, up to five captain slots (one lead, three co-leads and one helper; all slots optional) |
 | War settings | Dashboard and bot commands | Required attacks and whether absences are excused; per-team override, server default fallback |
 | War row | Bot during the war; dashboard for attendance actions | One row per war channel: timeline, phase, active flag, missing list, excused list, attack counts, suppressed names, sent reminders, board message |
 | Attack log | Bot | Signed per-report rows: self-reports positive, staff corrections and undo can be negative; the raw trail behind ratings and audit |
@@ -95,13 +101,13 @@ There is no dashboard background worker. Dashboard pages read and write the data
 
 1. **Invite the bot.** Both privileged intents must be enabled (message content and server members). The invite requests the permissions the bot actually uses; the dashboard's per-server invite pins the guild id so the bot cannot land in the wrong server. A re-invite with fewer permissions makes boards, embeds and pings fail silently.
 2. **Bot install creates the server row.** The bot creates a guild row with plan status trial and a trial end date seven days out, mirrors the member list, and starts its background loops. If the row already exists, the original trial dates are kept.
-3. **First dashboard login.** A staff member signs in through the Server door. The chooser checks Discord management rights, the membership sync runs, and staff choose between the server dashboard and the Player Hub.
-4. **Server setup page.** Staff set the Leader role, Helper role, Staff role, Maze channel and Absence channel. These are optional snowflake ids; empty means "not set". Discord owners, Administrators and Manage Server holders are staff even without these roles.
-5. **Create teams.** Each team gets a name, a war channel, an announcement/team role, a required-attack value (1–6) and an excused-absence rule. Up to five captains can be assigned per team (1 leader, 3 co-leads, 1 helper; none of the slots is mandatory). The team cap comes from the plan: trial and Starter = 1 team, Pro = 3, Elite = unlimited.
+3. **First dashboard login.** The owner signs in through the Server door. The chooser checks owner/creator/appointed-staff access, the membership sync runs, and staff choose between the server dashboard and the Player Hub.
+4. **Server setup page.** Apply the phase-1 migration (`shared/migrations/2026-12-06T15-30-owner-staff-permissions.sql`: owner mirror + `guild_staff`) if it has not run yet. The owner sets the Maze channel and Absence channel, then appoints staff under **Staff**: run `!alias sync` in Discord first when there are no aliases, pick an alias, choose a tier and tick the features. Admins default to every feature, Helpers to War, Race, Maze and Aliases, Staff to War and Race. Appointments are owner-only; the Discord owner, creator ids and Administrator/Manage Server holders keep full access without being listed.
+5. **Create teams.** Each team gets a name, a war channel, an announcement/team role, a required-attack value (1–6) and an excused-absence rule. Up to five captain slots can be assigned per team (1 lead, 3 co-leads, 1 helper; none of the slots is mandatory). The team cap comes from the plan: trial and Starter = 1 team, Pro = 3, Elite = unlimited.
 6. **Aliases and roster.** Add each player's alias first; a roster cannot accept a player without an alias. Add players to the team roster, then assign captains.
 7. **First war.** Staff run the war clock in that team's war channel. The war row is created for that channel, and the rest of the lifecycle in section 4.4 begins.
 
-The setup checklist on the Overview measures: teams, Leader role, Helper role, Staff role, Maze channel, Absence channel. The bot being installed is counted as the base step.
+The setup checklist on the Overview measures: teams, staff appointments, Maze channel, Absence channel. The bot being installed is counted as the base step.
 
 ## 4.2 Player identity, trial and aliases
 
@@ -365,7 +371,7 @@ Expiry is computed from timestamps. There is no background expiry job; the next 
 - **Player maze / islands** — live/predicted maze, discount timeline, island events, target picker, plan builder and correction form.
 - **Server selector** — every server the visitor can manage.
 - **Server Overview** — setup checklist and live per-team snapshot.
-- **Server setup** — the single place for roles, maze channel, absence channel, teams, war channels, captains and per-team rules.
+- **Server setup** — the single place for staff appointments (tier + feature checkboxes, owner only), maze channel, absence channel, teams, war channels, captains and per-team rules.
 - **War** — attendance, warnings, attack log and ratings for the current war; missing add/remove, attack reset, warning issue.
 - **Aliases, Settings, Billing** — alias management, appearance/war defaults, plan and checkout.
 - **Operator** — shared maze calendar, island events/ladders, manual pass grants/revocations, plus a compact bot status row (heartbeat: online/stale, last seen, bot commit against the dashboard commit). Non-allowlisted users get an allowlist card; legacy player-admin URLs redirect here.
@@ -439,7 +445,7 @@ These are current-state facts worth knowing before changing anything:
 - **One war length:** the 48-hour, 24-hour-phase model is hard-coded. There is no configuration for a different war length.
 - **One shared maze:** per-server maze schedules are subscriptions to one shared event; there is no per-server event start or per-server discount table.
 - **Alias prerequisite:** a player without an alias cannot be tracked, warned through the bot, or rostered. This is intentional but is the most common onboarding failure.
-- **Captains are not global staff:** captains cannot manage aliases or manual warnings from the bot unless they also hold a staff role.
+- **Captains are not global staff:** captains act on their own team only and cannot manage aliases or manual warnings unless the owner also appoints them as server staff with the matching feature.
 
 ---
 
@@ -457,7 +463,7 @@ When changing any flow, keep these invariants or update this document deliberate
 8. **Player Pass** — trial is one per Discord id, starts only on an explicit action (button, hub visit, island-plan POST — never a page GET), and needs no card; paid rows grant 30/365 days; the gate re-reads on every DM command; expired and unknown states have different copy.
 9. **Pricing and reversals** — one plan table per product; provider choice follows currency; paid price id is authoritative in the webhook; order claims are idempotent; a refund/chargeback revokes, a cancellation keeps the paid period, and an expiry reminder is sent once per pass.
 10. **Islands** — the ladder is operator-owned; the plan is recomputed server-side; saving bumps the revision and restarts pings; a correction rebuilds from the player's entered progress.
-11. **Access** — dashboard staff comes from the guild-members mirror; bot staff comes from Discord permissions plus configured roles; captains are team-scoped; operators are allowlisted.
+11. **Access** — dashboard access comes from the guild-members mirror plus the owner mirror, `guild_staff` appointments and the creator ids; features are enforced per appointment; Discord Administrator/Manage Server holders keep full access; captains are team-scoped; operators are allowlisted.
 12. **Deployment** — only necessary files; local tests and build; apply pending migrations (`shared/apply-migrations.sh`); push `main`; verify the dashboard health commit and schema version; restart the bot; verify the ready line and the bot heartbeat commit; re-check the chain.
 
 ---
@@ -506,8 +512,8 @@ When changing any flow, keep these invariants or update this document deliberate
 
 Runtime configuration (names only):
 
-- Bot: Discord token, Supabase URL, Supabase service-role key, dashboard URL, developer ids, maze administrator ids, optional bot-commit override (`BOT_COMMIT_SHA`/`GIT_COMMIT`).
-- Dashboard: public Supabase URL/key, service-role key, Paddle keys/price ids/environment, Paddle webhook secret, Cashfree app id/secret/environment, site URL.
+- Bot: Discord token, Supabase URL, Supabase service-role key, dashboard URL, developer ids, maze administrator ids, `CREATOR_DISCORD_IDS` (falls back to developer ids), optional bot-commit override (`BOT_COMMIT_SHA`/`GIT_COMMIT`).
+- Dashboard: public Supabase URL/key, service-role key, `CREATOR_DISCORD_IDS`, Paddle keys/price ids/environment, Paddle webhook secret, Cashfree app id/secret/environment, site URL.
 - Secrets live in the host environment, never in the repository.
 
 Deployment order:

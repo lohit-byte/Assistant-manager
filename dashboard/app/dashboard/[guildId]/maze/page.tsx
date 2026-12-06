@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react'
 import { useGuild } from '@/components/guild-shell'
-import { StaffOnlyPanel } from '@/components/staff-only'
+import { FeatureOnlyPanel } from '@/components/staff-only'
 import { Wheel } from '@/components/wheel-picker'
 import {
   Alert,
@@ -175,7 +175,7 @@ function rowStateLabel(row: ScheduleRow, now: Date): string {
 }
 
 export default function MazePage() {
-  const { guildId, guild, isStaff } = useGuild()
+  const { guildId, guild, canUseFeature } = useGuild()
   const toast = useToast()
   const now = useNow(30_000)
 
@@ -694,11 +694,11 @@ export default function MazePage() {
     )
   }
 
-  if (!isStaff) {
+  if (!canUseFeature('maze')) {
     return (
       <div>
         <PageHeader title="Maze" description="Shared maze schedule and discount pings" />
-        <StaffOnlyPanel area="Maze alerts" />
+        <FeatureOnlyPanel features={['maze']} />
       </div>
     )
   }

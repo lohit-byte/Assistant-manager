@@ -6,24 +6,19 @@ import { isSnowflake } from './format'
  * no React) so `scripts/check-setup.cjs` can compile and assert it offline, the same way
  * `scripts/check-rating.cjs` checks `lib/rating.ts`.
  *
- * The guild row stores five optional snowflakes the bot reads:
- *   leader_role_id / colead_role_id / staff_role_id  -> bot/database.py get_staff_role_ids
- *   maze_channel_id                                  -> maze discount pings
- *   absence_channel_id                               -> absence posts with date ranges
+ * The guild row stores two optional channel snowflakes the bot reads:
+ *   maze_channel_id     -> maze discount pings
+ *   absence_channel_id  -> absence posts with date ranges
  * Empty means "not set", never the string `''`.
+ *
+ * Staff is no longer configured with role ids: the approved owner/staff model
+ * (docs/design/2026-12-06-owner-staff-permissions.md) appoints people from the
+ * alias list into `guild_staff` with per-feature checkboxes. See lib/permissions.ts.
  */
 
-export type GuildSetupField =
-  | 'leader_role_id'
-  | 'colead_role_id'
-  | 'staff_role_id'
-  | 'maze_channel_id'
-  | 'absence_channel_id'
+export type GuildSetupField = 'maze_channel_id' | 'absence_channel_id'
 
 export interface GuildSetupValues {
-  leader_role_id: string
-  colead_role_id: string
-  staff_role_id: string
   maze_channel_id: string
   absence_channel_id: string
 }
@@ -40,18 +35,9 @@ export interface GuildSetupValidation {
   update: GuildSetupUpdate
 }
 
-export const GUILD_SETUP_FIELDS: GuildSetupField[] = [
-  'leader_role_id',
-  'colead_role_id',
-  'staff_role_id',
-  'maze_channel_id',
-  'absence_channel_id',
-]
+export const GUILD_SETUP_FIELDS: GuildSetupField[] = ['maze_channel_id', 'absence_channel_id']
 
 export const GUILD_SETUP_LABELS: Record<GuildSetupField, string> = {
-  leader_role_id: 'Leader role ID',
-  colead_role_id: 'Helper staff role ID',
-  staff_role_id: 'Staff role ID',
   maze_channel_id: 'Maze channel ID',
   absence_channel_id: 'Absence channel ID',
 }
@@ -95,7 +81,7 @@ export interface ParsedId {
 export function parseDiscordId(
   value: string | number | null | undefined,
   label: string,
-  kind: 'role' | 'channel' = 'role',
+  kind: 'role' | 'channel' = 'channel',
 ): ParsedId {
   const clean = normalizeId(value)
   if (clean === null) return { ok: true, value: null, error: null }
@@ -107,13 +93,6 @@ export function parseDiscordId(
     }
   }
   return { ok: true, value: clean, error: null }
-}
-
-export function parseRoleId(
-  value: string | number | null | undefined,
-  label = 'Role ID',
-): ParsedId {
-  return parseDiscordId(value, label, 'role')
 }
 
 export function parseChannelId(
@@ -130,18 +109,12 @@ export function parseChannelId(
 export function validateGuildSetup(values: GuildSetupValues): GuildSetupValidation {
   const errors: GuildSetupErrors = {}
   const update: GuildSetupUpdate = {
-    leader_role_id: null,
-    colead_role_id: null,
-    staff_role_id: null,
     maze_channel_id: null,
     absence_channel_id: null,
   }
 
   for (const field of GUILD_SETUP_FIELDS) {
-    const parsed =
-      field === 'maze_channel_id' || field === 'absence_channel_id'
-        ? parseChannelId(values[field], GUILD_SETUP_LABELS[field])
-        : parseRoleId(values[field], GUILD_SETUP_LABELS[field])
+    const parsed = parseChannelId(values[field], GUILD_SETUP_LABELS[field])
     update[field] = parsed.value
     if (!parsed.ok) errors[field] = parsed.error ?? 'Check this ID.'
   }
@@ -176,9 +149,6 @@ export interface SetupSummary {
 export interface SetupSummaryInput {
   teamCount: number
   maxTeams?: number | null
-  leaderRoleId?: string | number | null
-  coleadRoleId?: string | number | null
-  staffRoleId?: string | number | null
   mazeChannelId?: string | number | null
   absenceChannelId?: string | number | null
 }
@@ -199,24 +169,6 @@ export function buildSetupSummary(input: SetupSummaryInput): SetupSummary {
         ? `${teamCount} of ${teamLimitText}`
         : `${teamCount} ${teamCount === 1 ? 'team' : 'teams'}`,
       configured: teamCount > 0,
-    },
-    {
-      key: 'leader_role_id',
-      label: 'Leader role (optional)',
-      value: normalizeId(input.leaderRoleId) ? 'Set' : 'Not set',
-      configured: Boolean(normalizeId(input.leaderRoleId)),
-    },
-    {
-      key: 'colead_role_id',
-      label: 'Helper role (optional)',
-      value: normalizeId(input.coleadRoleId) ? 'Set' : 'Not set',
-      configured: Boolean(normalizeId(input.coleadRoleId)),
-    },
-    {
-      key: 'staff_role_id',
-      label: 'Staff role (optional)',
-      value: normalizeId(input.staffRoleId) ? 'Set' : 'Not set',
-      configured: Boolean(normalizeId(input.staffRoleId)),
     },
     {
       key: 'maze_channel_id',

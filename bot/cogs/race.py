@@ -21,6 +21,8 @@ from discord.ext import commands, tasks
 from database import (
     supabase,
     check_premium_status,
+    feature_denied,
+    has_feature,
     is_staff_member,
     is_team_staff,
     get_team_by_channel,
@@ -655,11 +657,11 @@ class RaceTracker(commands.Cog):
             return False
         if staff:
             try:
-                allowed = await is_team_staff(ctx.author, ctx.channel.id)
+                allowed = await is_team_staff(ctx.author, ctx.channel.id, "race")
             except Exception:
                 allowed = False
             if not allowed:
-                await ctx.send("\u274c Staff only.")
+                await ctx.send(feature_denied("race"))
                 return False
         return True
 
@@ -1287,11 +1289,12 @@ class RaceTracker(commands.Cog):
             return await ctx.send("\u2139\ufe0f No race is set up in this channel yet.")
         holder = state_value(state, "ofa_holder_id")
         try:
-            is_staff = await is_staff_member(ctx.author)
+            is_staff = await has_feature(ctx.author, "race")
         except Exception:
             is_staff = False
         if not is_staff and str(holder) != str(ctx.author.id):
-            return await ctx.send("\u274c Only staff or the OFA holder can mark it done.")
+            return await ctx.send(
+                "\u274c Only race staff or the OFA holder can mark it done.")
         await save_race_state(ctx.guild.id, ctx.channel.id, {"ofa_done": True})
         return await self._say(ctx, "\u2705 OFA marked done for this node.", feed=True)
 

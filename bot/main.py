@@ -10,7 +10,8 @@ from database import (
     supabase,
     get_or_create_guild,
     check_premium_status,
-    get_staff_role_ids,
+    get_creator_ids,
+    get_guild_staff_ids,
     replace_guild_members,
     set_guild_display,
     prune_absent_guilds,
@@ -95,23 +96,29 @@ bot.remove_command("help")
 # The dashboard talks to Postgres as the signed-in user, so the database must
 # know which servers that user belongs to. ``guild_members`` is that list; the
 # bot mirrors it from Discord (the dashboard's /api/guild/sync route also records
-# the caller, so access works before the first bot sync). Staff = Administrator /
-# Manage Server / the configured leader, co-lead or staff role.
+# the caller, so access works before the first bot sync). Staff = creator, the
+# server owner, Discord Administrator / Manage Server, or an appointed guild_staff
+# member (Phase 1 owner/staff model).
 _member_sigs: dict[int, tuple] = {}
 MEMBER_SYNC_SECONDS = 300
 # Stale-server sweep: startup, every guild removal, and this slow loop (6 h).
 GUILD_RECONCILE_SECONDS = 6 * 60 * 60
 
 
-def _member_rows(guild, staff_role_ids: set) -> list[dict]:
+def _member_rows(guild) -> list[dict]:
+    """The guild_members rows: every member plus whether they are server staff."""
+    staff_ids = get_guild_staff_ids(guild.id)
+    creator_ids = get_creator_ids()
+    owner_id = getattr(guild, "owner_id", None)
     rows = []
     for member in guild.members:
         permissions = member.guild_permissions
         is_staff = bool(
-            member.id == guild.owner_id
+            member.id in creator_ids
+            or (owner_id is not None and member.id == owner_id)
             or permissions.administrator
             or permissions.manage_guild
-            or any(role.id in staff_role_ids for role in member.roles)
+            or member.id in staff_ids
         )
         rows.append({"guild_id": guild.id, "discord_id": member.id, "is_staff": is_staff})
     return rows
@@ -121,18 +128,19 @@ _display_sigs: dict[int, tuple] = {}
 
 
 async def sync_guild_display(guild) -> None:
-    """Mirror the Discord server name/icon the dashboard needs to render the picker.
+    """Mirror the Discord server name/icon and owner id for the dashboard.
 
-    Cheap on repeat calls: nothing is written unless the name or icon changed. The
-    dashboard reads these columns through the service role, so it never has to hold a
-    Discord provider token (Supabase does not refresh those).
+    The dashboard renders the server picker from these columns (it never holds a
+    Discord provider token) and treats guilds.owner_discord_id as the owner mirror.
+    Cheap on repeat calls: nothing is written unless name, icon or owner changed.
     """
     try:
         icon = guild.icon.key if guild.icon else None
-        signature = (guild.name, icon)
+        owner_id = getattr(guild, "owner_id", None)
+        signature = (guild.name, icon, owner_id)
         if _display_sigs.get(guild.id) == signature:
             return
-        await asyncio.to_thread(set_guild_display, guild.id, guild.name, icon)
+        await asyncio.to_thread(set_guild_display, guild.id, guild.name, icon, owner_id)
         _display_sigs[guild.id] = signature
     except Exception as e:
         print(f"❌ Could not cache the display name for guild {guild.id}: {e}")
@@ -147,8 +155,7 @@ async def sync_guild_members(guild, force: bool = False) -> None:
     """
     try:
         await sync_guild_display(guild)
-        role_ids = await asyncio.to_thread(get_staff_role_ids, guild.id)
-        rows = await asyncio.to_thread(_member_rows, guild, role_ids)
+        rows = await asyncio.to_thread(_member_rows, guild)
         signature = tuple((row["discord_id"], row["is_staff"]) for row in rows)
         if not force and _member_sigs.get(guild.id) == signature:
             return

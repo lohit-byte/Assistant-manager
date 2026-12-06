@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react'
 import { useGuild } from '@/components/guild-shell'
+import { FeatureOnlyPanel } from '@/components/staff-only'
 import {
   Alert,
   Badge,
@@ -102,6 +103,15 @@ function hourLabel(hour: number): string {
 }
 
 export default function RacePage() {
+  const { canUseFeature, captainTeamIds } = useGuild()
+  // Owners/staff need the Race feature; a captain keeps their own team's boards.
+  if (!canUseFeature('race') && captainTeamIds.length === 0) {
+    return <FeatureOnlyPanel features={['race']} />
+  }
+  return <RaceContent />
+}
+
+function RaceContent() {
   const { guildId, guild, isStaff, teams, captainTeamIds, locked } = useGuild()
   const toast = useToast()
   const supabase = useMemo(() => createClient(), [])
@@ -544,7 +554,7 @@ export default function RacePage() {
             ) : (
               <EmptyState
                 title="Race is managed by team leads"
-                description="Only server staff and the lead or co-leads of a team can open that team's race board."
+                description="Staff with the Race feature and a team's lead or co-leads can open that team's race board."
               />
             )}
           </CardBody>
@@ -1121,7 +1131,7 @@ export default function RacePage() {
                   </Button>
                   {!isStaff ? (
                     <p className="text-[11.5px] leading-4 text-slate-500">
-                      Only server staff can change the shared node sheet; team leads can load nodes from it.
+                      Staff with the Race feature can change the shared node sheet; team leads can load nodes from it.
                     </p>
                   ) : null}
                 </CardBody>

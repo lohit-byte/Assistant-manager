@@ -14,11 +14,13 @@ from discord.ext import commands
 
 from database import (
     supabase,
+    feature_denied,
     get_player_alias,
     get_player_team,
     get_team_by_name,
     get_team_players_map,
     get_team_roster,
+    has_feature,
     is_staff_member,
     is_team_staff,
     remove_team_player,
@@ -45,12 +47,11 @@ class Teams(commands.Cog):
         self.bot = bot
 
     async def _can_manage(self, ctx, team):
-        if await is_staff_member(ctx.author):
-            return True
+        """Server staff with the Teams feature, or a captain of that team."""
         channel_id = _channel_id(team)
-        if channel_id is None:
-            return False
-        return await is_team_staff(ctx.author, channel_id)
+        if channel_id is not None:
+            return await is_team_staff(ctx.author, channel_id, "teams")
+        return await has_feature(ctx.author, "teams")
 
     @commands.command(name="team")
     @commands.guild_only()
@@ -122,7 +123,7 @@ class Teams(commands.Cog):
         if not team:
             return await ctx.send(f"❌ No team called `{team_name}`.")
         if not await self._can_manage(ctx, team):
-            return await ctx.send("❌ Staff only.")
+            return await ctx.send(feature_denied("teams"))
         roster = await asyncio.to_thread(get_team_roster, ctx.guild.id, team)
         if not roster:
             return await ctx.send(
@@ -167,7 +168,7 @@ class Teams(commands.Cog):
         if not team:
             return await ctx.send(f"❌ No team called `{team_name}`.")
         if not await self._can_manage(ctx, team):
-            return await ctx.send("❌ Staff only.")
+            return await ctx.send(feature_denied("teams"))
         alias = await asyncio.to_thread(get_player_alias, ctx.guild.id, target.id)
         if not alias:
             return await ctx.send(
@@ -189,7 +190,7 @@ class Teams(commands.Cog):
         if not team:
             return await ctx.send(f"ℹ️ **{target.display_name}** is not on a team roster.")
         if not await self._can_manage(ctx, team):
-            return await ctx.send("❌ Staff only.")
+            return await ctx.send(feature_denied("teams"))
         alias = await asyncio.to_thread(get_player_alias, ctx.guild.id, target.id)
         removed = await asyncio.to_thread(
             remove_team_player, ctx.guild.id, team["id"], target.id)

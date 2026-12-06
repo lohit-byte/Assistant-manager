@@ -20,7 +20,8 @@ from datetime import datetime, timedelta, timezone
 import discord
 from discord.ext import commands
 
-from database import check_premium_status, ensure_user, is_staff_member, supabase
+from database import (check_premium_status, ensure_user, feature_denied, has_feature,
+                      is_staff_member, supabase)
 import entitlement
 from maze_timing import (
     MAZE_DURATION,
@@ -1078,12 +1079,12 @@ class MazeTracker(commands.Cog):
             return await self.windows_command(ctx, arg1, arg2)
 
         if action == "start":
-            if not await is_staff_member(ctx.author):
-                return await ctx.send("❌ You must be an Admin or Staff to confirm the maze.")
+            if not await has_feature(ctx.author, "maze"):
+                return await ctx.send(feature_denied("maze"))
             return await self.start_event(ctx, arg1, arg2)
 
-        if not await is_staff_member(ctx.author):
-            return await ctx.send("❌ You must be an Admin or Staff to use Maze commands.")
+        if not await has_feature(ctx.author, "maze"):
+            return await ctx.send(feature_denied("maze"))
 
         if action == "set":
             return await self.set_ping(ctx, arg1, arg2)

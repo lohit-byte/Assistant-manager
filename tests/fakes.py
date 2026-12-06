@@ -46,7 +46,7 @@ class FakeDB:
         "guilds", "users", "aliases", "warnings", "war_settings", "wars",
         "maze_events", "maze_schedules", "maze_settings", "maze_pings",
         "player_ping_settings", "teams", "team_captains", "team_players", "war_logs",
-        "war_pings",
+        "war_pings", "guild_staff",
     )
 
     def __init__(self):
@@ -372,7 +372,10 @@ class FakeGuild:
         self.id = guild_id
         self.name = "Test Guild"
         self.me = me
-        self.owner = FakeMember(1, "Owner", administrator=True, guild=self)
+        # Keep the owner id distinct from the default test author (id 1), so a
+        # plain member is not silently owner-level in permission tests.
+        self.owner = FakeMember(77, "Owner", administrator=True, guild=self)
+        self.icon = None
         self.members = []
         self.text_channels = []
         self.system_channel = None
@@ -381,6 +384,10 @@ class FakeGuild:
         self.chunked = True  # member cache complete, like a chunked real guild
         self.default_role = FakeRole(0, "@everyone")
         self._channels = {}
+
+    @property
+    def owner_id(self):
+        return self.owner.id if self.owner is not None else None
 
     def add_channel(self, channel):
         self._channels[channel.id] = channel

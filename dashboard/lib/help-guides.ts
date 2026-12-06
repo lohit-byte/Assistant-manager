@@ -50,20 +50,21 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'Sign in with Discord. The landing page has two doors. `Server login` checks your roles and opens the server dashboard if you are staff; otherwise it takes you to the Player Hub. `Player login` goes straight to the Player Hub.',
+            text: 'Sign in with Discord. The landing page has two doors. `Server login` checks your access and opens the server dashboard if you are the owner or appointed staff; otherwise it takes you to the Player Hub. `Player login` goes straight to the Player Hub.',
           },
         ],
       },
       {
-        heading: 'First setup for staff',
+        heading: 'First setup for the owner',
         blocks: [
           {
             kind: 'list',
             ordered: true,
             items: [
               'Open `Manage` then `Server setup` and link each team war channel.',
-              'Add the Maze channel, the Absence channel and your staff role IDs.',
+              'Add the Maze channel and the Absence channel.',
               'Create an alias for each player, then add players to a team.',
+              'Appoint server staff under `Server setup` → `Staff`: pick an alias, a tier and the features. Run `!alias sync` in Discord first if the alias list is empty.',
               'Post `!war defence ends 48h` in the team war channel when a war starts.',
             ],
           },
@@ -875,7 +876,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'Each team can have up to 5 captains: 1 leader, 3 co-leads and 1 helper. Every slot is optional, so fill only the ones you use. Captains act as staff for their own team only, in the bot and on the dashboard. They cannot open server settings or billing, and they cannot manage another team. Assign captains on the `Server setup` page.',
+            text: 'Each team has up to 5 captain slots: 1 lead, 3 co-leads and 1 helper. Every slot is optional, so fill only the ones you use. Captains act on their own team only, in the bot and on the dashboard: war board, attacks, missing and absent lists, race board and roster. They cannot open server settings, manage aliases or maze, change billing, or work in another team. The owner assigns captains on the team editor.',
           },
         ],
       },
@@ -907,27 +908,53 @@ export const HELP_GUIDES: HelpGuide[] = [
   },
   {
     slug: 'server-setup',
-    title: 'Server setup: channels and staff roles',
+    title: 'Server setup: channels, staff and appointments',
     category: 'dashboard',
     summary:
-      'Server setup is the single place to link channels, name teams, assign captains and tell the bot which roles count as staff. It is staff-only.',
-    keywords: ['server setup', 'channels', 'staff roles', 'captains', 'role id', 'channel id'],
+      'Server setup is where the owner links channels, names teams, assigns captains and appoints staff with feature checkboxes. Only the owner can appoint; staff need the `Server setup` feature.',
+    keywords: ['server setup', 'channels', 'staff appointments', 'feature checkboxes', 'captains', 'channel id'],
     sections: [
       {
         heading: 'Where it is',
         blocks: [
           {
             kind: 'text',
-            text: '`Manage` then `Server setup` is the single place to link channels, name teams and set the role IDs the bot treats as staff. It is staff-only. The Overview page and the Settings page link straight to it.',
+            text: '`Manage` then `Server setup` is the single place to link channels, name teams, assign captains and appoint staff. The owner sees the whole page; everyone else needs the `Server setup` feature. The Overview page and the Settings page link straight to it.',
           },
         ],
       },
       {
-        heading: 'Staff roles',
+        heading: 'Staff appointments',
         blocks: [
           {
             kind: 'text',
-            text: 'The Discord server owner, `Administrator` and `Manage Guild` always count as staff — nothing to configure. For everyone else, `Server setup` has three optional role IDs: the Leader role, the Helper staff (co-lead) role and the Staff role. Those three fields have no ranking: holders of any of them count as staff, and the names only mirror the game ranks. They exist so you can give someone bot staff powers without handing them Discord `Administrator`. Leave a field empty if you do not use that role. Captains are separate: they are assigned per team on the same page and are scoped to their own team.',
+            text: 'The Discord server owner has every feature on that server, and so do members with Discord `Administrator` or `Manage Server` and the creator ids in `CREATOR_DISCORD_IDS` — nothing to configure for them. For everyone else, the owner appoints server staff here: pick a member from the alias list, choose a tier and tick the features that person may use. Defaults: Admin = every feature; Helper = War, Race, Maze and Aliases; Staff = War and Race. The owner can tick or untick any feature per person. Appointees are listed with their features, and editing or removing an appointment is owner-only. The creator tier never appears here or anywhere in Server setup.',
+          },
+          {
+            kind: 'list',
+            items: [
+              '`War`: war clock, attacks, missing and absent lists, board, warnings, rating.',
+              '`Race`: race nodes, DYP targets and reminder pings.',
+              '`Maze`: maze schedule, discount alerts and test pings.',
+              '`Aliases`: add, remove, sync and prune aliases.',
+              '`Teams`: create, rename and delete teams, rosters and captain slots.',
+              '`Server setup`: channels, staff appointments and this page.',
+            ],
+          },
+          {
+            kind: 'note',
+            tone: 'info',
+            title: 'No aliases yet?',
+            text: 'Appointments are picked from the server alias list. Run `!alias sync` in Discord, then reload `Server setup`.',
+          },
+        ],
+      },
+      {
+        heading: 'What is not a feature',
+        blocks: [
+          {
+            kind: 'text',
+            text: 'Overview, Billing, plan information and Help & Support are open to every member, so any member can start a payment for the owner. Paying activates premium only: it never grants staff or owner rights and never changes the owner.',
           },
         ],
       },
@@ -954,7 +981,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'Create a team, give it a name, paste its team role ID and war channel ID, and save. Then add captains, up to 5 per team (1 leader, 3 co-leads and 1 helper; fill only what you need). The team role lets the bot check reports in that team war channel even when a player posts from a second account.',
+            text: 'Create a team, give it a name, paste its team role ID and war channel ID, and save. Then assign captains on the team editor, up to 5 per team (1 lead, 3 co-leads and 1 helper; fill only what you need). The team role lets the bot check reports in that team war channel even when a player posts from a second account.',
           },
         ],
       },
@@ -963,14 +990,84 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'Role and channel IDs are long numbers. Enable Developer Mode in Discord, then right-click a role or channel and choose `Copy ID`. In the server, `!ids` shows the server, channel and your own ID, `!ids roles` lists role IDs, and `!roles` lists roles with member counts. Save each section separately; the page confirms every save.',
+            text: 'Role and channel IDs are long numbers. Enable Developer Mode in Discord, then right-click a role or channel and choose `Copy ID`. In the server, `!ids` shows the server, channel and your own ID, `!ids roles` lists role IDs, and `!roles` lists roles with member counts. Save each section separately; the page confirms every save. The `Staff` block does not take IDs: appointments are picked from the alias list, so run `!alias sync` first when no aliases exist.',
           },
         ],
       },
     ],
-    related: ['bot-permissions', 'aliases-and-teams', 'pings-not-arriving', 'dashboard-tour'],
+    related: ['bot-permissions', 'aliases-and-teams', 'pings-not-arriving', 'dashboard-tour', 'staff-appointments'],
     links: [{ label: 'Server setup page', href: '/dashboard' }],
     updated: '2026-12-04',
+  },
+  {
+    slug: 'staff-appointments',
+    title: 'Staff appointments and feature checkboxes',
+    category: 'permissions',
+    summary:
+      'How the owner appoints server staff from the alias list, what each tier ticks by default, and what the creator and owner layers can do.',
+    keywords: ['staff', 'appointments', 'permissions', 'feature checkboxes', 'owner', 'creator'],
+    sections: [
+      {
+        heading: 'Who can do what',
+        blocks: [
+          {
+            kind: 'list',
+            items: [
+              'Creator: Discord ids in `CREATOR_DISCORD_IDS` on the bot host and on Vercel. Owner-level on every server where they are a member, and never shown in Server setup or any staff list.',
+              'Owner: the Discord server owner, mirrored to the database automatically, including after an ownership transfer. Every feature on that server: billing, teams, appointments, channels.',
+              'Discord Administrator / Manage Server: every feature, because Discord already grants management rights.',
+              'Server staff: appointed by the owner with a tier and feature checkboxes. Only the ticked features work.',
+              'Team lead / co-lead / helper: up to 5 captain slots per team, assigned by the owner on the team editor. Team only: war board, attacks, missing and absent, race board, roster.',
+              'Member: anyone with an alias. Read-only dashboard.',
+            ],
+          },
+          {
+            kind: 'text',
+            text: 'Paying activates premium only. It never grants staff or owner rights and never changes the owner. Overview, Billing, plan information and Help & Support stay open to every member, so any member can start a payment for the owner.',
+          },
+        ],
+      },
+      {
+        heading: 'Appoint someone',
+        blocks: [
+          {
+            kind: 'list',
+            ordered: true,
+            items: [
+              'Run `!alias sync` in Discord if the server has no aliases yet: appointments are picked from the alias list.',
+              'Open `Manage` then `Server setup` and find the `Staff` block. Only the owner can change it.',
+              'Pick the member by alias, choose `Admin`, `Helper` or `Staff`, and tick the features. Defaults: Admin = all; Helper = War, Race, Maze and Aliases; Staff = War and Race.',
+              'Save. The appointee is listed with their features and can use those features on the dashboard and in the bot.',
+            ],
+          },
+          {
+            kind: 'note',
+            tone: 'info',
+            title: 'Editing and removing',
+            text: 'The owner can change a tier or feature ticks at any time, or remove the appointment. Staff cannot appoint themselves or each other.',
+          },
+        ],
+      },
+      {
+        heading: 'Features',
+        blocks: [
+          {
+            kind: 'list',
+            items: [
+              '`War`: war clock, attacks, missing and absent lists, board, warnings, rating.',
+              '`Race`: race nodes, DYP targets and reminder pings.',
+              '`Maze`: maze schedule, discount alerts and test pings.',
+              '`Aliases`: add, remove, sync and prune aliases.',
+              '`Teams`: create, rename and delete teams, rosters and captain slots.',
+              '`Server setup`: channels, staff appointments and this page.',
+            ],
+          },
+        ],
+      },
+    ],
+    related: ['server-setup', 'account-and-login', 'aliases-and-teams'],
+    links: [{ label: 'Server setup page', href: '/dashboard' }],
+    updated: '2026-12-06',
   },
   {
     slug: 'dashboard-tour',
@@ -1003,7 +1100,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'The War page has the current war clock and live board. The tabs are Attendance, Ratings, Warnings and Log. Attendance is visible to members. Ratings is staff-only. Warnings holds the persistent warning list and the `Issue warning` action. Log is staff-only and holds the raw attack records.',
+            text: 'The War page has the current war clock and live board. The tabs are Attendance, Ratings, Warnings and Log. Attendance is visible to members. Ratings and Log need the `War` feature. Warnings holds the persistent warning list and the `Issue warning` action.',
           },
         ],
       },
@@ -1021,7 +1118,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: '`Server setup` links teams, channels, captains and staff roles. `Aliases` manages in-game names. `Settings` holds the Light / Dark / Match device switch, your account details and the server plan summary. `Billing` holds the plan picker and the current plan state.',
+            text: '`Server setup` links channels, names teams, assigns captains and appoints staff with feature checkboxes. `Aliases` manages in-game names. `Settings` holds the Light / Dark / Match device switch, your account details and the server plan summary. `Billing` holds the plan picker and the current plan state; every member can open it, and the sidebar also links `Help & Support`.',
           },
         ],
       },
@@ -1130,7 +1227,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'Sign in with Discord. The landing page has two doors. `Player login` goes straight to the Player Hub. `Server login` checks your Discord roles: staff see a chooser for the server dashboard or the Player Hub, and everyone else is taken to the Player Hub.',
+            text: 'Sign in with Discord. The landing page has two doors. `Player login` goes straight to the Player Hub. `Server login` checks your access: the owner and appointed staff see a chooser for the server dashboard or the Player Hub, and everyone else is taken to the Player Hub.',
           },
         ],
       },
@@ -1139,7 +1236,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'Staff come from three layers, and they add up. First, Discord permissions: the server owner always counts (Discord treats the owner as having every permission), and so does anyone with `Administrator` or `Manage Guild`. Second, the role IDs in `Server setup`: optionally put the Leader, Helper and Staff rank roles there, and every holder of any of the three becomes staff — the three fields have no ranking and the bot does not tell them apart. Third, captains: assign them per team on the same page; they can run that team only. A player whose alias is on the server but who is in none of those layers gets a read-only dashboard: data is visible, changes are not.',
+            text: 'Access adds up in layers. The creator (Discord ids in `CREATOR_DISCORD_IDS`) is owner-level on every server where they are a member and is never listed in Server setup. The Discord server owner has every feature on that server, and ownership transfers are picked up automatically. Members with Discord `Administrator` or `Manage Server` also get every feature, because Discord already grants them management rights. The owner appoints server staff under `Server setup` → `Staff` with a tier and feature checkboxes; each appointee gets only the ticked features. Team leads, co-leads and helpers are captain slots the owner assigns on the team editor; they act on their own team only. A player whose alias is on the server but who is in none of those layers gets a read-only dashboard: data is visible, changes are not. Paying for a plan is separate: it activates premium and never grants staff rights.',
           },
         ],
       },
@@ -1148,15 +1245,15 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'Discord permissions and bot permissions are separate on purpose. A Discord `Administrator` can delete channels, rename the server and move members around — far more than running the bot needs. So do not hand out Discord `Administrator` just so someone can run wars: put that person\'s alliance rank role ID in `Server setup` instead. They stay a normal Discord member and get full bot staff rights — war controls, aliases, maze, warnings and team management on the dashboard.',
+            text: 'Discord permissions and bot permissions are separate on purpose. A Discord `Administrator` can delete channels, rename the server and move members around — far more than running the bot needs. So do not hand out Discord `Administrator` just so someone can run wars: appoint that person as server staff in `Server setup` instead. They stay a normal Discord member and get only the features the owner ticks — war controls, aliases, maze, teams or server setup, as needed.',
           },
           {
             kind: 'text',
-            text: 'The three role fields are equally powerful. The bot merges the Leader, Helper and Staff IDs into one staff set, so the names never change what someone can do — choose the roles by whose members should be staff, not by rank. Empty fields are normal: if everyone who runs the bot already has Discord admin (owner, `Administrator` or `Manage Guild`), leave all three empty. A new role ID reaches the bot within about a minute; the dashboard follows the bot\'s member mirror, so allow up to five minutes before a newly covered member can open the full dashboard.',
+            text: 'The three tiers are starting points, not ranks: Admin has every feature, Helper has War, Race, Maze and Aliases, Staff has War and Race, and the owner can change any tick afterwards. A new appointment reaches the dashboard on the next request; the bot follows the same owner mirror and staff table, so allow about a minute before the appointee can run the matching bot commands.',
           },
           {
             kind: 'text',
-            text: 'Captains are the team-scoped alternative: up to five per team (1 leader, 3 co-leads, 1 helper — fill only what you use). A captain can start and stop the war board, set attack counts, edit the missing and excused lists and open their team\'s race board, from the bot and the dashboard. A captain cannot open `Server setup`, manage aliases or maze, change billing, or act in another team\'s channel.',
+            text: 'Captains are the team-scoped layer: up to five slots per team (1 lead, 3 co-leads, 1 helper — fill only what you use). A captain can start and stop the war board, set attack counts, edit the missing and excused lists and open their team\'s race board, from the bot and the dashboard. A captain cannot open `Server setup`, manage aliases or maze, change billing, or act in another team\'s channel. The owner assigns captains on the team editor.',
           },
         ],
       },
@@ -1165,7 +1262,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'Two banners explain a limited dashboard. `Read-only` means your alias is on the server and staff manage it. `View only` means the server plan is inactive: data stays visible, saving is locked and the bot is paused. Staff can open `Billing` from the banner to activate a plan.',
+            text: 'Two banners explain a limited dashboard. `Read-only` means your alias is on the server and staff manage it. `View only` means the server plan is inactive: data stays visible, saving is locked and the bot is paused. Any member can open `Billing` from the banner to activate a plan.',
           },
         ],
       },
@@ -1186,7 +1283,7 @@ export const HELP_GUIDES: HelpGuide[] = [
             items: [
               '`Reconnect Discord`: the session expired. Use the button to sign in again.',
               '`Bot not added`: the bot is not in that server. Use `Invite the bot` and pick the server.',
-              '`Access denied`: your Discord account is not staff there.',
+              '`Access denied`: your Discord account is not the owner or appointed staff there.',
             ],
           },
           {

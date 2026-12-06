@@ -92,7 +92,9 @@ def build_overview(is_staff):
     e = _embed(
         "📖 Assistant Manager",
         discord.Color.blurple(),
-        "One page per command group. Open one with `!help <topic>`.",
+        "One page per command group. Open one with `!help <topic>`.\n"
+        "Staff = the server owner plus anyone the owner appoints on the dashboard "
+        "(Server setup → Staff, tier + features). Captains act on their own team only.",
     )
     e.add_field(
         name="🛡️ War",
@@ -325,7 +327,10 @@ def build_topic(topic, is_staff):
                 inline=False,
             )
         else:
-            e.description += "\nStaff manage aliases."
+            e.description += (
+                "\nStaff with the Aliases feature manage aliases. "
+                "The owner appoints staff on the dashboard: Server setup → Staff."
+            )
         return e
 
     if topic in ("warning", "warnings"):
@@ -347,7 +352,11 @@ def build_topic(topic, is_staff):
         return e
 
     if topic in ("ids", "id", "roles", "role"):
-        e = _embed("🪪 IDs & Roles", discord.Color.teal(), "Staff only.")
+        e = _embed(
+            "🪪 IDs & Roles",
+            discord.Color.teal(),
+            "Staff only: the server owner and staff appointed by the owner on the dashboard.",
+        )
         if is_staff:
             e.add_field(
                 name="IDs",

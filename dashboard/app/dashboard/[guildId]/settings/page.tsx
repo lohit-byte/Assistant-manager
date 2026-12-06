@@ -58,7 +58,7 @@ const THEME_ICONS = {
 } as const
 
 export default function SettingsPage() {
-  const { guildId, guild, isStaff, readOnly, captainTeamIds } = useGuild()
+  const { guildId, guild, isStaff, canUseFeature, readOnly, captainTeamIds } = useGuild()
   const { preference, resolved, setTheme } = useTheme()
   const toast = useToast()
   const [tab, setTab] = useState<TabId>('appearance')
@@ -227,7 +227,7 @@ export default function SettingsPage() {
                   <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
                   Switch server
                 </Link>
-                {isStaff ? (
+                {canUseFeature('server_setup') || canUseFeature('teams') ? (
                   <Link href={`/dashboard/${guildId}/setup`} className={buttonClass('secondary', 'sm')}>
                     Server setup
                   </Link>
@@ -245,7 +245,7 @@ export default function SettingsPage() {
       {tab === 'plan' ? (
         <div role="tabpanel" aria-label="Plan">
           <Card>
-            <CardHeader title="Plan" description="One plan covers every staff member in this server" />
+            <CardHeader title="Plan" description="One plan covers every member in this server" />
             <CardBody className="space-y-4">
               <dl className="border-t border-white/[0.07]">
                 <div className="flex items-center justify-between gap-4 border-b border-white/[0.07] py-2.5 text-[12.5px]">
@@ -269,19 +269,14 @@ export default function SettingsPage() {
 
               <Reassurance items={planReassurance} />
 
-              {isStaff ? (
-                <Link
-                  href={`/dashboard/${guildId}/billing`}
-                  className={buttonClass('primary', 'md', 'w-full sm:w-auto')}
-                >
-                  <CreditCard className="h-4 w-4" aria-hidden />
-                  {isPremium ? 'Manage my plan' : trialDaysLeft !== null && !trialEnded ? 'Keep my war board' : 'Restart tracking'}
-                </Link>
-              ) : (
-                <p className="text-[12px] leading-5 text-slate-500">
-                  Only server staff can change the plan for this server.
-                </p>
-              )}
+              {/* Any member may open Billing and start a payment for the owner. */}
+              <Link
+                href={`/dashboard/${guildId}/billing`}
+                className={buttonClass('primary', 'md', 'w-full sm:w-auto')}
+              >
+                <CreditCard className="h-4 w-4" aria-hidden />
+                {isPremium ? 'Manage my plan' : trialDaysLeft !== null && !trialEnded ? 'Keep my war board' : 'Restart tracking'}
+              </Link>
             </CardBody>
           </Card>
         </div>

@@ -23,7 +23,7 @@ import {
   type Column,
 } from '@/components/data-table'
 import { Modal } from '@/components/overlays'
-import { StaffOnlyPanel } from '@/components/staff-only'
+import { FeatureOnlyPanel } from '@/components/staff-only'
 import { addAlias, deleteAlias, listAliases, renameAlias } from '@/lib/data'
 import { createClient } from '@/lib/supabase/client'
 import { isSnowflake } from '@/lib/format'
@@ -31,8 +31,8 @@ import { useToast } from '@/lib/toast'
 import type { Alias } from '@/lib/types'
 
 export default function AliasesPage() {
-  const { isStaff } = useGuild()
-  if (!isStaff) return <StaffOnlyPanel area="Alias management" />
+  const { canUseFeature } = useGuild()
+  if (!canUseFeature('aliases')) return <FeatureOnlyPanel features={['aliases']} />
   return <AliasesContent />
 }
 

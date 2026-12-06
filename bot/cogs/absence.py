@@ -36,9 +36,10 @@ from absence_logic import (
 )
 from database import (
     check_premium_status,
+    feature_denied,
     get_team_by_channel,
     get_team_players,
-    is_staff_member,
+    has_feature,
     supabase,
 )
 
@@ -144,8 +145,8 @@ class AbsenceWatcher(commands.Cog):
     @commands.guild_only()
     async def absence_group(self, ctx, action: str = None, *, args: str = None):
         """Absence settings. Usage: `!absence timezone [zone|off]`."""
-        if not await is_staff_member(ctx.author):
-            return await ctx.send("❌ Staff only.")
+        if not await has_feature(ctx.author, "war"):
+            return await ctx.send(feature_denied("war"))
         action = (action or "").lower()
         if action == "help":
             from cogs.help import build_topic

@@ -75,7 +75,13 @@ async def _is_staff_member(_member):
     return True
 
 
+async def _has_feature(_member, _feature):
+    return True
+
+
 _fake_database.is_staff_member = _is_staff_member
+_fake_database.has_feature = _has_feature
+_fake_database.feature_denied = lambda feature: f"denied: {feature}"
 sys.modules["database"] = _fake_database
 
 from cogs import maze as maze_cog  # noqa: E402  (needs the stub in place first)

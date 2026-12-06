@@ -58,26 +58,27 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Payments are not configured yet.' }, { status: 503 })
     }
 
-    // Same staff authority check as the Cashfree order route: the browser is
-    // never trusted with "which guild am I paying for".
+    // Same membership check as the Cashfree order route: any member may pay for
+    // the server (billing is never staff-only), and the browser is never trusted
+    // with "which guild am I paying for".
     const service = createServiceClient()
     const { data: member, error: memberError } = await service
       .from('guild_members')
-      .select('is_staff')
+      .select('discord_id')
       .eq('guild_id', guildId)
       .eq('discord_id', discordId)
       .maybeSingle()
 
     if (memberError) {
-      console.error('Could not check guild staff for Paddle intent:', memberError.message)
+      console.error('Could not check guild membership for Paddle intent:', memberError.message)
       return NextResponse.json(
         { error: 'Could not verify server access. Try again.' },
         { status: 500 },
       )
     }
-    if (!member?.is_staff) {
+    if (!member) {
       return NextResponse.json(
-        { error: 'You need the Manage Server permission in that server to upgrade it.' },
+        { error: 'You need to be a member of that server to start its payment.' },
         { status: 403 },
       )
     }

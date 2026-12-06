@@ -44,7 +44,7 @@ const TRIAL_DAY_MS = 86_400_000
 type OverviewTab = 'live' | 'schedule' | 'setup'
 
 export default function OverviewPage() {
-  const { guildId, guild, teams, isStaff } = useGuild()
+  const { guildId, guild, teams, isStaff, canUseFeature } = useGuild()
   const toast = useToast()
   const now = useNow()
   const [summary, setSummary] = useState<GuildSummary | null>(null)
@@ -139,12 +139,11 @@ export default function OverviewPage() {
   )
   const liveMoment = currentMazeMoment(moments)
   const nextMoment = liveMoment ?? nextMazeMoment(moments)
+  // Staff are appointed from the alias list now, so the checklist is the two
+  // channels plus the first team.
   const setup = buildSetupSummary({
     teamCount: teams.length,
     maxTeams: effectiveTeamLimit(guild),
-    leaderRoleId: guild.leader_role_id,
-    coleadRoleId: guild.colead_role_id,
-    staffRoleId: guild.staff_role_id,
     mazeChannelId: guild.maze_channel_id,
     absenceChannelId: guild.absence_channel_id,
   })
@@ -170,10 +169,13 @@ export default function OverviewPage() {
       ].join(' · ')
     : `${dateLabel} · no war on the board yet`
 
+  // The setup tab is a shortcut into the gated setup page, so it follows the same
+  // Server setup / Teams rule instead of "any staff capability".
+  const canOpenSetup = canUseFeature('server_setup') || canUseFeature('teams')
   const tabs = [
     { id: 'live', label: 'Live' },
     { id: 'schedule', label: 'Schedule' },
-    ...(isStaff
+    ...(canOpenSetup
       ? [{ id: 'setup', label: 'Setup', count: setup.total - setup.configured || undefined }]
       : []),
   ]
@@ -370,7 +372,7 @@ export default function OverviewPage() {
         </div>
       ) : null}
 
-      {tab === 'setup' && isStaff ? (
+      {tab === 'setup' && canOpenSetup ? (
         <div role="tabpanel" aria-label="Setup" className="mt-3.5">
           <Card className="d2-pad" delay={40}>
             <SectionHead
@@ -438,6 +440,16 @@ export default function OverviewPage() {
                 </li>
               ))}
             </ul>
+            <p className="mt-3 border-t border-white/[0.07] pt-3 text-[12px] leading-5 text-slate-400">
+              Staff access is appointment-based now.{' '}
+              <Link
+                href={`/dashboard/${guildId}/setup#setup-staff`}
+                className="font-medium text-accent-300 hover:text-accent-200"
+              >
+                Appoint staff under Server setup → Staff appointments
+              </Link>
+              . The server owner and platform creators always hold every feature.
+            </p>
           </Card>
         </div>
       ) : null}

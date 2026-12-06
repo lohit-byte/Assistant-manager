@@ -12,6 +12,7 @@ import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { ChevronDown, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { useGuild } from '@/components/guild-shell'
+import { FeatureOnlyPanel } from '@/components/staff-only'
 import { ADD_ALIAS_FIRST_LINE, WarAliasPingButton, WarIssueWarningButton } from '@/components/war-row-actions'
 import {
   Alert,
@@ -229,6 +230,15 @@ type AddResolution =
   | { ok: false; reason: string }
 
 export default function WarPage() {
+  const { canUseFeature, captainTeamIds } = useGuild()
+  // Owners/staff need the War feature; a captain keeps their own team's war board.
+  if (!canUseFeature('war') && captainTeamIds.length === 0) {
+    return <FeatureOnlyPanel features={['war']} />
+  }
+  return <WarContent />
+}
+
+function WarContent() {
   const { guildId, isStaff, teams, canManageChannel } = useGuild()
   const router = useRouter()
   const searchParams = useSearchParams()

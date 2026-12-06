@@ -9,11 +9,12 @@ from collections import defaultdict
 from database import (
     supabase,
     check_premium_status,
+    feature_denied,
+    has_feature,
     is_staff_member,
     is_team_staff,
     ensure_user,
     get_player_alias,
-    get_staff_role_ids,
     get_team_by_channel,
     get_team_players,
     get_team_role_id,
@@ -1218,8 +1219,8 @@ class WarTracker(commands.Cog):
         if action == "check": return await self.war_check(ctx)
         if action == "set":
             if subaction in ("role", "teamrole", "team-role"):
-                if not await is_team_staff(ctx.author, ctx.channel.id):
-                    return await ctx.send("❌ Staff only.")
+                if not await is_team_staff(ctx.author, ctx.channel.id, "war"):
+                    return await ctx.send(feature_denied("war"))
                 return await self.set_team_role(ctx, args)
             team = await asyncio.to_thread(get_team_by_channel, ctx.guild.id, ctx.channel.id)
             usage = "Usage: `!war set attacks <number>`, `!war set exempt on|off` or `!war set role @Role`"
@@ -1232,16 +1233,16 @@ class WarTracker(commands.Cog):
                         f"❌ Required attacks must be between 1 and {MAX_REQUIRED_ATTACKS} "
                         "(a war only allows 6 attacks per player).")
                 if team:
-                    if not await is_team_staff(ctx.author, ctx.channel.id):
-                        return await ctx.send("❌ Team staff only.")
+                    if not await is_team_staff(ctx.author, ctx.channel.id, "war"):
+                        return await ctx.send(feature_denied("war"))
                     await asyncio.to_thread(
                         supabase.table("teams").update({"attacks_required": value})
                         .eq("id", team["id"]).execute)
                     clear_ttl_cache(("settings", ctx.guild.id, ctx.channel.id))
                     return await ctx.send(
                         f"✅ Required attacks for **{team.get('name')}** updated to **{value}**.")
-                if not await is_staff_member(ctx.author):
-                    return await ctx.send("❌ Staff only.")
+                if not await has_feature(ctx.author, "war"):
+                    return await ctx.send(feature_denied("war"))
                 await asyncio.to_thread(
                     supabase.table("war_settings").upsert(
                         {"guild_id": ctx.guild.id, "attacks_required": value},
@@ -1256,8 +1257,8 @@ class WarTracker(commands.Cog):
                     return await ctx.send(usage)
                 enabled = raw in ("on", "true", "yes")
                 if team:
-                    if not await is_team_staff(ctx.author, ctx.channel.id):
-                        return await ctx.send("❌ Team staff only.")
+                    if not await is_team_staff(ctx.author, ctx.channel.id, "war"):
+                        return await ctx.send(feature_denied("war"))
                     await asyncio.to_thread(
                         supabase.table("teams").update({"exempt_absent": enabled})
                         .eq("id", team["id"]).execute)
@@ -1265,8 +1266,8 @@ class WarTracker(commands.Cog):
                     state = "exempt" if enabled else "counted as missing"
                     return await ctx.send(
                         f"✅ Absent players for **{team.get('name')}** are now **{state}**.")
-                if not await is_staff_member(ctx.author):
-                    return await ctx.send("❌ Staff only.")
+                if not await has_feature(ctx.author, "war"):
+                    return await ctx.send(feature_denied("war"))
                 await asyncio.to_thread(
                     supabase.table("war_settings").upsert(
                         {"guild_id": ctx.guild.id, "exempt_absent": enabled},
@@ -1276,13 +1277,13 @@ class WarTracker(commands.Cog):
                 state = "exempt" if enabled else "counted as missing"
                 return await ctx.send(
                     f"✅ Server default: absent players are now **{state}**.")
-            if not await is_staff_member(ctx.author):
-                return await ctx.send("❌ Staff only.")
+            if not await has_feature(ctx.author, "war"):
+                return await ctx.send(feature_denied("war"))
             return await ctx.send(usage)
             
         if action in ("defence", "defense", "attack"):
-            if not await is_team_staff(ctx.author, ctx.channel.id):
-                return await ctx.send("❌ Staff only.")
+            if not await is_team_staff(ctx.author, ctx.channel.id, "war"):
+                return await ctx.send(feature_denied("war"))
             if subaction != "ends" or not args: return await ctx.send(f"Usage: `!war {action} ends <time>`")
             return await self.start_timer(ctx, action, args)
 
@@ -1586,8 +1587,8 @@ class WarTracker(commands.Cog):
 
     async def war_board(self, ctx, subaction):
         """Create/refresh the live board, or stop it with `!war board stop`."""
-        if not await is_team_staff(ctx.author, ctx.channel.id):
-            return await ctx.send("❌ Staff only.")
+        if not await is_team_staff(ctx.author, ctx.channel.id, "war"):
+            return await ctx.send(feature_denied("war"))
         sub = (subaction or "").lower()
         war = await get_war(ctx.channel.id, ctx.guild.id)
         if sub in ("stop", "off", "remove", "delete"):
@@ -2620,26 +2621,14 @@ class WarTracker(commands.Cog):
         return forwarded
 
     async def _send_staff_ping(self, channel, embed, war=None):
-        """Ping the configured staff roles to start the next war.
+        """Announce the war end with the team role (or @here) ping.
 
-        Returns the posted message when there is one, so the caller can append
-        the warning-list result without pinging staff a second time.
+        The old staff-role ping is gone with the role-id model (Phase 1); Phase 3
+        adds the per-team lead/co-lead mention. Returns None; the caller appends the
+        warning-list result to the same announcement.
         """
-        try:
-            role_ids = await asyncio.to_thread(get_staff_role_ids, channel.guild.id)
-        except Exception:
-            role_ids = set()
-        content = " ".join(f"<@&{role_id}>" for role_id in sorted(role_ids))
-        if content:
-            content += " The war has ended — start the next one with `!war defence ends <time>`."
-            try:
-                return await channel.send(
-                    content=content, embed=embed,
-                    allowed_mentions=discord.AllowedMentions(roles=True))
-            except (discord.HTTPException, AttributeError, TypeError):
-                pass
-        # No staff role configured: still an announcement, so fall back to the
-        # channel's team role (or @here when permitted) like other announcements.
+        # Still an announcement, so ping the channel's team role (or @here when
+        # permitted) like other announcements.
         await self._send_ping(
             channel,
             "🏁 **The war has ended!** Staff: start the next war with `!war defence ends <time>`.",
@@ -2735,8 +2724,8 @@ class WarTracker(commands.Cog):
         pings nobody: the counts, missing/excused lists, pending reminder queue
         and live board are wiped so the channel starts clean.
         """
-        if not await is_team_staff(ctx.author, ctx.channel.id):
-            return await ctx.send("❌ Staff only.")
+        if not await is_team_staff(ctx.author, ctx.channel.id, "war"):
+            return await ctx.send(feature_denied("war"))
         war = await get_war(ctx.channel.id, ctx.guild.id)
         if not war:
             return await ctx.send("ℹ️ No war data in this channel.")
@@ -3068,8 +3057,8 @@ class WarTracker(commands.Cog):
         sub = (subaction or "list").lower()
         if sub not in ("list", "add", "remove"):
             return await ctx.send("Usage: `!war missing list`, `!war missing add <alias>` or `!war missing remove <alias>`")
-        if sub != "list" and not await is_team_staff(ctx.author, ctx.channel.id):
-            return await ctx.send("❌ Staff only.")
+        if sub != "list" and not await is_team_staff(ctx.author, ctx.channel.id, "war"):
+            return await ctx.send(feature_denied("war"))
         async with self.locks[ctx.channel.id]:
             war = await get_war(ctx.channel.id, ctx.guild.id)
             if not war:
@@ -3157,8 +3146,8 @@ class WarTracker(commands.Cog):
         sub = (subaction or "list").lower()
         if sub not in ("list", "add", "remove"):
             return await ctx.send("Usage: `!war absent list`, `!war absent add <alias>` or `!war absent remove <alias>`")
-        if sub != "list" and not await is_team_staff(ctx.author, ctx.channel.id):
-            return await ctx.send("❌ Staff only.")
+        if sub != "list" and not await is_team_staff(ctx.author, ctx.channel.id, "war"):
+            return await ctx.send(feature_denied("war"))
         async with self.locks[ctx.channel.id]:
             war = await get_war(ctx.channel.id, ctx.guild.id)
             if not war:
@@ -3214,8 +3203,8 @@ class WarTracker(commands.Cog):
             return await ctx.send(_reply_lines(notes))
 
     async def war_attacks(self, ctx, args):
-        if not await is_team_staff(ctx.author, ctx.channel.id):
-            return await ctx.send("❌ Staff only.")
+        if not await is_team_staff(ctx.author, ctx.channel.id, "war"):
+            return await ctx.send(feature_denied("war"))
         args = (args or "").strip()
         if not args:
             return await ctx.send("Usage: `!war attacks <alias> <count>`")
@@ -3267,8 +3256,8 @@ class WarTracker(commands.Cog):
         await ctx.send(f"✅ `{name}`: {new_count}/{required} attacks.")
 
     async def war_check(self, ctx):
-        if not await is_team_staff(ctx.author, ctx.channel.id):
-            return await ctx.send("❌ Staff only.")
+        if not await is_team_staff(ctx.author, ctx.channel.id, "war"):
+            return await ctx.send(feature_denied("war"))
         war = await get_war(ctx.channel.id, ctx.guild.id)
         if not war:
             return await ctx.send("ℹ️ No war data found.")
@@ -3343,7 +3332,7 @@ class WarTracker(commands.Cog):
         return results[0] if results else None
 
     async def warning_dispatch(self, ctx, action, target, reason):
-        if not await is_staff_member(ctx.author): return await ctx.send("❌ Staff only.")
+        if not await has_feature(ctx.author, "war"): return await ctx.send(feature_denied("war"))
         action = (action or "").lower()
         if action in ("help", ""):
             from cogs.help import build_topic
@@ -3837,7 +3826,7 @@ class WarTracker(commands.Cog):
         if not name: return
         guild = self.bot.get_guild(payload.guild_id)
         reactor = guild.get_member(payload.user_id) if guild else None
-        if not reactor or not await is_team_staff(reactor, payload.channel_id): return
+        if not reactor or not await is_team_staff(reactor, payload.channel_id, "war"): return
         if not await asyncio.to_thread(check_premium_status, guild.id): return
 
         async with self.locks[payload.channel_id]:

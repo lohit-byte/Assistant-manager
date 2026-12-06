@@ -284,7 +284,7 @@ def test_staff_commands_are_denied_for_plain_members(clean_db):
     seed_state(db)
     ctx = race_ctx(author_id=501, administrator=False)
     run(call(RaceTracker.race_group, cog(), ctx, "clear"))
-    assert "Staff only" in ctx.texts[-1]
+    assert "Race permission" in ctx.texts[-1]
     assert db.one("race_state", channel_id=CHANNEL)["ping_enabled"] is True
 
 

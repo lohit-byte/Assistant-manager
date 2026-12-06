@@ -4,6 +4,12 @@ export type PremiumStatus = 'trial' | 'premium' | 'expired'
 
 export interface Guild {
   guild_id: Id
+  /** Discord server owner id, mirrored from Discord (null before the bot's first sync). */
+  owner_discord_id: Id | null
+  /** Discord server name, mirrored by the bot. */
+  name: string | null
+  /** Discord server icon hash, mirrored by the bot. */
+  icon: string | null
   is_blacklisted: boolean | null
   premium_status: PremiumStatus | string | null
   premium_ends_at: string | null
@@ -13,9 +19,14 @@ export interface Guild {
   war_channel_id: Id | null
   maze_channel_id: Id | null
   absence_channel_id: Id | null
-  leader_role_id: Id | null
-  colead_role_id: Id | null
-  staff_role_id: Id | null
+  /**
+   * Legacy role-id columns. Phase 1 of the owner/staff model no longer reads or
+   * writes them (staff is now owner + guild_staff appointments); they are kept
+   * optional until the drop migration removes the columns from the database.
+   */
+  leader_role_id?: Id | null
+  colead_role_id?: Id | null
+  staff_role_id?: Id | null
   member_role_id: Id | null
   max_teams: number | null
   plan: string | null

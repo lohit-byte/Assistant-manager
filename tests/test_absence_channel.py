@@ -571,7 +571,7 @@ def test_the_time_zone_command_is_staff_only(clean_db):
              args="Asia/Kolkata"))
 
     assert db.one("guilds", guild_id=GUILD).get("timezone") is None
-    assert "Staff only" in ctx.texts[-1]
+    assert "War permission" in ctx.texts[-1]
 
 
 # ------------------------------------------------------- database failure paths

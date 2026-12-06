@@ -60,23 +60,25 @@ export async function POST(request: Request) {
       )
     }
 
-    // 3. The caller must be staff of the guild they are paying for. The bot keeps
-    //    guild_members in sync from Discord; /api/guild/sync records the caller.
+    // 3. Any member of the guild may pay for it (owner decision, 2026-12-06:
+    //    billing is never staff- or owner-only, so a member can help the owner
+    //    pay). The bot keeps guild_members in sync from Discord; /api/guild/sync
+    //    records the caller. The browser is never trusted with the guild id.
     const service = createServiceClient()
     const { data: member, error: memberError } = await service
       .from('guild_members')
-      .select('is_staff')
+      .select('discord_id')
       .eq('guild_id', guildId)
       .eq('discord_id', discordId)
       .maybeSingle()
 
     if (memberError) {
-      console.error('Could not check guild staff for checkout:', memberError.message)
+      console.error('Could not check guild membership for checkout:', memberError.message)
       return NextResponse.json({ error: 'Could not verify server access. Try again.' }, { status: 500 })
     }
-    if (!member?.is_staff) {
+    if (!member) {
       return NextResponse.json(
-        { error: 'You need the Manage Server permission in that server to upgrade it.' },
+        { error: 'You need to be a member of that server to start its payment.' },
         { status: 403 },
       )
     }

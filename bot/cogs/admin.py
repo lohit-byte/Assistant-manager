@@ -2,7 +2,8 @@ import shlex
 
 import discord
 from discord.ext import commands
-from database import (supabase, is_staff_member, ensure_user, prune_departed_aliases,
+from database import (supabase, is_staff_member, has_feature, feature_denied,
+                      ensure_user, prune_departed_aliases,
                       rename_alias, sync_member_aliases, get_team_member_scope)
 from alias_logic import player_member_ids
 import asyncio
@@ -55,8 +56,8 @@ class Admin(commands.Cog):
     @commands.guild_only()
     async def alias_group(self, ctx, action: str = None, *, args: str = None):
         """Manage player aliases. Usage: !alias add @user Sam | !alias sync [@role|@user|all] | !alias remove Sam | !alias rename <old> <new> | !alias list | !alias prune [@role|@user]"""
-        if not await is_staff_member(ctx.author):
-            return await ctx.send("❌ Only Admins can manage aliases.")
+        if not await has_feature(ctx.author, "aliases"):
+            return await ctx.send(feature_denied("aliases"))
 
         action = (action or "").lower()
 

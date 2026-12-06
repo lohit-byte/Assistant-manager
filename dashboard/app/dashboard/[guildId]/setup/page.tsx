@@ -4,7 +4,8 @@ import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { ArrowLeft, Check, RefreshCw } from 'lucide-react'
 import { useGuild } from '@/components/guild-shell'
-import { StaffOnlyPanel } from '@/components/staff-only'
+import { FeatureOnlyPanel } from '@/components/staff-only'
+import { StaffAppointments } from '@/components/staff-appointments'
 import { TeamSetup } from '@/components/team-setup'
 import {
   Alert,
@@ -23,26 +24,27 @@ import {
 import { getTeamsOverview } from '@/lib/data'
 import { createClient } from '@/lib/supabase/client'
 import { effectiveTeamLimit } from '@/lib/plans'
-import { buildSetupSummary, GUILD_SETUP_FIELDS } from '@/lib/setup'
+import { buildSetupSummary } from '@/lib/setup'
+import { canManageStaff } from '@/lib/permissions'
 import type { Alias, TeamCaptain } from '@/lib/types'
 
-/** The guild-row snowflakes the bot reads; teams are the extra setup step. */
-const TOTAL_ID_FIELDS = GUILD_SETUP_FIELDS.length
-
 /**
- * Staff-only server setup page: progress at a glance, then a numbered checklist that points
- * at the one form which owns every write. TeamSetup owns team creation, channel linking,
- * captains, roles, the maze channel and the absence channel; this page only loads what it
+ * Server setup page (Server setup OR Teams feature; owner/creator always hold both): progress
+ * at a glance, then a numbered checklist that points at the forms which own every write.
+ * TeamSetup owns team creation, channel linking, captains, the maze channel and the absence
+ * channel; StaffAppointments owns the owner-only staff list. This page only loads what it
  * needs and keeps it fresh.
  */
 export default function SetupPage() {
-  const { isStaff } = useGuild()
-  if (!isStaff) return <StaffOnlyPanel area="Server setup" />
+  const { canUseFeature } = useGuild()
+  if (!canUseFeature('server_setup') && !canUseFeature('teams')) {
+    return <FeatureOnlyPanel features={['server_setup', 'teams']} />
+  }
   return <SetupContent />
 }
 
 function SetupContent() {
-  const { guildId, guild, teams, refresh } = useGuild()
+  const { guildId, guild, access, teams, refresh } = useGuild()
   const [captainsByTeam, setCaptainsByTeam] = useState<Record<number, TeamCaptain[]>>({})
   const [aliases, setAliases] = useState<Alias[]>([])
   const [detectedWarChannels, setDetectedWarChannels] = useState<string[]>([])
@@ -90,16 +92,15 @@ function SetupContent() {
     await load('refresh')
   }, [load, refresh])
 
+  // Staff are appointed below, so the checklist is the two channel ids and the
+  // first team.
   const setup = buildSetupSummary({
     teamCount: teams.length,
     maxTeams: effectiveTeamLimit(guild),
-    leaderRoleId: guild.leader_role_id,
-    coleadRoleId: guild.colead_role_id,
-    staffRoleId: guild.staff_role_id,
     mazeChannelId: guild.maze_channel_id,
     absenceChannelId: guild.absence_channel_id,
   })
-
+  const totalIdFields = setup.tasks.filter((task) => task.key !== 'teams').length
   const remainingFields = setup.tasks.filter(
     (task) => task.key !== 'teams' && !task.configured,
   ).length
@@ -108,7 +109,7 @@ function SetupContent() {
     <div className="max-w-5xl">
       <PageHeader
         title="Server setup"
-        description="Staff roles, war channels and captains for this server"
+        description="Channels, teams, captains and staff appointments for this server"
         actions={
           <>
             <Link href={`/dashboard/${guildId}`} className={buttonClass('ghost', 'sm')}>
@@ -130,7 +131,7 @@ function SetupContent() {
 
       {error ? (
         <Alert tone="amber" className="mb-4" title="Could not load the team snapshot">
-          {error} The role fields still save.
+          {error} The channel fields still save.
         </Alert>
       ) : null}
 
@@ -152,13 +153,13 @@ function SetupContent() {
                 <EffortBadge
                   text={
                     remainingFields === 0
-                      ? `${TOTAL_ID_FIELDS} of ${TOTAL_ID_FIELDS} ID fields set`
-                      : `${remainingFields} of ${TOTAL_ID_FIELDS} ID fields left · one Save`
+                      ? `${totalIdFields} of ${totalIdFields} ID fields set`
+                      : `${remainingFields} of ${totalIdFields} ID fields left · one Save`
                   }
                 />
                 <Reassurance
                   items={[
-                    `One Save writes all ${TOTAL_ID_FIELDS} ID fields`,
+                    `One Save writes all ${totalIdFields} ID fields`,
                     'Team changes save immediately',
                     'Empty means “not set”, not an error',
                   ]}
@@ -171,7 +172,7 @@ function SetupContent() {
               <CardBody className="space-y-2 text-[11.5px] leading-5 text-slate-500">
                 <p>
                   Staff: the server owner, Administrator and Manage Server count automatically,
-                  then the optional Leader, Helper and Staff role IDs.
+                  plus the people appointed with the Staff appointments block below.
                 </p>
                 <p>The maze channel receives discount pings.</p>
                 <p>The absence channel collects date-range absence posts.</p>
@@ -240,6 +241,10 @@ function SetupContent() {
                 })}
               </ol>
             </Card>
+
+            {canManageStaff(access) ? (
+              <StaffAppointments guildId={guildId} aliases={aliases} />
+            ) : null}
 
             <TeamSetup
               guild={guild}
