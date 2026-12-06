@@ -283,7 +283,6 @@ export default function OverviewPage() {
             warPhase={warWindow.phase}
             warStartMs={warStartMs}
             warEndMs={warEndMs}
-            nowMs={now.getTime()}
           />
 
           <div className="mt-3.5 grid grid-cols-1 gap-3.5 lg:grid-cols-2">

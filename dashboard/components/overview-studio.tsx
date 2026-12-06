@@ -13,6 +13,7 @@ import {
   Swords,
 } from 'lucide-react'
 import { RollingClock } from '@/components/rolling-clock'
+import { useNow } from '@/lib/hooks'
 import type { AttendanceRow, AttendanceStatus, AttendanceSummary } from '@/lib/attendance'
 import type { AttackProgress } from '@/lib/overview'
 import type { MazeMoment, WarWindow } from '@/lib/format'
@@ -61,7 +62,6 @@ type Props = {
   warPhase: WarWindow['phase']
   warStartMs: number | null
   warEndMs: number | null
-  nowMs: number
 }
 
 /**
@@ -85,10 +85,12 @@ export function OverviewStudio({
   warPhase,
   warStartMs,
   warEndMs,
-  nowMs,
 }: Props) {
   const [filter, setFilter] = useState<'owing' | 'all' | 'excused'>('owing')
   const [open, setOpen] = useState<string | null>(null)
+  // The page clock only re-renders every 30 s, which made both countdowns jump
+  // and the split-flap reels skip their roll. Tick this card every second.
+  const nowMs = useNow(1_000).getTime()
 
   const warLeftSec =
     warEndMs !== null ? Math.max(0, Math.floor((warEndMs - nowMs) / 1000)) : 0
