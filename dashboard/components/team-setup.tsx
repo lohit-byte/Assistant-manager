@@ -534,10 +534,18 @@ export function TeamSetup({
 
       <section id="setup-roles" className="scroll-mt-20">
         <Card>
-          <CardHeader title="Roles and channels" description="The bot reads these IDs. Empty means not set." />
+          <CardHeader
+            title="Roles and channels"
+            description="The bot reads these IDs. Empty means not set."
+          />
         <CardBody className="space-y-4">
           <div>
             <p className="mono-label mb-2">Staff roles</p>
+            <p className="mb-3 text-[11.5px] leading-5 text-slate-500">
+              Who counts as staff, in this order: the server owner, then Administrator or Manage
+              Server (both automatic — no ID needed), then the optional Leader, Helper and Staff
+              roles below. Leave a role empty if you do not use it.
+            </p>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field
                 label={GUILD_SETUP_LABELS.leader_role_id}

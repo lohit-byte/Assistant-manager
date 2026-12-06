@@ -169,7 +169,10 @@ function SetupContent() {
             <Card>
               <CardHeader title="What the bot reads" />
               <CardBody className="space-y-2 text-[11.5px] leading-5 text-slate-500">
-                <p>Role IDs decide who counts as staff in war lists.</p>
+                <p>
+                  Staff: the server owner, Administrator and Manage Server count automatically,
+                  then the optional Leader, Helper and Staff role IDs.
+                </p>
                 <p>The maze channel receives discount pings.</p>
                 <p>The absence channel collects date-range absence posts.</p>
                 <p>Each team owns one war channel and its captains.</p>

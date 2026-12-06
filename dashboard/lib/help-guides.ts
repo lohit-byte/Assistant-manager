@@ -927,7 +927,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'Discord `Administrator` and `Manage Guild` always count as staff. Below that, the bot uses three role IDs from `Server setup`: the Leader role, the Helper staff (co-lead) role and the Staff role. An empty field means the role is not set. Captains are separate: they are assigned per team on the same page.',
+            text: 'The Discord server owner, `Administrator` and `Manage Guild` always count as staff — nothing to configure. Below that, the bot reads three optional role IDs from `Server setup`, checked in order: the Leader role, the Helper staff (co-lead) role and the Staff role. An empty field means the role is not set. Captains are separate: they are assigned per team on the same page.',
           },
         ],
       },

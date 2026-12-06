@@ -202,19 +202,19 @@ export function buildSetupSummary(input: SetupSummaryInput): SetupSummary {
     },
     {
       key: 'leader_role_id',
-      label: 'Leader role',
+      label: 'Leader role (optional)',
       value: normalizeId(input.leaderRoleId) ? 'Set' : 'Not set',
       configured: Boolean(normalizeId(input.leaderRoleId)),
     },
     {
       key: 'colead_role_id',
-      label: 'Helper role',
+      label: 'Helper role (optional)',
       value: normalizeId(input.coleadRoleId) ? 'Set' : 'Not set',
       configured: Boolean(normalizeId(input.coleadRoleId)),
     },
     {
       key: 'staff_role_id',
-      label: 'Staff role',
+      label: 'Staff role (optional)',
       value: normalizeId(input.staffRoleId) ? 'Set' : 'Not set',
       configured: Boolean(normalizeId(input.staffRoleId)),
     },
