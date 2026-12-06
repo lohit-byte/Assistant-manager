@@ -11,8 +11,8 @@ A Discord bot and web dashboard for Monster Legends. Two products, one codebase:
 The landing page has **two front doors** (Player login and Server login). After Discord login,
 the server owner and appointed staff choose between the server dashboard and their Player Hub;
 everyone else lands in the Player Hub. The individual trial starts from the **Start my free trial** button on
-the player page: one click, no card, one trial per Discord id, full access for 14 days, locked on
-day 8 until a pass is paid for.
+the player page: one click, no card, one trial per Discord id, full access for 14 days,
+then locked until a pass is paid for.
 
 **The bot also works in DMs.** Anyone can message it: first-time players are pointed at the
 dashboard to link their Discord (signing in with the same account lets you start the trial),
@@ -120,10 +120,10 @@ the pass on every command).
   where the trial is started (explicit button), and the page the bot's DM onboarding points at;
   it shows the pass state and links to the hub. `/player/islands/<slug>` sets the target node.
 * **Player Hub** (`/player/hub`): pass card, free-trial countdown, alert toggles, island plan
-  summary and the next pings. After day 8 the hub is locked ("Please subscribe to enable premium
-  features") until a monthly/yearly Player Pass is paid for. The plan picker has the same
-  **INR / USD switch** as server billing: INR opens the Cashfree checkout (₹299/₹2499), USD
-  opens Paddle ($6/$49).
+  summary and the next pings. After the trial the hub is locked ("Please subscribe to enable
+  premium features") until a monthly/yearly Player Pass is paid for. The plan picker has the same
+  **INR / USD switch** as server billing: INR opens the Cashfree checkout (₹99/₹799), USD
+  opens Paddle ($2.49/$19).
 * **Per-player island plans:** the player picks a target node on the island page; the dashboard
   runs an **exact least-gem optimiser** over the captured ladder (drop rates + claim prices) and
   stores the steps. Each ping arrives **2 minutes after** its claim/collect moment and quotes the
@@ -156,7 +156,7 @@ the pass on every command).
   Server selection still lists every server you administer.
 * **Light & Dark appearance:** a per-browser Light / Dark / Match device switch under **Settings**, applied before first paint (no flash) and remembered on that device.
 * **In-context help and confirmations:** every staff control explains what it changes, and every successful save, edit or delete shows a success notification so staff can see it worked.
-* **Paywall & Trials:** 7-Day Free Trial system integrated with Cashfree subscriptions.
+* **Paywall & Trials:** 14-Day Free Trial system integrated with Cashfree and Paddle subscriptions.
 * **Alias Management:** Player self-service alias creation, inline rename (live war lists move with the name), Staff override tables, and member import — `!alias list` flags members who left, `!alias sync` imports team players only (visitors with no team role or roster are skipped, and it refuses rather than importing everyone when no team scope is configured), `!alias sync @role @user` imports exactly the mentioned members, `!alias sync all` imports everyone deliberately, and `!alias prune @role` removes exactly that role's aliases, and `!alias prune` removes aliases of departed members and non-players from the alias list and active war lists.
 * **Local Timezones:** Automatic conversion of Maze discount times to the user's local time.
 

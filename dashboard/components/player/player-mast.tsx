@@ -66,5 +66,5 @@ export const PLAYER_TERMS: Array<{ term: string; value: ReactNode }> = [
       </>
     ),
   },
-  { term: 'Day 8', value: 'paused until you pay' },
+  { term: 'After trial', value: 'paused until you pay' },
 ]

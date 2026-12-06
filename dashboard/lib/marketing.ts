@@ -45,7 +45,7 @@ export const howitworks = {
   title: 'From invite to live tracking',
   steps: [
     { number: '1', title: 'Add bot to Discord', description: 'Invite Legends Assistant to your server in one click.' },
-    { number: '2', title: 'Start your 14-day trial or use Free', description: 'All features unlock immediately. No card required.' },
+    { number: '2', title: 'Start your 14-day trial', description: 'All features unlock immediately. No card required.' },
     { number: '3', title: 'Automate war, race, and maze tracking', description: 'Pick teams and channels once; the bot keeps them current.' },
   ],
 } as const
@@ -56,11 +56,7 @@ export const pricingNote =
 export const FAQ = [
   {
     q: 'How does the 14-day free trial work?',
-    a: "Sign in with Discord to unlock every feature for 14 days. No upfront payment or card is required. If you don't subscribe, the server automatically falls back to the Free tier when the trial ends.",
-  },
-  {
-    q: "Why isn't Free only for Maze anymore?",
-    a: 'So servers keep useful basics between monthly mazes: basic maze discount alerts in one channel plus lightweight team status and war/race lookup for one team. Paid plans add full automation, complete boards and multi-team/multi-channel scale.',
+    a: 'Sign in with Discord to unlock every feature for 14 days. No upfront payment or card is required. When the trial ends, the server keeps its board and history but the bot is locked until an active Team or Alliance plan is paid for.',
   },
   {
     q: 'What is the difference between Team and Alliance?',

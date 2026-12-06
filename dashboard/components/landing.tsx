@@ -78,23 +78,12 @@ type PricingCard = {
 }
 
 /**
- * Four identical tiers on both billing toggles; only the figures and savings tags
- * change. Paid plans unlock every feature — Server tiers differ only by the number
- * of teams/channels the bot can track per server.
+ * Three plans on both billing toggles; only the figures and savings tags change.
+ * Paid plans unlock every feature — Server tiers differ only by the number of
+ * teams/channels the bot can track per server.
  */
 const PRICING_CARDS: Record<'month' | 'year', PricingCard[]> = {
   month: [
-    {
-      id: 'free-monthly',
-      name: 'Free',
-      detail: 'Always-on basics & maze alerts',
-      usd: 0,
-      inr: 0,
-      cadence: 'month',
-      capacity: '1 channel • Basic maze discount pings + lightweight team status lookup',
-      cta: 'Add to Discord — Free',
-      mode: 'server',
-    },
     {
       id: 'individual-monthly',
       name: 'Individual Pass',
@@ -132,17 +121,6 @@ const PRICING_CARDS: Record<'month' | 'year', PricingCard[]> = {
     },
   ],
   year: [
-    {
-      id: 'free-yearly',
-      name: 'Free',
-      detail: 'Always-on basics & maze alerts',
-      usd: 0,
-      inr: 0,
-      cadence: 'year',
-      capacity: '1 channel • Basic maze discount pings + lightweight team status lookup',
-      cta: 'Add to Discord — Free',
-      mode: 'server',
-    },
     {
       id: 'individual-yearly',
       name: 'Individual Pass',
@@ -604,7 +582,7 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
             <p className="mono-label text-slate-400">Yearly saves up to 38%</p>
           </div>
 
-          <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {PRICING_CARDS[cadence].map((card) => (
               <div key={card.id} className="surface flex h-full flex-col p-5">
                 <div className="flex items-baseline justify-between gap-2">

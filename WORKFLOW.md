@@ -115,7 +115,7 @@ Paying for a plan activates premium only: it never grants staff or owner rights 
 2. **Bot install creates the server row.** The bot creates a guild row with plan status trial and a trial end date seven days out, mirrors the member list, and starts its background loops. If the row already exists, the original trial dates are kept.
 3. **First dashboard login.** The owner signs in through the Server door. The chooser checks owner/creator/appointed-staff access, the membership sync runs, and staff choose between the server dashboard and the Player Hub.
 4. **Server setup page.** Apply the pending permission migrations first (`2026-12-06T15-30-owner-staff-permissions.sql` owner mirror + `guild_staff`; `2026-12-06T16-30-owner-approval-queue.sql` `pending_changes`; `2026-12-06T17-00-team-captain-slots.sql` captain slot labels). The owner sets the Maze channel and Absence channel, then appoints staff under **Staff**: run `!alias sync` in Discord first when there are no aliases, pick an alias, choose a tier and tick the features. Admins default to every feature, Helpers to War, Race, Maze and Aliases, Staff to War and Race. Appointments are owner-only; the Discord owner, creator ids and Administrator/Manage Server holders keep full access without being listed. The owner-only **Approvals** card on the same page shows the sensitive-action queue and its audit trail.
-5. **Create teams.** Each team gets a name, a war channel, an announcement/team role, a required-attack value (1–6) and an excused-absence rule. Up to five captain slots can be assigned per team (1 Lead, 3 Co-leads, 1 Helper; none of the slots is mandatory). The team cap comes from the plan: trial and Starter = 1 team, Pro = 3, Elite = unlimited.
+5. **Create teams.** Each team gets a name, a war channel, an announcement/team role, a required-attack value (1–6) and an excused-absence rule. Up to five captain slots can be assigned per team (1 Lead, 3 Co-leads, 1 Helper; none of the slots is mandatory). The team cap comes from the plan: trial and Team = 1 team, Alliance = unlimited.
 6. **Aliases and roster.** Add each player's alias first; a roster cannot accept a player without an alias. Add players to the team roster, then assign captains.
 7. **First war.** Staff run the war clock in that team's war channel. The war row is created for that channel, and the rest of the lifecycle in section 4.4 begins.
 
@@ -176,7 +176,7 @@ The clock is not wall-clock-dependent on the bot staying online: the war start t
 - Staff start in a team's war channel with the time left in the current phase, for example defence ends in a stated duration or attack ends in a stated duration.
 - The bot back-dates the war start from that phase duration. Starting during attack with a stated time left is supported.
 - Starting inside a phase that has already passed its missing-window opening leaves the missing list open immediately; reminders whose moment has already passed by more than the grace window are marked as sent rather than fired late.
-- Starting a war requires team staff permission in that channel and is subject to the plan's team cap. The cap counts **active war channels**, not rows in the team table. Trial and Starter allow one active war channel, Pro three, Elite effectively unlimited.
+- Starting a war requires team staff permission in that channel and is subject to the plan's team cap. The cap counts **active war channels**, not rows in the team table. Trial and Team allow one active war channel, Alliance allows unlimited.
 - One war row exists per channel. A channel cannot be shared by two guilds; if another server owns the channel id, the start is refused.
 - If an old war row is still marked active but its 48 hours already elapsed, the bot closes it first (including its final list and warnings) before starting the new war.
 - A newly started war never seeds the missing list with the whole roster. The list stays deliberately empty until the last 12 hours.
@@ -335,17 +335,18 @@ A row is active when its status is active, its kind is monthly or yearly, it has
 
 | Product | USD (Paddle) | INR (Cashfree) |
 | --- | --- | --- |
-| Player Pass monthly | $6 | ₹299 |
-| Player Pass yearly | $49 | ₹2,499 |
-| Server Starter monthly (1 team) | $10 | ₹999 |
-| Server Pro monthly (3 teams) | $12 | ₹1,299 |
-| Server Elite yearly (unlimited) | $84 | ₹7,999 |
+| Player Pass monthly | $2.49 | ₹99 |
+| Player Pass yearly | $19 | ₹799 |
+| Server Team monthly (1 team) | $7.99 | ₹499 |
+| Server Team yearly (1 team) | $59 | ₹3,999 |
+| Server Alliance monthly (unlimited teams) | $9.99 | ₹649 |
+| Server Alliance yearly (unlimited teams) | $79 | ₹4,999 |
 
 - Currency is a real switch: USD opens Paddle, INR opens Cashfree. Prices are computed from one plan table, never typed into copy.
 - Paddle price ids are resolved server-side by plan key. There is no client-supplied product id.
 - A Player Pass lasts 30 days monthly or 365 days yearly, from the grant time. A server plan adds 30 or 365 days to the later of now and the current paid end, so renewals stack instead of truncating.
-- Server plans store plan id, team cap and paid end. Elite's unlimited cap is the large numeric sentinel used by both bot and dashboard.
-- **Open pricing decision:** Elite yearly at $84 is about $7/month, which is cheaper per month than Pro monthly ($12) and includes unlimited teams, while Starter and Pro have no yearly option. This is the current published table, not an accident of the code; changing it means adding yearly tiers (with provider price ids) or repricing. Kept as-is pending a product decision — the plan table in `dashboard/lib/pricing.ts` is the only place to change it.
+- Server plans store plan id, team cap and paid end. Alliance's unlimited cap is the large numeric sentinel used by both bot and dashboard.
+- Team and Alliance are the only server plans on sale. Starter, Pro and Elite are retired legacy ids kept in `LEGACY_PRICING_PLANS` so grandfathered subscriptions keep resolving; do not advertise them.
 
 ### Payment flow
 
