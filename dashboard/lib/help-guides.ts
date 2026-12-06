@@ -927,7 +927,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'The Discord server owner, `Administrator` and `Manage Guild` always count as staff — nothing to configure. Below that, the bot reads three optional role IDs from `Server setup`, checked in order: the Leader role, the Helper staff (co-lead) role and the Staff role. An empty field means the role is not set. Captains are separate: they are assigned per team on the same page.',
+            text: 'The Discord server owner, `Administrator` and `Manage Guild` always count as staff — nothing to configure. For everyone else, `Server setup` has three optional role IDs: the Leader role, the Helper staff (co-lead) role and the Staff role. Those three fields have no ranking: holders of any of them count as staff, and the names only mirror the game ranks. They exist so you can give someone bot staff powers without handing them Discord `Administrator`. Leave a field empty if you do not use that role. Captains are separate: they are assigned per team on the same page and are scoped to their own team.',
           },
         ],
       },
@@ -1139,7 +1139,24 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'Staff are Discord `Administrator`, `Manage Guild`, or a member with one of the staff role IDs set in `Server setup`. Captains are staff for their own team only, in the bot and on the dashboard. A player whose alias is on the server but who is not staff gets a read-only dashboard: data is visible, changes are not.',
+            text: 'Staff come from three layers, and they add up. First, Discord permissions: the server owner always counts (Discord treats the owner as having every permission), and so does anyone with `Administrator` or `Manage Guild`. Second, the role IDs in `Server setup`: optionally put the Leader, Helper and Staff rank roles there, and every holder of any of the three becomes staff — the three fields have no ranking and the bot does not tell them apart. Third, captains: assign them per team on the same page; they can run that team only. A player whose alias is on the server but who is in none of those layers gets a read-only dashboard: data is visible, changes are not.',
+          },
+        ],
+      },
+      {
+        heading: 'Bot staff vs Discord admin',
+        blocks: [
+          {
+            kind: 'text',
+            text: 'Discord permissions and bot permissions are separate on purpose. A Discord `Administrator` can delete channels, rename the server and move members around — far more than running the bot needs. So do not hand out Discord `Administrator` just so someone can run wars: put that person\'s alliance rank role ID in `Server setup` instead. They stay a normal Discord member and get full bot staff rights — war controls, aliases, maze, warnings and team management on the dashboard.',
+          },
+          {
+            kind: 'text',
+            text: 'The three role fields are equally powerful. The bot merges the Leader, Helper and Staff IDs into one staff set, so the names never change what someone can do — choose the roles by whose members should be staff, not by rank. Empty fields are normal: if everyone who runs the bot already has Discord admin (owner, `Administrator` or `Manage Guild`), leave all three empty. A new role ID reaches the bot within about a minute; the dashboard follows the bot\'s member mirror, so allow up to five minutes before a newly covered member can open the full dashboard.',
+          },
+          {
+            kind: 'text',
+            text: 'Captains are the team-scoped alternative: up to five per team (1 leader, 3 co-leads, 1 helper — fill only what you use). A captain can start and stop the war board, set attack counts, edit the missing and excused lists and open their team\'s race board, from the bot and the dashboard. A captain cannot open `Server setup`, manage aliases or maze, change billing, or act in another team\'s channel.',
           },
         ],
       },
