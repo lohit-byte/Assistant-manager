@@ -306,6 +306,39 @@ test('staff rows parse into the shape the dashboard uses', () => {
   assert.equal(parseGuildStaffRow(null), null)
 })
 
+test('a staff row serialised by our own staff route parses back (camelCase)', () => {
+  // POST/PATCH /api/guild/staff answer with the GuildStaffMember shape, not the
+  // raw PostgREST row. The browser parses that answer with this same function,
+  // so a snake_case-only parser made every save report "saved, but the response
+  // could not be read" and the saved list render empty.
+  const routeMember: GuildStaffMember = {
+    id: 12,
+    guildId: GUILD,
+    discordId: HELPER,
+    tier: 'helper',
+    features: ['war', 'maze'],
+    appointedBy: OWNER,
+    appointedAt: '2026-12-06T10:00:00.000Z',
+    aliasName: 'fbw oofer',
+  }
+  assert.deepEqual(parseGuildStaffRow(routeMember), routeMember)
+  assert.deepEqual(parseGuildStaffList([routeMember]).map((member) => member.discordId), [HELPER])
+  // Optional fields may arrive as null in the same camelCase shape.
+  const minimal = parseGuildStaffRow({
+    id: 13,
+    guildId: GUILD,
+    discordId: STAFF,
+    tier: 'staff',
+    features: ['war'],
+    appointedBy: null,
+    appointedAt: null,
+    aliasName: null,
+  })
+  assert.equal(minimal?.appointedBy, null)
+  assert.equal(minimal?.appointedAt, null)
+  assert.equal(minimal?.aliasName, null)
+})
+
 test('the staff list parser drops malformed rows', () => {
   const rows = [
     { id: 1, guild_id: GUILD, discord_id: HELPER, tier: 'staff', features: [] },

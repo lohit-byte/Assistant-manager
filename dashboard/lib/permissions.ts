@@ -109,19 +109,27 @@ export interface GuildStaffMember {
 export function parseGuildStaffRow(row: unknown): GuildStaffMember | null {
   if (!row || typeof row !== 'object') return null
   const record = row as Record<string, unknown>
-  const guildId = normalizeDiscordId(record.guild_id)
-  const discordId = normalizeDiscordId(record.discord_id)
+  // Accept both shapes: the raw PostgREST row (snake_case, parsed inside the
+  // route) and the serialised GuildStaffMember our own route returns
+  // (camelCase, parsed by the browser). Without the camelCase fallbacks the
+  // browser dropped every row it was given, so saving looked broken and the
+  // saved list rendered empty.
+  const guildId = normalizeDiscordId(record.guild_id ?? record.guildId)
+  const discordId = normalizeDiscordId(record.discord_id ?? record.discordId)
   const tier = parseStaffTier(record.tier)
   if (!guildId || !discordId || !tier) return null
+  const appointedBy = record.appointed_by ?? record.appointedBy
+  const appointedAt = record.appointed_at ?? record.appointedAt
+  const aliasName = record.alias_name ?? record.aliasName
   return {
     id: typeof record.id === 'number' ? record.id : Number(record.id) || 0,
     guildId,
     discordId,
     tier,
     features: normalizeFeatureList(record.features),
-    appointedBy: normalizeDiscordId(record.appointed_by),
-    appointedAt: typeof record.appointed_at === 'string' ? record.appointed_at : null,
-    aliasName: typeof record.alias_name === 'string' && record.alias_name.trim() ? record.alias_name.trim() : null,
+    appointedBy: normalizeDiscordId(appointedBy),
+    appointedAt: typeof appointedAt === 'string' ? appointedAt : null,
+    aliasName: typeof aliasName === 'string' && aliasName.trim() ? aliasName.trim() : null,
   }
 }
 
