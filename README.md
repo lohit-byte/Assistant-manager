@@ -89,11 +89,13 @@ the pass on every command).
   from the dashboard's War → Attendance row actions (for falsely reported/abused entries; a reset
   puts the player back on missing so the bot chases them again).
 * **Warning forward after the war-end ping:** the missing list is closed out and every still-missing
-  player is moved to the persistent **Pending** warning list only after the war-end lead ping has gone
-  out, so staff are told first and the warning rows appear right after. `!war cancel` is different:
+  player is moved to the persistent **Pending** warning list only after the war-end notice has gone
+  out. That notice pings that team's Lead and Co-leads first, falls back to server staff with the War
+  feature, then to the team role or `@here`, and never uses a guild-wide role mention — so staff are
+  told first and the warning rows appear right after. `!war cancel` is different:
   it clears the whole war (counts, missing/excused lists, queued pings and the live board) and
   forwards **no** warnings.
-* **Staff corrections, no approval queue:** self-reported attacks are recorded immediately. Staff undo a typed report with ❌, correct exactly with `!war attacks <alias> <count>`, or reset that player from the dashboard.
+* **Staff corrections and owner approvals:** self-reported attacks are recorded immediately, and staff undo a typed report with ❌ or correct the count with `!war attacks <alias> <count>`. A full **Reset attacks** from the dashboard is a sensitive action: for staff and team leads it is queued for the server owner's approval first; the owner and creator apply it directly.
 * **Warning System:** Issue and track persistent warnings. Only the bot's manual `!warning add` command also DMs the player; a warning recorded manually in the dashboard does not DM, and war-end warnings are channel pings issued from the dashboard queue.
 
 ### 👥 Teams & rosters
@@ -138,8 +140,9 @@ the pass on every command).
 ### 📊 Web Dashboard
 * **One-stop Overview:** Server settings, teams, captains and the live per-team snapshot on one page. Overview, Billing, plan information and Help & Support are open to every member, so any member can start a payment for the owner; paying activates premium only and never grants staff or owner rights.
 * **Owner & staff permissions:** the Discord server owner has every feature on that server, and ownership transfers are picked up automatically. Everyone else gets only the features the owner ticks when appointing staff (Admin defaults to all; Helper to War, Race, Maze and Aliases; Staff to War and Race); Discord Administrator/Manage Server holders keep full access. The creator tier (`CREATOR_DISCORD_IDS`, set on the bot host and Vercel) is owner-level where present and never appears in Server setup or a staff list. Captains are team-scoped; members with an alias are read-only.
-* **Server setup page:** **Manage → Server setup** is the single place to link each subteam’s war channel, name the team, assign its captains, set the **Maze channel** and **Absence channel**, and appoint server staff. Only the owner appoints staff, and only from the server’s alias list (run `!alias sync` in Discord first when it is empty): pick a tier — **Admin**, **Helper** or **Staff** — and tick the features that person may use. Defaults: Admin = War, Race, Maze, Aliases, Teams and Server setup; Helper = War, Race, Maze and Aliases; Staff = War and Race. Appointees are listed with their features; editing and removal are owner-only. The old Leader / Helper / Staff role-ID fields are gone. The Overview and Settings pages link straight to it.
-* **Teams & Captains:** Link a war channel, name the team, and assign up to **5 captain slots per team** (1 lead + 3 co-leads + 1 helper, matching the game; every slot is optional) who act on that team only — war board, attacks, missing/absent, race board and roster, in the bot and on the dashboard — and never on server settings, billing, aliases, maze or another team. The owner assigns them on the team editor.
+* **Owner approvals:** sensitive non-owner actions are queued instead of applied — delete team, wipe or rename roster, bulk alias rename/remove, reset war attacks, change or cancel the plan, change server/team channels, and mass roster edits. The bot DMs the Discord server owner Accept / Reject (48-hour window; reject or expiry changes nothing) and applies the change only after Accept. The server owner and creator bypass the queue; Discord Administrator/Manage Server does not. Pending requests and the settled audit trail live in **Server setup → Approvals** for the owner and creator.
+* **Server setup page:** **Manage → Server setup** is the single place to link each subteam’s war channel, name the team, assign its captains, set the **Maze channel** and **Absence channel**, and appoint server staff. Only the owner appoints staff, and only from the server’s alias list (run `!alias sync` in Discord first when it is empty): pick a tier — **Admin**, **Helper** or **Staff** — and tick the features that person may use. Defaults: Admin = War, Race, Maze, Aliases, Teams and Server setup; Helper = War, Race, Maze and Aliases; Staff = War and Race. Appointees are listed with their features; editing and removal are owner-only. The old Leader / Helper / Staff role-ID fields are gone. For the owner and creator the page also shows **Approvals**, the sensitive-action queue and its audit history. The Overview and Settings pages link straight to it.
+* **Teams & Captains:** Link a war channel, name the team, and assign up to **5 captain slots per team** — 1 **Lead**, 3 **Co-leads** and 1 **Helper** (matching the game; every slot is optional). They act on that team only — war board, attacks, missing/absent, race board and roster, in the bot and on the dashboard — and never on server settings, billing, aliases, maze or another team. The owner assigns them on the team editor, and the war-end notice names that team's Lead and Co-leads.
 * **Current-war attendance:** every rostered alias with attacks reported vs required —
   Done / Partial / Not reported / Excused — visible to members so the team can chase itself;
   staff can still add or remove missing entries, but never add a player who already reported.
@@ -237,7 +240,10 @@ war/maze pings fail silently; re-invite with that URL after granting the two int
    migration only adds columns/indexes, so it needs no new policies. The phase-1 permission
    migration (`shared/migrations/2026-12-06T15-30-owner-staff-permissions.sql`) adds
    `guilds.owner_discord_id` (the Discord owner mirror), the `guild_staff` appointment table and
-   the staff-recognition helper, replacing the old leader/co-lead/staff role columns.
+   the staff-recognition helper, replacing the old leader/co-lead/staff role columns. Phases 2 and 3 add
+   `shared/migrations/2026-12-06T16-30-owner-approval-queue.sql` (`pending_changes`: the owner
+   approval queue and audit trail) and `shared/migrations/2026-12-06T17-00-team-captain-slots.sql`
+   (`team_captains.slot` labels Lead / Co-lead / Helper, with a backfill).
 2. **Player Pass migration detail:** `shared/migrations/2026-11-16-player-modes.sql` creates the
    player tables (`island_events`, `island_schedules`, `player_passes`, `maze_subscriptions`,
    `island_subscriptions`, `player_admins`), the `current_discord_id()` / `is_player_admin()`
@@ -297,10 +303,9 @@ replay-safe and the Cashfree handler also enforces a timestamp window and a plan
 Per-team *captain* write scope and the premium read-only UI are still enforced by the UI and the
 bot's service-role code.
 
-**Known follow-ups:** per-feature staff enforcement is in place, but the owner-approval queue for
-sensitive staff actions and the team-scoped war-end pings are phase 2 and phase 3. The trial lock
-is a UI gate — the bot re-checks the pass before every DM, but RLS does not yet enforce
-pass-active on subscription writes.
+**Known follow-ups:** the owner-approval queue (phase 2) and the per-team war-end pings (phase 3)
+are in place. The trial lock is a UI gate — the bot re-checks the pass before every DM, but RLS
+does not yet enforce pass-active on subscription writes.
 
 ## 🧪 Tests
 The bot tests run fully offline — no Discord/Supabase keys and no network

@@ -16,6 +16,7 @@ database logs and the next pass retries.
 
 import asyncio
 import inspect
+import json
 from datetime import datetime, timedelta, timezone
 
 import discord
@@ -275,6 +276,25 @@ def queue_change(guild_id, actor_discord_id, kind, payload: dict, summary: str):
     if kind not in KINDS:
         print(f"Approval queue: refusing unknown kind {kind!r}")
         return None
+    # A repeat request for the same action replaces the older pending one instead
+    # of stacking a second DM on the owner (design: "a repeat request replaces the
+    # old one"). The replaced row was never decided, so deleting it loses nothing.
+    try:
+        existing = _client().table("pending_changes").select(
+            "id,kind,payload").eq("guild_id", int(guild_id)).eq(
+            "actor_discord_id", int(actor_discord_id)).eq(
+            "status", "pending").execute()
+        wanted = json.dumps(dict(payload or {}), sort_keys=True, default=str)
+        for old in existing.data or []:
+            if old.get("kind") != kind:
+                continue
+            if json.dumps(old.get("payload") or {}, sort_keys=True, default=str) != wanted:
+                continue
+            _client().table("pending_changes").delete().eq(
+                "id", old.get("id")).eq("status", "pending").execute()
+    except Exception as exc:
+        # Replacement is an optimisation; a failure must not block the request.
+        print(f"Approval queue replace failed: {exc!r}")
     row = {
         "guild_id": int(guild_id),
         "actor_discord_id": int(actor_discord_id),

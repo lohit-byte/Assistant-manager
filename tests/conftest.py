@@ -64,6 +64,7 @@ def clean_db():
     try:
         import database
         database.clear_guild_staff_cache()
+        database.clear_team_captains_cache()
         database._team_cache.clear()
         database._roster_cache.clear()
     except Exception:

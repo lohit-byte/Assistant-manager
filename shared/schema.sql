@@ -280,6 +280,7 @@ ALTER TABLE wars ADD COLUMN IF NOT EXISTS name_war_start TIMESTAMP WITH TIME ZON
 ALTER TABLE maze_schedules ADD COLUMN IF NOT EXISTS ping_mention TEXT DEFAULT 'here';
 ALTER TABLE maze_schedules ADD COLUMN IF NOT EXISTS ping_role_id BIGINT;
 ALTER TABLE maze_schedules ADD COLUMN IF NOT EXISTS sent_pings JSONB DEFAULT '[]'::jsonb;
+ALTER TABLE team_captains ADD COLUMN IF NOT EXISTS slot TEXT NOT NULL DEFAULT 'co_lead';
 
 -- MIGRATION 2026-11 (maze): one shared maze event for every server.
 -- Before this, each server stored its own maze schedule and had to run
@@ -405,8 +406,14 @@ CREATE TABLE IF NOT EXISTS team_captains (
     team_id BIGINT REFERENCES teams(id) ON DELETE CASCADE,
     discord_id BIGINT REFERENCES users(discord_id) ON DELETE CASCADE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    slot TEXT NOT NULL DEFAULT 'co_lead'
+        CHECK (slot IN ('lead', 'co_lead', 'helper')),
     PRIMARY KEY (team_id, discord_id)
 );
+CREATE UNIQUE INDEX team_captains_one_lead_per_team
+    ON team_captains (team_id) WHERE slot = 'lead';
+CREATE UNIQUE INDEX team_captains_one_helper_per_team
+    ON team_captains (team_id) WHERE slot = 'helper';
 
 -- War logs: one row per attack report (button = +1, text = delta, staff = correction, undo = negative).
 CREATE TABLE IF NOT EXISTS war_logs (

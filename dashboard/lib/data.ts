@@ -6,7 +6,7 @@ import {
   MIN_ATTACKS_REQUIRED,
   type MazeWindow,
 } from './constants'
-import { captainLimitError } from './setup'
+import { captainSlotError, isCaptainSlot, type CaptainSlot } from './setup'
 import {
   parsePendingChange,
   type ApprovalKind,
@@ -47,6 +47,16 @@ function throwIfError(error: { message: string; code?: string } | null, context:
     )
   }
   throw new Error(`${context}: ${error.message}`)
+}
+
+/**
+ * Postgres 42703 = undefined_column. A dashboard deploy can run before a migration, so a
+ * select/write that names a brand-new column retries without it and keeps working until the
+ * SQL is applied (same pattern as the owner mirror in permissions-server.ts).
+ */
+function isMissingColumn(error: WriteError, column: string): boolean {
+  if (!error || error.code !== '42703') return false
+  return new RegExp(column, 'i').test(String(error.message ?? '') + ' ' + String(error.details ?? ''))
 }
 
 function cleanSnowflake(value: string | null | undefined): string | null {
@@ -722,6 +732,15 @@ function throwTeamWriteError(error: WriteError, context: string): void {
 function throwCaptainWriteError(error: WriteError, context: string): void {
   if (!error) return
   if (error.code === '23505') {
+    // The slot partial unique indexes (one Lead, one Helper per team) name themselves in
+    // the constraint message, so the editor explains the real conflict.
+    const text = `${error.message ?? ''} ${error.details ?? ''}`
+    if (/one_lead_per_team|team_captains.*lead/i.test(text)) {
+      throw new Error('This team already has a Lead. Move the current Lead to another slot first.')
+    }
+    if (/one_helper_per_team|team_captains.*helper/i.test(text)) {
+      throw new Error('This team already has a Helper. Move the current Helper to another slot first.')
+    }
     throw new Error('That user is already a captain of this team.')
   }
   throw new Error(`${context}: ${error.message}`)
@@ -879,40 +898,64 @@ export async function listTeamCaptains(
   teamIds: number[],
 ): Promise<TeamCaptain[]> {
   if (teamIds.length === 0) return []
-  const { data, error } = await supabase
+  // Phase 3 added the `slot` column. A deploy before the migration still has to render the
+  // team editor, so a 42703 retries without it and maps every row to a null slot (Co-lead).
+  const baseColumns = '*,discord_id_text:discord_id::text'
+  let result = await supabase
     .from('team_captains')
-    .select('*,discord_id_text:discord_id::text')
+    .select(baseColumns + ',slot')
     .in('team_id', teamIds)
+  if (isMissingColumn(result.error, 'slot')) {
+    result = await supabase
+      .from('team_captains')
+      .select(baseColumns)
+      .in('team_id', teamIds)
+  }
 
-  throwIfError(error, 'Could not load team captains')
+  throwIfError(result.error, 'Could not load team captains')
   // Compare against the exact snowflake, never a JSON-number copy of it.
-  return ((data ?? []) as (TeamCaptain & { discord_id_text?: string | null })[]).map(
+  return ((result.data ?? []) as unknown as (TeamCaptain & { discord_id_text?: string | null })[]).map(
     (captain) => ({
       ...captain,
       discord_id: captain.discord_id_text ?? captain.discord_id,
+      slot: isCaptainSlot(captain.slot) ? captain.slot : null,
     }),
   )
 }
 
+/**
+ * Add a captain in a slot (default Co-lead). The slot is validated against the five-slot
+ * rules first; a re-add of someone already in that slot is a no-op. Before the Phase 3
+ * migration the `slot` column does not exist: the insert retries without it, leaving the
+ * database default (Co-lead) in place.
+ */
 export async function addTeamCaptain(
   supabase: SupabaseClient,
   guildId: string,
   teamId: number,
   discordId: string,
+  slot: CaptainSlot = 'co_lead',
 ): Promise<void> {
   const cleanId = discordId.replace(/\D/g, '')
   if (cleanId.length < 17) throw new Error('Enter a valid Discord user ID (17–20 digits).')
 
-  // A team's captains are its staff; the game allows 1 leader + 3 co-leads + 1 helper, so five.
-  const existing = await supabase
+  // A team's captains are its staff; the game allows 1 Lead + 3 Co-leads + 1 Helper, so five.
+  const existingSlot = await supabase
     .from('team_captains')
-    .select('discord_id')
+    .select('discord_id,slot')
     .eq('team_id', teamId)
-  throwIfError(existing.error, 'Could not check the team captains')
-  const limitError = captainLimitError(
-    (existing.data ?? []).map((row) => String((row as { discord_id: number }).discord_id)),
-    cleanId,
-  )
+  let rows = (existingSlot.data ?? []) as { discord_id: string | number; slot?: string | null }[]
+  if (isMissingColumn(existingSlot.error, 'slot')) {
+    const existingPlain = await supabase
+      .from('team_captains')
+      .select('discord_id')
+      .eq('team_id', teamId)
+    throwIfError(existingPlain.error, 'Could not check the team captains')
+    rows = (existingPlain.data ?? []) as { discord_id: string | number; slot?: string | null }[]
+  } else {
+    throwIfError(existingSlot.error, 'Could not check the team captains')
+  }
+  const limitError = captainSlotError(rows, slot, cleanId)
   if (limitError) throw new Error(limitError)
 
   // `team_captains.discord_id` references `users`, exactly like an alias row does.
@@ -920,13 +963,53 @@ export async function addTeamCaptain(
     .from('users')
     .upsert({ discord_id: cleanId }, { onConflict: 'discord_id', ignoreDuplicates: true })
 
-  const { error } = await supabase
+  let write = await supabase
     .from('team_captains')
     .upsert(
-      { team_id: teamId, discord_id: cleanId },
+      { team_id: teamId, discord_id: cleanId, slot },
       { onConflict: 'team_id,discord_id', ignoreDuplicates: true },
     )
-  throwCaptainWriteError(error, 'Could not add the captain')
+  if (isMissingColumn(write.error, 'slot')) {
+    write = await supabase
+      .from('team_captains')
+      .upsert(
+        { team_id: teamId, discord_id: cleanId },
+        { onConflict: 'team_id,discord_id', ignoreDuplicates: true },
+      )
+  }
+  throwCaptainWriteError(write.error, 'Could not add the captain')
+}
+
+/**
+ * Move a captain to another slot without removing them. The database enforces one Lead and
+ * one Helper per team; the three Co-leads are app-enforced, so callers validate with
+ * `captainSlotError` first. Before the Phase 3 migration there is no `slot` column to write,
+ * so the failure names the migration instead of showing a raw Postgres error.
+ */
+export async function updateTeamCaptainSlot(
+  supabase: SupabaseClient,
+  guildId: string,
+  teamId: number,
+  discordId: string,
+  slot: CaptainSlot,
+): Promise<void> {
+  // The guild id is part of the public write signatures; the row is keyed by team + user.
+  void guildId
+  const cleanId = String(discordId).replace(/\D/g, '')
+  if (cleanId.length < 17) throw new Error('Enter a valid Discord user ID (17–20 digits).')
+  if (!isCaptainSlot(slot)) throw new Error('Pick a captain slot: Lead, Co-lead or Helper.')
+
+  const { error } = await supabase
+    .from('team_captains')
+    .update({ slot })
+    .eq('team_id', teamId)
+    .eq('discord_id', cleanId)
+  if (isMissingColumn(error, 'slot')) {
+    throw new Error(
+      'Captain slots are not available on this server yet: apply the team-captain-slots migration, then try again.',
+    )
+  }
+  throwCaptainWriteError(error, 'Could not change the captain slot')
 }
 
 export async function removeTeamCaptain(

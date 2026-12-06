@@ -16,8 +16,10 @@ from database import (
     ensure_user,
     get_player_alias,
     get_team_by_channel,
+    get_team_leads,
     get_team_players,
     get_team_role_id,
+    get_war_feature_staff_ids,
 )
 from absence_logic import format_period, is_active, prune_ended
 
@@ -1659,6 +1661,22 @@ class WarTracker(commands.Cog):
         )
         return (" ".join(parts) if parts else None), allowed
 
+    def _mentionable_ids(self, guild, ids):
+        """Real, non-bot member ids from ids, order kept and duplicates dropped."""
+        out = []
+        for raw in ids or []:
+            try:
+                discord_id = int(raw)
+            except (TypeError, ValueError):
+                continue
+            if discord_id in out or guild is None:
+                continue
+            member = guild.get_member(discord_id)
+            if member is None or getattr(member, "bot", False):
+                continue
+            out.append(discord_id)
+        return out
+
     async def _send_ping(self, channel, content, embed=None, war=None, allow_users=False,
                          channel_ping=True, view=None, role_ping=True):
         prefix, allowed = self._announcement_mentions(
@@ -2621,21 +2639,56 @@ class WarTracker(commands.Cog):
         return forwarded
 
     async def _send_staff_ping(self, channel, embed, war=None):
-        """Announce the war end with the team role (or @here) ping.
+        """Announce the war end to the people who should start the next one.
 
-        The old staff-role ping is gone with the role-id model (Phase 1); Phase 3
-        adds the per-team lead/co-lead mention. Returns None; the caller appends the
-        warning-list result to the same announcement.
+        Mention order: the channel team's lead + co-leads as user mentions,
+        else server staff appointed with the War feature, else the old team-role
+        / @here announcement ping. A guild-wide role is never mentioned and bots
+        or ids the guild cache cannot resolve are skipped. Returns None; the
+        caller appends the warning-list result to the same announcement.
         """
-        # Still an announcement, so ping the channel's team role (or @here when
-        # permitted) like other announcements.
+        text = ("🏁 **The war has ended!** Staff: start the next war with "
+                "`!war defence ends <time>`.")
+        guild = getattr(channel, "guild", None)
+        guild_id = getattr(guild, "id", None)
+        channel_id = getattr(channel, "id", None)
+
+        targets = []
+        if guild_id is not None:
+            try:
+                lead_ids = await asyncio.to_thread(
+                    get_team_leads, guild_id, channel_id)
+            except Exception as e:
+                print(f"War end lead lookup failed in {channel_id}: {e}")
+                lead_ids = []
+            targets = self._mentionable_ids(guild, lead_ids)
+        if not targets and guild_id is not None:
+            try:
+                staff_ids = await asyncio.to_thread(
+                    get_war_feature_staff_ids, guild_id)
+            except Exception as e:
+                print(f"War end staff lookup failed in {channel_id}: {e}")
+                staff_ids = []
+            targets = self._mentionable_ids(guild, staff_ids)
+
+        if targets:
+            mentions = " ".join(f"<@{discord_id}>" for discord_id in targets)
+            try:
+                await channel.send(
+                    content=f"{mentions} {text}",
+                    embed=embed,
+                    allowed_mentions=discord.AllowedMentions(
+                        users=True, roles=False, everyone=False),
+                )
+            except (discord.HTTPException, AttributeError, TypeError) as e:
+                print(f"War end notice failed in "
+                      f"{getattr(channel, 'id', '?')}: {e}")
+            return None
+
+        # Nobody to name (pre-migration or no appointments): keep the old
+        # announcement ping, which is the team role or @here when permitted.
         await self._send_ping(
-            channel,
-            "🏁 **The war has ended!** Staff: start the next war with `!war defence ends <time>`.",
-            embed,
-            war=war,
-            channel_ping=True,
-        )
+            channel, text, embed, war=war, channel_ping=True)
         return None
 
     async def show_status(self, ctx):

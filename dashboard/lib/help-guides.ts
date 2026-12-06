@@ -457,7 +457,16 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'Staff can react with ❌ to undo a completed typed report, or correct the count with `!war attacks <alias> <count>`. The dashboard War page has a `Reset attacks` action on the Attendance row, which puts the player back on missing.',
+            text: 'Staff can react with ❌ to undo a completed typed report, or correct the count with `!war attacks <alias> <count>`. The dashboard War page has a `Reset attacks` action on the Attendance row, which puts the player back on missing. A full reset is a sensitive action: for staff and team leads it is sent to the server owner for approval before anything changes.',
+          },
+        ],
+      },
+      {
+        heading: 'War end and the notice',
+        blocks: [
+          {
+            kind: 'text',
+            text: 'At T+48h the bot posts the war-end notice naming the still-missing players. It mentions that team\'s Lead and Co-leads first; when the team has no captains in those slots it falls back to server staff appointed with the `War` feature, then to the team role or `@here`. It never uses a guild-wide role mention. The pending warning rows appear only after this notice has gone out.',
           },
         ],
       },
@@ -510,7 +519,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'When a war ends, every alias still missing becomes a Pending row in the persistent warning list, under the Warnings tab on the War page. Staff open a row and choose `Issue warning`. The bot posts the one-player warning ping in that team war channel, and the row becomes Warned. The list survives the war.',
+            text: 'After the war-end notice (which names that team\'s Lead and Co-leads), every alias still missing becomes a Pending row in the persistent warning list, under the Warnings tab on the War page. Staff open a row and choose `Issue warning`. The bot posts the one-player warning ping in that team war channel, and the row becomes Warned. The list survives the war.',
           },
           {
             kind: 'text',
@@ -854,7 +863,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'The `Aliases` page is the main editor. Add an alias, rename one, claim an unclaimed alias for a Discord user, or remove aliases. A rename moves live war counts and lists to the new name. `!alias sync` imports server members who are war players — anyone holding a team role, on a team roster or a captain; visitors and staff-only accounts are skipped. If no team role, roster or captain is configured it refuses instead of importing everyone; use `!alias sync @role` / `@user` for an exact pick, or `!alias sync all` to deliberately import every member. `!alias list` flags aliases whose Discord member has left the server, `!alias prune` removes aliases of departed members and non-players, and `!alias prune @role` removes exactly the aliases of that role (the quick way to drop visitor aliases from an older import).',
+            text: 'The `Aliases` page is the main editor. Add an alias, rename one, claim an unclaimed alias for a Discord user, or remove aliases. A rename moves live war counts and lists to the new name. `!alias sync` imports server members who are war players — anyone holding a team role, on a team roster or a captain; visitors and staff-only accounts are skipped. If no team role, roster or captain is configured it refuses instead of importing everyone; use `!alias sync @role` / `@user` for an exact pick, or `!alias sync all` to deliberately import every member. `!alias list` flags aliases whose Discord member has left the server, `!alias prune` removes aliases of departed members and non-players, and `!alias prune @role` removes exactly the aliases of that role (the quick way to drop visitor aliases from an older import). Bulk removal (`!alias prune`) by staff or team leads is sent to the server owner for approval; the owner and creator apply it directly.',
           },
           {
             kind: 'text',
@@ -876,7 +885,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'Each team has up to 5 captain slots: 1 lead, 3 co-leads and 1 helper. Every slot is optional, so fill only the ones you use. Captains act on their own team only, in the bot and on the dashboard: war board, attacks, missing and absent lists, race board and roster. They cannot open server settings, manage aliases or maze, change billing, or work in another team. The owner assigns captains on the team editor.',
+            text: 'Each team has 5 captain slots: 1 Lead, 3 Co-leads and 1 Helper. Every slot is optional, so fill only the ones you use; the labels are display only and every captain acts on their own team only. They run the war board, attacks, missing and absent lists, race board and roster for that team, in the bot and on the dashboard. They cannot open server settings, manage aliases or maze, change billing, or work in another team. The owner assigns captains on the team editor, and the war-end notice names that team\'s Lead and Co-leads.',
           },
         ],
       },
@@ -908,11 +917,11 @@ export const HELP_GUIDES: HelpGuide[] = [
   },
   {
     slug: 'server-setup',
-    title: 'Server setup: channels, staff and appointments',
+    title: 'Server setup: channels, staff and approvals',
     category: 'dashboard',
     summary:
-      'Server setup is where the owner links channels, names teams, assigns captains and appoints staff with feature checkboxes. Only the owner can appoint; staff need the `Server setup` feature.',
-    keywords: ['server setup', 'channels', 'staff appointments', 'feature checkboxes', 'captains', 'channel id'],
+      'Server setup is where the owner links channels, names teams, assigns captains, appoints staff with feature checkboxes and reviews the owner-approval queue and its audit trail.',
+    keywords: ['server setup', 'channels', 'staff appointments', 'feature checkboxes', 'captains', 'approvals', 'audit'],
     sections: [
       {
         heading: 'Where it is',
@@ -959,6 +968,28 @@ export const HELP_GUIDES: HelpGuide[] = [
         ],
       },
       {
+        heading: 'Approvals (owner only)',
+        blocks: [
+          {
+            kind: 'text',
+            text: 'The owner and creator see `Server setup` → `Approvals`: the sensitive actions waiting for a decision and the settled history (Approved, Rejected, Expired, Could not be applied). Staff and team leads never apply these actions directly; they are queued and the bot DMs the Discord server owner `Accept` / `Reject`. The change applies only after Accept, and a request expires after 48 hours. Rejecting or ignoring one changes nothing. Discord `Administrator` / `Manage Server` does not bypass the queue; only the server owner and creator do.',
+          },
+          {
+            kind: 'list',
+            items: [
+              'Delete a team (its roster and captain slots go with it).',
+              'Wipe or rename a roster.',
+              'Bulk alias rename or remove.',
+              'Reset a player\'s war attacks from the war attendance row.',
+              'Change or cancel the server plan.',
+              'Change server or team channels.',
+              'A mass team action (bulk roster add or remove).',
+              'Remove a server staff appointment — owner-only, so it is never queued.',
+            ],
+          },
+        ],
+      },
+      {
         heading: 'Channels',
         blocks: [
           {
@@ -981,7 +1012,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'Create a team, give it a name, paste its team role ID and war channel ID, and save. Then assign captains on the team editor, up to 5 per team (1 lead, 3 co-leads and 1 helper; fill only what you need). The team role lets the bot check reports in that team war channel even when a player posts from a second account.',
+            text: 'Create a team, give it a name, paste its team role ID and war channel ID, and save. Then assign captains on the team editor, up to 5 per team (1 Lead, 3 Co-leads and 1 Helper; fill only what you need). The team role lets the bot check reports in that team war channel even when a player posts from a second account.',
           },
         ],
       },
@@ -995,7 +1026,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         ],
       },
     ],
-    related: ['bot-permissions', 'aliases-and-teams', 'pings-not-arriving', 'dashboard-tour', 'staff-appointments'],
+    related: ['bot-permissions', 'aliases-and-teams', 'pings-not-arriving', 'dashboard-tour', 'staff-appointments', 'owner-approvals'],
     links: [{ label: 'Server setup page', href: '/dashboard' }],
     updated: '2026-12-04',
   },
@@ -1017,7 +1048,7 @@ export const HELP_GUIDES: HelpGuide[] = [
               'Owner: the Discord server owner, mirrored to the database automatically, including after an ownership transfer. Every feature on that server: billing, teams, appointments, channels.',
               'Discord Administrator / Manage Server: every feature, because Discord already grants management rights.',
               'Server staff: appointed by the owner with a tier and feature checkboxes. Only the ticked features work.',
-              'Team lead / co-lead / helper: up to 5 captain slots per team, assigned by the owner on the team editor. Team only: war board, attacks, missing and absent, race board, roster.',
+              'Team lead / co-lead / helper: the 5 captain slots per team are labelled Lead / Co-lead / Helper (1 / 3 / 1), assigned by the owner on the team editor. Team only: war board, attacks, missing and absent, race board, roster.',
               'Member: anyone with an alias. Read-only dashboard.',
             ],
           },
@@ -1062,10 +1093,85 @@ export const HELP_GUIDES: HelpGuide[] = [
               '`Server setup`: channels, staff appointments and this page.',
             ],
           },
+          {
+            kind: 'text',
+            text: 'Feature ticks decide what a person can open and do, but they do not bypass the owner approval queue: sensitive actions from appointed staff or team leads still wait for the owner\'s Accept / Reject. See `Owner approvals for sensitive actions`.',
+          },
         ],
       },
     ],
-    related: ['server-setup', 'account-and-login', 'aliases-and-teams'],
+    related: ['server-setup', 'account-and-login', 'aliases-and-teams', 'owner-approvals'],
+    links: [{ label: 'Server setup page', href: '/dashboard' }],
+    updated: '2026-12-06',
+  },
+  {
+    slug: 'owner-approvals',
+    title: 'Owner approvals for sensitive actions',
+    category: 'permissions',
+    summary:
+      'Sensitive staff actions are queued for the server owner: the bot DMs Accept / Reject, applies only after Accept, and keeps the audit trail in Server setup -> Approvals.',
+    keywords: ['approvals', 'approval queue', 'owner approval', 'sensitive actions', 'audit trail', '48 hours'],
+    sections: [
+      {
+        heading: 'Who bypasses the queue',
+        blocks: [
+          {
+            kind: 'text',
+            text: 'The Discord server owner and the creator ids in `CREATOR_DISCORD_IDS` apply sensitive actions directly. Everyone else — appointed staff and team leads — is queued. Discord `Administrator` / `Manage Server` is **not** a bypass: it grants full feature access, but sensitive actions still wait for the owner.',
+          },
+        ],
+      },
+      {
+        heading: 'What goes to the owner',
+        blocks: [
+          {
+            kind: 'list',
+            items: [
+              'Delete a team.',
+              'Wipe or rename a roster.',
+              'Bulk alias rename or remove.',
+              'Reset a player\'s war attacks from the attendance row.',
+              'Change or cancel the server plan.',
+              'Change server or team channels.',
+              'A mass team action (bulk roster add or remove).',
+            ],
+          },
+          {
+            kind: 'text',
+            text: 'Removing a server staff appointment is owner-only, so it never enters the queue.',
+          },
+        ],
+      },
+      {
+        heading: 'What the requester sees',
+        blocks: [
+          {
+            kind: 'text',
+            text: 'The dashboard says the action was sent to the owner for approval, and the bot replies the same way in Discord. Nothing is applied. If the owner accepts, the bot applies the change through the normal code path and records the result. If the owner rejects it, or 48 hours pass without a decision, nothing changes.',
+          },
+          {
+            kind: 'note',
+            tone: 'info',
+            title: 'Owner DMs closed?',
+            text: 'The request stays pending and expires after 48 hours. The owner can still decide it from `Server setup` → `Approvals` while it waits.',
+          },
+        ],
+      },
+      {
+        heading: 'What the owner sees',
+        blocks: [
+          {
+            kind: 'list',
+            items: [
+              'A bot DM naming the action, the details and who requested it, with `Accept` and `Reject` buttons.',
+              'The `Approvals` card in `Server setup`: pending requests on top, then the history with the decision, who made it, when it applied, and any apply error.',
+              'Only the server owner and the creator can decide a request.',
+            ],
+          },
+        ],
+      },
+    ],
+    related: ['server-setup', 'staff-appointments', 'account-and-login'],
     links: [{ label: 'Server setup page', href: '/dashboard' }],
     updated: '2026-12-06',
   },
@@ -1100,7 +1206,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'The War page has the current war clock and live board. The tabs are Attendance, Ratings, Warnings and Log. Attendance is visible to members. Ratings and Log need the `War` feature. Warnings holds the persistent warning list and the `Issue warning` action.',
+            text: 'The War page has the current war clock and live board. The tabs are Attendance, Ratings, Warnings and Log. Attendance is visible to members. Ratings and Log need the `War` feature. Warnings holds the persistent warning list and the `Issue warning` action. `Reset attacks` on an attendance row is a sensitive action: staff and team leads queue it for the owner first.',
           },
         ],
       },
@@ -1118,7 +1224,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: '`Server setup` links channels, names teams, assigns captains and appoints staff with feature checkboxes. `Aliases` manages in-game names. `Settings` holds the Light / Dark / Match device switch, your account details and the server plan summary. `Billing` holds the plan picker and the current plan state; every member can open it, and the sidebar also links `Help & Support`.',
+            text: '`Server setup` links channels, names teams, assigns captains and appoints staff with feature checkboxes. For the owner and creator it also shows `Approvals`: the sensitive-action queue and its audit history. `Aliases` manages in-game names. `Settings` holds the Light / Dark / Match device switch, your account details and the server plan summary. `Billing` holds the plan picker and the current plan state; every member can open it, and the sidebar also links `Help & Support`.',
           },
         ],
       },
@@ -1238,6 +1344,10 @@ export const HELP_GUIDES: HelpGuide[] = [
             kind: 'text',
             text: 'Access adds up in layers. The creator (Discord ids in `CREATOR_DISCORD_IDS`) is owner-level on every server where they are a member and is never listed in Server setup. The Discord server owner has every feature on that server, and ownership transfers are picked up automatically. Members with Discord `Administrator` or `Manage Server` also get every feature, because Discord already grants them management rights. The owner appoints server staff under `Server setup` → `Staff` with a tier and feature checkboxes; each appointee gets only the ticked features. Team leads, co-leads and helpers are captain slots the owner assigns on the team editor; they act on their own team only. A player whose alias is on the server but who is in none of those layers gets a read-only dashboard: data is visible, changes are not. Paying for a plan is separate: it activates premium and never grants staff rights.',
           },
+          {
+            kind: 'text',
+            text: 'Sensitive actions are separate from features. Deleting a team, wiping or renaming a roster, bulk alias removal, resetting war attacks, and plan or channel changes never apply directly for staff or team leads: they are queued and the bot DMs the Discord server owner `Accept` / `Reject`. The owner and creator bypass the queue and apply directly; Discord `Administrator` / `Manage Server` does not. Pending requests and the decision history live under `Server setup` → `Approvals` for the owner and creator.',
+          },
         ],
       },
       {
@@ -1253,7 +1363,7 @@ export const HELP_GUIDES: HelpGuide[] = [
           },
           {
             kind: 'text',
-            text: 'Captains are the team-scoped layer: up to five slots per team (1 lead, 3 co-leads, 1 helper — fill only what you use). A captain can start and stop the war board, set attack counts, edit the missing and excused lists and open their team\'s race board, from the bot and the dashboard. A captain cannot open `Server setup`, manage aliases or maze, change billing, or act in another team\'s channel. The owner assigns captains on the team editor.',
+            text: 'Captains are the team-scoped layer: five slots per team labelled Lead / Co-lead / Helper (1 / 3 / 1 — fill only what you use). A captain can start and stop the war board, set attack counts, edit the missing and excused lists and open their team\'s race board, from the bot and the dashboard. A captain cannot open `Server setup`, manage aliases or maze, change billing, or act in another team\'s channel. The owner assigns captains on the team editor.',
           },
         ],
       },
@@ -1293,7 +1403,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         ],
       },
     ],
-    related: ['bot-permissions', 'server-setup', 'billing-and-trial', 'contact-support'],
+    related: ['bot-permissions', 'server-setup', 'billing-and-trial', 'contact-support', 'owner-approvals'],
     links: [
       { label: 'Server dashboard', href: '/dashboard' },
       { label: 'Player page', href: '/player' },

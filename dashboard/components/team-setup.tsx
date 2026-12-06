@@ -23,15 +23,23 @@ import {
   removeTeamCaptain,
   requestApproval,
   saveTeam,
+  updateTeamCaptainSlot,
 } from '@/lib/data'
 import { needsOwnerApproval } from '@/lib/approvals'
 import { createClient } from '@/lib/supabase/client'
 import { effectiveTeamLimit, isPremiumActive, planLabel, teamLimitLabel } from '@/lib/plans'
 import { aliasForDiscordId, isSnowflake, NO_ALIAS_LABEL } from '@/lib/format'
 import {
+  CAPTAIN_SLOTS,
+  CAPTAIN_SLOT_LABELS,
   GUILD_SETUP_LABELS,
   MAX_TEAM_CAPTAINS,
+  captainSlotError,
+  effectiveCaptainSlot,
+  isCaptainSlot,
+  slotCounts,
   validateGuildSetup,
+  type CaptainSlot,
   type GuildSetupErrors,
   type GuildSetupField,
   type GuildSetupValues,
@@ -72,6 +80,13 @@ const TEAM_FIELD_LABELS: Record<(typeof TEAM_CHANNEL_FIELDS)[number], string> = 
   team_role_id: 'team role',
   race_channel_id: 'race channel',
   race_role_id: 'race role',
+}
+
+/** Colour only marks the slot in the captain list; the label carries the meaning. */
+const CAPTAIN_SLOT_TONES: Record<CaptainSlot, 'blue' | 'slate' | 'green'> = {
+  lead: 'blue',
+  co_lead: 'slate',
+  helper: 'green',
 }
 
 /** Only validation and write errors stay inline; successes are confirmed with a toast. */
@@ -126,6 +141,8 @@ export function TeamSetup({
   const [editor, setEditor] = useState<EditorState | null>(null)
   const [captainAlias, setCaptainAlias] = useState('')
   const [captainId, setCaptainId] = useState('')
+  /** Slot for the next captain added from either input; empty slots are optional. */
+  const [captainSlot, setCaptainSlot] = useState<CaptainSlot>('co_lead')
   const [busy, setBusy] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<Feedback>(null)
   const toast = useToast()
@@ -361,14 +378,27 @@ export function TeamSetup({
 
   const addCaptain = async (value: string) => {
     if (!editor?.team) return
-    setBusy('captain-add')
     setFeedback(null)
+    // Validate before writing: the same rules the data layer enforces, so a full slot shows
+    // the limit message without a round-trip.
+    const slotError = captainSlotError(captainsByTeam[editor.team.id] ?? [], captainSlot, value)
+    if (slotError) {
+      setFeedback({ tone: 'red', text: slotError })
+      return
+    }
+    setBusy('captain-add')
     try {
-      await addTeamCaptain(createClient(), String(guild.guild_id), editor.team.id, value)
+      await addTeamCaptain(
+        createClient(),
+        String(guild.guild_id),
+        editor.team.id,
+        value,
+        captainSlot,
+      )
       setCaptainAlias('')
       setCaptainId('')
       await reload()
-      toast.success('Captain added')
+      toast.success(`${CAPTAIN_SLOT_LABELS[captainSlot]} added`)
     } catch (caught) {
       setFeedback({
         tone: 'red',
@@ -397,11 +427,47 @@ export function TeamSetup({
     }
   }
 
+  const changeCaptainSlot = async (captain: TeamCaptain, slot: CaptainSlot) => {
+    if (!editor?.team || effectiveCaptainSlot(captain) === slot) return
+    setFeedback(null)
+    // The five-slot rules (the Co-lead cap is app-enforced; Lead and Helper are also DB
+    // unique). The change keeps the same person on the team, so only the target slot counts.
+    const slotError = captainSlotError(
+      captainsByTeam[editor.team.id] ?? [],
+      slot,
+      captain.discord_id,
+    )
+    if (slotError) {
+      setFeedback({ tone: 'red', text: slotError })
+      return
+    }
+    setBusy(`captain-slot-${captain.discord_id}`)
+    try {
+      await updateTeamCaptainSlot(
+        createClient(),
+        String(guild.guild_id),
+        editor.team.id,
+        String(captain.discord_id),
+        slot,
+      )
+      await reload()
+      toast.success(`Slot changed to ${CAPTAIN_SLOT_LABELS[slot]}`)
+    } catch (caught) {
+      setFeedback({
+        tone: 'red',
+        text: caught instanceof Error ? caught.message : 'Could not change the captain slot.',
+      })
+    } finally {
+      setBusy(null)
+    }
+  }
+
   const renderEditor = (current: EditorState, isNew: boolean) => {
     const team = current.team
     const drafts = current.draft
     const captains = team ? captainsByTeam[team.id] ?? [] : []
     const atCaptainLimit = captains.length >= MAX_TEAM_CAPTAINS
+    const counts = slotCounts(captains)
 
     return (
       <div className="well space-y-4 p-4">
@@ -505,15 +571,20 @@ export function TeamSetup({
 
         {team ? (
           <div className="space-y-3">
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
               <p className="mono-label">Captains</p>
               <span className="text-[11.5px] text-slate-500">
-                {captains.length}/{MAX_TEAM_CAPTAINS}
+                Lead {counts.lead}/1 · Co-lead {counts.co_lead}/3 · Helper {counts.helper}/1
+                {' · '}
+                {captains.length}/{MAX_TEAM_CAPTAINS} filled
               </span>
             </div>
 
             {atCaptainLimit ? (
-              <p className="text-[11.5px] text-slate-500">Staff limit reached for this team.</p>
+              <p className="text-[11.5px] text-slate-500">
+                All five captain slots are filled (1 Lead, 3 Co-leads, 1 Helper). Remove one
+                before adding another.
+              </p>
             ) : null}
 
             {captains.length === 0 ? (
@@ -522,6 +593,11 @@ export function TeamSetup({
               <ul className="border-t border-white/[0.07]">
                 {captains.map((captain, index) => {
                   const alias = aliasForDiscordId(aliases, captain.discord_id)
+                  const slot = effectiveCaptainSlot(captain)
+                  // A row read before the slot migration has no column to write, so it shows
+                  // the effective Co-lead label only (the page must not break pre-migration).
+                  const canEditSlot = isCaptainSlot(captain.slot)
+                  const slotBusy = busy === `captain-slot-${captain.discord_id}`
                   return (
                     <li
                       key={String(captain.discord_id)}
@@ -529,17 +605,39 @@ export function TeamSetup({
                     >
                       <span className="flex min-w-0 items-center gap-2 text-[12.5px]">
                         <UserRound className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+                        <Badge tone={CAPTAIN_SLOT_TONES[slot]} dot>
+                          {CAPTAIN_SLOT_LABELS[slot]}
+                        </Badge>
                         <span className="truncate text-slate-200">{alias ?? NO_ALIAS_LABEL}</span>
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => removeCaptain(captain)}
-                        disabled={busy === `captain-${captain.discord_id}`}
-                        className="p-1 text-slate-500 transition-colors hover:text-danger-300"
-                        aria-label={`Remove captain ${alias ?? index + 1}`}
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
+                      <span className="flex shrink-0 items-center gap-1.5">
+                        {canEditSlot ? (
+                          <Select
+                            value={slot}
+                            onChange={(event) =>
+                              void changeCaptainSlot(captain, event.target.value as CaptainSlot)
+                            }
+                            disabled={slotBusy}
+                            aria-label={`Slot for ${alias ?? `captain ${index + 1}`}`}
+                            className="w-[94px] shrink-0 text-[11.5px]"
+                          >
+                            {CAPTAIN_SLOTS.map((option) => (
+                              <option key={option} value={option}>
+                                {CAPTAIN_SLOT_LABELS[option]}
+                              </option>
+                            ))}
+                          </Select>
+                        ) : null}
+                        <button
+                          type="button"
+                          onClick={() => removeCaptain(captain)}
+                          disabled={busy === `captain-${captain.discord_id}`}
+                          className="p-1 text-slate-500 transition-colors hover:text-danger-300"
+                          aria-label={`Remove captain ${alias ?? index + 1}`}
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </span>
                     </li>
                   )
                 })}
@@ -562,6 +660,18 @@ export function TeamSetup({
                       </option>
                     ))}
                   </Select>
+                  <Select
+                    value={captainSlot}
+                    onChange={(event) => setCaptainSlot(event.target.value as CaptainSlot)}
+                    aria-label="Captain slot"
+                    className="w-[94px] shrink-0 text-[11.5px]"
+                  >
+                    {CAPTAIN_SLOTS.map((slot) => (
+                      <option key={slot} value={slot}>
+                        {CAPTAIN_SLOT_LABELS[slot]}
+                      </option>
+                    ))}
+                  </Select>
                   <Button
                     variant="secondary"
                     size="sm"
@@ -573,7 +683,10 @@ export function TeamSetup({
                   </Button>
                 </div>
               </Field>
-              <Field label="Add by Discord ID">
+              <Field
+                label="Add by Discord ID"
+                hint="The new captain fills the slot selected above."
+              >
                 <div className="flex gap-2">
                   <TextInput
                     value={captainId}
@@ -729,11 +842,14 @@ export function TeamSetup({
                               {captains.length === 0
                                 ? 'none'
                                 : captains
-                                    .map(
-                                      (captain) =>
+                                    .map((captain) => {
+                                      const alias =
                                         aliasForDiscordId(aliases, captain.discord_id) ??
-                                        NO_ALIAS_LABEL,
-                                    )
+                                        NO_ALIAS_LABEL
+                                      const label =
+                                        CAPTAIN_SLOT_LABELS[effectiveCaptainSlot(captain)]
+                                      return `${alias} (${label})`
+                                    })
                                     .join(', ')}
                             </span>
                           </span>

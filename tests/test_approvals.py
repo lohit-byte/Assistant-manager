@@ -102,6 +102,25 @@ def test_queue_change_inserts_one_pending_row(clean_db):
     assert len(clean_db.rows("pending_changes")) == 1
 
 
+def test_repeat_request_replaces_the_older_pending_row(clean_db):
+    first = approvals.queue_change(
+        GUILD, 555, "delete_team", {"team_id": 7}, "Delete team Alpha")
+    second = approvals.queue_change(
+        GUILD, 555, "delete_team", {"team_id": 7}, "Delete team Alpha again")
+
+    rows = clean_db.rows("pending_changes")
+    assert first is not None and second is not None
+    assert len(rows) == 1
+    assert rows[0]["summary"] == "Delete team Alpha again"
+
+
+def test_repeat_request_with_other_details_does_not_replace(clean_db):
+    approvals.queue_change(GUILD, 555, "delete_team", {"team_id": 7}, "Delete team Alpha")
+    approvals.queue_change(GUILD, 555, "delete_team", {"team_id": 8}, "Delete team Beta")
+
+    assert len(clean_db.rows("pending_changes")) == 2
+
+
 def test_queue_change_refuses_unknown_kinds_and_never_crashes(clean_db):
     assert approvals.queue_change(GUILD, 555, "drop_everything", {}, "no") is None
     assert clean_db.rows("pending_changes") == []

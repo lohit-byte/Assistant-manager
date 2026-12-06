@@ -57,6 +57,7 @@ class FakeDB:
     def reset(self):
         self.tables = {name: [] for name in self.TABLES}
         self.calls = []
+        self._fail_select = []
 
     def table(self, name):
         self.tables.setdefault(name, [])
@@ -77,6 +78,14 @@ class FakeDB:
 
     def ops(self, name):
         return [op for (tbl, op, _payload) in self.calls if tbl == name]
+
+    def fail_select(self, table, contains, message="select failed"):
+        """Make the next selects of `table` containing `contains` raise.
+
+        Stands in for a PostgREST error (e.g. 42703 "column does not exist")
+        without adding an impossible column to the in-memory table.
+        """
+        self._fail_select.append((table, contains, message))
 
 
 class _Query:
@@ -204,6 +213,9 @@ class _Query:
         ]
 
         if self.op == "select":
+            for table, contains, message in self.db._fail_select:
+                if table == self.name and contains in (self.cols or ""):
+                    raise RuntimeError(message)
             res = matched
             if self._order:
                 res = sorted(res, key=lambda r: r.get(self._order) is None)

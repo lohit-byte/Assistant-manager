@@ -13,11 +13,13 @@ import discord
 from discord.ext import commands
 
 from database import (
+    CAPTAIN_SLOT_LABELS,
     supabase,
     feature_denied,
     get_player_alias,
     get_player_team,
     get_team_by_name,
+    get_team_captains_by_team,
     get_team_players_map,
     get_team_roster,
     has_feature,
@@ -40,6 +42,34 @@ def _words(raw):
 
 def _channel_id(team):
     return team.get("war_channel_id")
+
+
+def _member_name(guild, discord_id):
+    member = guild.get_member(discord_id) if guild is not None else None
+    return member.display_name if member is not None else str(discord_id)
+
+
+def _captain_summary(guild, rows):
+    """Captain labels for one team, or None when it has no captains.
+
+    Lead / Co-lead / Helper when the slot column exists. Before the slot
+    migration every slot is None, so the captains are listed as plain names.
+    """
+    if not rows:
+        return None
+    by_slot = {}
+    for row in rows:
+        by_slot.setdefault(row.get("slot"), []).append(int(row["discord_id"]))
+    parts = []
+    for slot in ("lead", "co_lead", "helper"):
+        names = [_member_name(guild, i) for i in by_slot.get(slot, [])]
+        if names:
+            parts.append(f"{CAPTAIN_SLOT_LABELS[slot]}: {', '.join(names)}")
+    if not parts:
+        names = ", ".join(_member_name(guild, int(row["discord_id"]))
+                          for row in rows)
+        return f"🎖️ {names}" if names else None
+    return "🎖️ " + " · ".join(parts)
 
 
 class Teams(commands.Cog):
@@ -80,6 +110,8 @@ class Teams(commands.Cog):
                 .eq("guild_id", ctx.guild.id).order("name").execute()
             )
             rosters = await asyncio.to_thread(get_team_players_map, ctx.guild.id)
+            captains = await asyncio.to_thread(
+                get_team_captains_by_team, ctx.guild.id)
             settings = await asyncio.to_thread(
                 lambda: supabase.table("war_settings")
                 .select("attacks_required, exempt_absent")
@@ -106,8 +138,13 @@ class Teams(commands.Cog):
             war_id = team.get("war_channel_id")
             channel_text = "⚔️ <#%s>" % war_id if war_id else "_no channel_"
             absence = "absences exempt" if exempt else "absences count"
-            lines.append("• **%s** — 👥 %s · %s · %s attacks · %s"
-                         % (name, count, channel_text, attacks, absence))
+            line = ("• **%s** — 👥 %s · %s · %s attacks · %s"
+                    % (name, count, channel_text, attacks, absence))
+            summary = _captain_summary(
+                ctx.guild, captains.get(team.get("id")))
+            if summary:
+                line += f" · {summary}"
+            lines.append(line)
         embed = discord.Embed(
             title=f"👥 Teams ({len(lines)})",
             description="\n".join(lines)[:4000],
@@ -125,6 +162,8 @@ class Teams(commands.Cog):
         if not await self._can_manage(ctx, team):
             return await ctx.send(feature_denied("teams"))
         roster = await asyncio.to_thread(get_team_roster, ctx.guild.id, team)
+        captains = await asyncio.to_thread(
+            get_team_captains_by_team, ctx.guild.id)
         if not roster:
             return await ctx.send(
                 f"ℹ️ **{team.get('name')}** has no rostered players yet — "
@@ -139,6 +178,9 @@ class Teams(commands.Cog):
                 lines.append(f"• `{alias}` — ⚠️ left the server")
             else:
                 lines.append(f"• `{alias}` — {member.display_name}")
+        summary = _captain_summary(ctx.guild, captains.get(team.get("id")))
+        if summary:
+            lines.insert(0, summary)
         text = "\n".join(lines)
         if departed:
             text += f"\n\n⚠️ {departed} player(s) left the server; `!alias prune` cleans their aliases."

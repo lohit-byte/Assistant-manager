@@ -168,10 +168,16 @@ export interface Team {
   created_at: string | null
 }
 
-/** A captain is staff for their team only (assigned by Discord user id). */
+/**
+ * A captain is staff for their team only (assigned by Discord user id). The slot is the
+ * Phase 3 label: one Lead, three Co-leads and one Helper per team. Optional so a deploy
+ * before the team-captain-slots migration keeps compiling and reading rows: a row without
+ * the column (or with null) behaves as a Co-lead, the column default.
+ */
 export interface TeamCaptain {
   team_id: number
   discord_id: Id
+  slot?: 'lead' | 'co_lead' | 'helper' | null
   created_at: string | null
 }
 

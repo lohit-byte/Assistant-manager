@@ -279,6 +279,21 @@ def get_guild_staff_ids(guild_id: int) -> set:
     return {row["discord_id"] for row in get_guild_staff_rows(guild_id)}
 
 
+def get_war_feature_staff_ids(guild_id: int) -> list[int]:
+    """Appointed staff of a guild whose features include war, in row order.
+
+    Used by the war-end notice as the fallback ping when the channel's team has
+    no lead/co-leads. Reuses the 60s-cached get_guild_staff_rows, so it costs no
+    extra query and grants nothing: an appointment without the war feature is
+    never returned.
+    """
+    ids = []
+    for row in get_guild_staff_rows(guild_id):
+        if "war" in row["features"] and row["discord_id"] not in ids:
+            ids.append(row["discord_id"])
+    return ids
+
+
 def is_creator(m) -> bool:
     try:
         return int(m.id) in get_creator_ids()
@@ -368,6 +383,133 @@ def get_team_captain_map(guild_id: int) -> dict:
         return {}
     _team_cache[guild_id] = (now, mapping)
     return mapping
+
+
+_team_captains_cache = {}
+_captain_slots_supported = True
+_captain_slots_warned = False
+
+CAPTAIN_SLOT_LABELS = {"lead": "Lead", "co_lead": "Co-lead", "helper": "Helper"}
+
+
+def clear_team_captains_cache() -> None:
+    """Drop the slot-aware captain cache and re-arm the pre-migration guard."""
+    global _captain_slots_supported, _captain_slots_warned
+    _team_captains_cache.clear()
+    _captain_slots_supported = True
+    _captain_slots_warned = False
+
+
+def _missing_slot_column(error) -> bool:
+    """True when a PostgREST error says team_captains.slot does not exist."""
+    text = str(error).lower()
+    if "42703" in text:
+        return True
+    return "slot" in text and ("column" in text or "does not exist" in text)
+
+
+def _team_captain_snapshot(guild_id: int):
+    """(team id -> war channel id, team id -> [{discord_id, slot}]) cached 60s.
+
+    One lookup feeds both the war-end mentions and the team labels. Before the
+    slot migration (PostgREST 42703) the slot-less select is used instead, so
+    slots are None: no lead is reported and callers show plain names. A failure
+    logs once and returns empty maps, keeping the old behaviour.
+    """
+    now = time.time()
+    cached = _team_captains_cache.get(guild_id)
+    if cached and now - cached[0] < 60:
+        return cached[1], cached[2]
+    global _captain_slots_supported, _captain_slots_warned
+    channels, captains = {}, {}
+    try:
+        res = supabase.table("teams").select(
+            "id, war_channel_id").eq("guild_id", guild_id).execute()
+        teams = res.data or []
+        team_ids = [team["id"] for team in teams if team.get("id") is not None]
+        for team in teams:
+            if team.get("id") is None:
+                continue
+            channels[team["id"]] = team.get("war_channel_id")
+            captains[team["id"]] = []
+        if team_ids:
+            cols = "team_id, discord_id" + (
+                ", slot" if _captain_slots_supported else "")
+            try:
+                rows_res = supabase.table("team_captains").select(
+                    cols).in_("team_id", team_ids).execute()
+            except Exception as e:
+                if not (_captain_slots_supported and _missing_slot_column(e)):
+                    raise
+                # Pre-migration database: old query, logged exactly once.
+                _captain_slots_supported = False
+                if not _captain_slots_warned:
+                    print("team_captains.slot is missing; captain slots "
+                          "disabled until the migration runs")
+                    _captain_slots_warned = True
+                rows_res = supabase.table("team_captains").select(
+                    "team_id, discord_id").in_("team_id", team_ids).execute()
+            for row in rows_res.data or []:
+                team_id = row.get("team_id")
+                if row.get("discord_id") is None or team_id not in captains:
+                    continue
+                slot = row.get("slot")
+                if slot is not None:
+                    slot = str(slot).strip().lower()
+                    if slot not in CAPTAIN_SLOT_LABELS:
+                        slot = None
+                captains[team_id].append({
+                    "discord_id": int(row["discord_id"]),
+                    "slot": slot,
+                })
+    except Exception as e:
+        print(f"Team captain slot lookup failed: {e}")
+        return {}, {}
+    _team_captains_cache[guild_id] = (now, channels, captains)
+    return channels, captains
+
+
+def get_team_captains_by_team(guild_id: int) -> dict:
+    """team id -> captain rows [{discord_id, slot}] (slot-aware, cached 60s)."""
+    _channels, captains = _team_captain_snapshot(guild_id)
+    return {team_id: list(rows) for team_id, rows in captains.items()}
+
+
+def get_team_leads(guild_id: int, channel_id: int) -> list[int]:
+    """Discord ids to notify at war end: the channel team's lead, then co-leads.
+
+    The team that owns the war channel is found by teams.war_channel_id. Lead
+    first, then co-leads in row order, duplicates dropped; helpers and every
+    other team are excluded. Empty before the slot migration or on any failure,
+    so the caller falls back to server staff and then the team role.
+    """
+    if channel_id is None or not _captain_slots_supported:
+        return []
+    channels, captains = _team_captain_snapshot(guild_id)
+    try:
+        wanted = int(channel_id)
+    except (TypeError, ValueError):
+        return []
+    team_id = None
+    for candidate_id, candidate_channel in channels.items():
+        try:
+            if candidate_channel is not None and int(candidate_channel) == wanted:
+                team_id = candidate_id
+                break
+        except (TypeError, ValueError):
+            continue
+    if team_id is None:
+        return []
+    rows = captains.get(team_id) or []
+    ordered = [row["discord_id"] for row in rows if row.get("slot") == "lead"]
+    ordered += [row["discord_id"] for row in rows if row.get("slot") == "co_lead"]
+    seen, leads = set(), []
+    for discord_id in ordered:
+        if discord_id in seen:
+            continue
+        seen.add(discord_id)
+        leads.append(discord_id)
+    return leads
 
 
 async def is_team_staff(m, channel_id: int, feature: str | None = None) -> bool:

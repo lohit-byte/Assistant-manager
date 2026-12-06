@@ -137,6 +137,15 @@ def build_overview(is_staff):
             value="`!ids` · `!roles` · `!absence timezone`",
             inline=False,
         )
+        e.add_field(
+            name="⏳ Approvals",
+            value=(
+                "Sensitive changes (delete team, bulk aliases, reset attacks, "
+                "plan or channel changes) wait for the server owner's "
+                "Accept/Reject in a DM (48 h)."
+            ),
+            inline=False,
+        )
     topics = ["war", "maze", "race", "team", "pass", "island", "pings"]
     if is_staff:
         topics += ["alias", "warning", "ids", "absence"]
@@ -175,7 +184,9 @@ def build_topic(topic, is_staff):
             value=(
                 "`!war board` · `!war board stop` — live board\n"
                 "`!war attacks <name> <count>` — correct a count\n"
-                "`!war check` — who is still short"
+                "`!war check` — who is still short\n"
+                "War-end notice pings the team's Lead and Co-leads "
+                "(then War-feature staff, then the team role/@here)."
             ),
             inline=False,
         )
@@ -272,7 +283,9 @@ def build_topic(topic, is_staff):
         e = _embed(
             "👥 Teams",
             discord.Color.teal(),
-            "Teams group players for war; each team has its own roster and rules.",
+            "Teams group players for war; each team has its own roster and rules.\n"
+            "5 captain slots per team: 1 Lead, 3 Co-leads, 1 Helper "
+            "(all optional); the war-end notice pings that team's Lead and Co-leads.",
         )
         e.add_field(
             name="Everyone",
@@ -316,6 +329,14 @@ def build_topic(topic, is_staff):
                 inline=False,
             )
             e.add_field(
+                name="Approvals",
+                value=(
+                    "`!alias prune` waits for the server owner's approval unless "
+                    "you are the owner or creator."
+                ),
+                inline=False,
+            )
+            e.add_field(
                 name="How sync names players",
                 value=(
                     "The alias is the member's server nickname, or their Discord "
@@ -328,8 +349,9 @@ def build_topic(topic, is_staff):
             )
         else:
             e.description += (
-                "\nStaff with the Aliases feature manage aliases. "
-                "The owner appoints staff on the dashboard: Server setup → Staff."
+                "\nStaff with the Aliases feature manage aliases; bulk removal "
+                "waits for the owner's approval. The owner appoints staff on the "
+                "dashboard: Server setup → Staff."
             )
         return e
 

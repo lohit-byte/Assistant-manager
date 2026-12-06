@@ -43,6 +43,29 @@ export const GUILD_SETUP_LABELS: Record<GuildSetupField, string> = {
 }
 
 /**
+ * The five captain slots per team: 1 Lead, 3 Co-leads, 1 Helper. `slot` is the
+ * `team_captains.slot` column from the Phase 3 migration; a row read before that migration
+ * (or with a null slot) behaves as a Co-lead, the column default. Every slot is optional.
+ */
+export const CAPTAIN_SLOTS = ['lead', 'co_lead', 'helper'] as const
+export type CaptainSlot = (typeof CAPTAIN_SLOTS)[number]
+
+export const CAPTAIN_SLOT_LABELS: Record<CaptainSlot, string> = {
+  lead: 'Lead',
+  co_lead: 'Co-lead',
+  helper: 'Helper',
+}
+
+export const CAPTAIN_SLOT_LIMITS: Record<CaptainSlot, number> = {
+  lead: 1,
+  co_lead: 3,
+  helper: 1,
+}
+
+/** The user-facing summary of the slot limits, used in every refusal message. */
+export const CAPTAIN_SLOT_SUMMARY = 'A team can have one Lead, three Co-leads and one Helper.'
+
+/**
  * A team's captains are its staff on the bot. The game allows one alliance leader, three
  * co-leaders and one helper, so five staff per team is the most anybody can actually hold.
  * Every slot is optional: a team can run with fewer captains.
@@ -59,6 +82,64 @@ export function captainLimitError(captainIds: string[], discordId: string): stri
   if (ids.includes(clean)) return null
   if (ids.length >= MAX_TEAM_CAPTAINS) {
     return `A team can have up to ${MAX_TEAM_CAPTAINS} staff (1 leader, 3 co-leads and 1 helper). Remove one before adding another.`
+  }
+  return null
+}
+
+/** True when a value is one of the three captain slots. */
+export function isCaptainSlot(value: unknown): value is CaptainSlot {
+  return typeof value === 'string' && (CAPTAIN_SLOTS as readonly string[]).includes(value)
+}
+
+/**
+ * The slot a captain row counts as. A row without the column (a deploy before the Phase 3
+ * migration) or with a null/unknown value counts as a Co-lead, the column default, so the
+ * limits stay meaningful before the SQL is applied.
+ */
+export function effectiveCaptainSlot(captain: { slot?: unknown } | null | undefined): CaptainSlot {
+  return isCaptainSlot(captain?.slot) ? captain.slot : 'co_lead'
+}
+
+/** How many captains currently fill each slot, counting rows without a slot as Co-leads. */
+export function slotCounts(
+  captains: ({ discord_id?: string | number | null; slot?: unknown } | null | undefined)[],
+): Record<CaptainSlot, number> {
+  const counts: Record<CaptainSlot, number> = { lead: 0, co_lead: 0, helper: 0 }
+  for (const captain of captains) counts[effectiveCaptainSlot(captain)] += 1
+  return counts
+}
+
+function cleanCaptainId(value: string | number | null | undefined): string {
+  return String(value ?? '').replace(/\D/g, '')
+}
+
+/**
+ * Why putting this player in `slot` should be refused, or null when it is fine.
+ *   * Limits: one Lead, three Co-leads, one Helper, and five captains in total.
+ *   * Re-adding somebody who already holds that slot is a no-op, not a refusal.
+ *   * Changing somebody's slot counts them out of the old slot first.
+ *   * Passing no discord id means "a new captain": the total limit applies as well.
+ */
+export function captainSlotError(
+  captains: ({ discord_id?: string | number | null; slot?: unknown } | null | undefined)[],
+  slot: CaptainSlot,
+  discordId?: string | number | null,
+): string | null {
+  if (!isCaptainSlot(slot)) return 'Pick a captain slot: Lead, Co-lead or Helper.'
+  const clean = cleanCaptainId(discordId)
+  const existing = clean
+    ? captains.find((captain) => cleanCaptainId(captain?.discord_id) === clean) ?? null
+    : null
+  if (existing && effectiveCaptainSlot(existing) === slot) return null
+
+  const counts = slotCounts(captains)
+  const limit = CAPTAIN_SLOT_LIMITS[slot]
+  const held = counts[slot]
+  if (held >= limit) {
+    return `The ${CAPTAIN_SLOT_LABELS[slot]} slot${limit > 1 ? 's are' : ' is'} already filled. ${CAPTAIN_SLOT_SUMMARY}`
+  }
+  if (!existing && captains.length >= MAX_TEAM_CAPTAINS) {
+    return `A team can have up to ${MAX_TEAM_CAPTAINS} staff (1 Lead, 3 Co-leads and 1 Helper). Remove one before adding another.`
   }
   return null
 }
