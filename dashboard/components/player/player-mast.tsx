@@ -43,7 +43,7 @@ export function PlayerMast({
   )
 }
 
-/** "USD $2.49/mo, $19/yr · INR ₹99/mo, ₹799/yr", built from the pricing source. */
+/** "USD $1.99/mo, $14.99/yr · INR ₹99/mo, ₹699/yr", built from the pricing source. */
 function planLine(currency: Currency): string {
   return `${formatPrice(PLAYER_PLANS.player_monthly.prices[currency], currency)}/mo, ${playerPlanPrice(
     'player_yearly',

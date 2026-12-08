@@ -326,7 +326,7 @@ test('player pass upgrade converts the remaining monthly value into yearly days'
     currency: 'INR',
     now: NOW,
   })
-  assert.equal(window.expiresAt, '2031-01-16T01:48:08.110Z')
+  assert.equal(window.expiresAt, '2031-01-18T05:33:44.034Z')
   assert.deepEqual(window.expireIds, [1])
   assert.equal(window.lifetime, false)
 })
@@ -343,7 +343,7 @@ test('player pass downgrade keeps the paid value as monthly days', () => {
     currency: 'INR',
     now: NOW,
   })
-  assert.equal(window.expiresAt, '2030-04-07T08:01:47.597Z')
+  assert.equal(window.expiresAt, '2030-03-30T00:46:37.509Z')
 })
 
 test('overlapping legacy passes all contribute their remaining value', () => {
@@ -450,7 +450,7 @@ test('player pass grant expires the old pass and inserts the stacked period', as
     currency: 'USD',
     now: NOW,
   })
-  assert.equal(window?.expiresAt, '2031-01-16T22:40:25.263Z')
+  assert.equal(window?.expiresAt, '2031-01-17T03:38:42.348Z')
   const active = tables.player_passes.filter((row) => row.status === 'active')
   assert.equal(active.length, 1)
   assert.equal(active[0].external_ref, 'tx_new')

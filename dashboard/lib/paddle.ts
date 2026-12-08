@@ -12,13 +12,13 @@ const PRICE_ENV: Record<PlayerPlanKey, string> = {
 }
 
 /**
- * Production price ids as created in Paddle (2026-12-01). Price ids are public,
+ * Production price ids as created in Paddle (2026-12-08 reprice). Price ids are public,
  * not secrets, so they live in code as the default; the env var above can
  * override them for sandbox/rotated catalogues.
  */
 const PRICE_FALLBACK: Record<PlayerPlanKey, string> = {
-  player_monthly: 'pri_01m8r8kg1yem6strkny3snbhb7',
-  player_yearly: 'pri_01m8r8kgqye2zetxd7v8x40kx0',
+  player_monthly: 'pri_01m9a2exy81pj818ggnx46x2g0',
+  player_yearly: 'pri_01m9a2ey6k9tdmsm6kbhewdhr3',
 }
 
 /** The Paddle price id for a player plan: env override, else the shipped default. */

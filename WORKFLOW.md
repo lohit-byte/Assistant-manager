@@ -335,12 +335,12 @@ A row is active when its status is active, its kind is monthly or yearly, it has
 
 | Product | USD (Paddle) | INR (Cashfree) |
 | --- | --- | --- |
-| Player Pass monthly | $2.49 | ₹99 |
-| Player Pass yearly | $19 | ₹799 |
-| Server Team monthly (1 team) | $7.99 | ₹499 |
-| Server Team yearly (1 team) | $59 | ₹3,999 |
-| Server Alliance monthly (unlimited teams) | $9.99 | ₹649 |
-| Server Alliance yearly (unlimited teams) | $79 | ₹4,999 |
+| Player Pass monthly | $1.99 | ₹99 |
+| Player Pass yearly | $14.99 | ₹699 |
+| Server Team monthly (1 team) | $3.99 | ₹299 |
+| Server Team yearly (1 team) | $34 | ₹2,499 |
+| Server Alliance monthly (unlimited teams) | $5.99 | ₹449 |
+| Server Alliance yearly (unlimited teams) | $49 | ₹3,499 |
 
 - Currency is a real switch: USD opens Paddle, INR opens Cashfree. Prices are computed from one plan table, never typed into copy.
 - Paddle price ids are resolved server-side by plan key. There is no client-supplied product id.

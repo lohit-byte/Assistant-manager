@@ -733,7 +733,7 @@ export const HELP_GUIDES: HelpGuide[] = [
           },
           {
             kind: 'text',
-            text: 'After the trial, the pass costs USD $2.49 per month or $19 per year, or INR ₹99 per month or ₹799 per year.',
+            text: 'After the trial, the pass costs USD $1.99 per month or $14.99 per year, or INR ₹99 per month or ₹699 per year.',
           },
         ],
       },
@@ -1269,8 +1269,8 @@ export const HELP_GUIDES: HelpGuide[] = [
           {
             kind: 'list',
             items: [
-              'Team: USD $7.99 per month or $59 per year. INR ₹499 per month or ₹3,999 per year. One tracked team.',
-              'Alliance: USD $9.99 per month or $79 per year. INR ₹649 per month or ₹4,999 per year. Unlimited teams.',
+              'Team: USD $3.99 per month or $34 per year. INR ₹299 per month or ₹2,499 per year. One tracked team.',
+              'Alliance: USD $5.99 per month or $49 per year. INR ₹449 per month or ₹3,499 per year. Unlimited teams.',
               'Both plans unlock every feature. They differ only in how many teams and channels the server can track.',
             ],
           },
@@ -1303,7 +1303,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'The Player Pass trial lasts 14 days, needs no card and does not auto-charge. After that it is USD $2.49 per month or $19 per year, or INR ₹99 per month or ₹799 per year. Start it on `/player` and manage it in `/player/hub`.',
+            text: 'The Player Pass trial lasts 14 days, needs no card and does not auto-charge. After that it is USD $1.99 per month or $14.99 per year, or INR ₹99 per month or ₹699 per year. Start it on `/player` and manage it in `/player/hub`.',
           },
           {
             kind: 'text',

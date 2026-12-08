@@ -6,7 +6,7 @@ A Discord bot and web dashboard for Monster Legends. Two products, one codebase:
   lists, warnings, aliases, teams and captains. Billed per server (14-day trial).
 - **Player Pass** — an individual plan for any player: maze discount DMs and Progressive
   Islands skip-time DMs, in their local timezone. **14 days free with full access**, then
-  $2.49/mo or $19/yr (₹99/₹799) to keep it. No server admin needed.
+  $1.99/mo or $14.99/yr (₹99/₹699) to keep it. No server admin needed.
 
 The landing page has **two front doors** (Player login and Server login). After Discord login,
 the server owner and appointed staff choose between the server dashboard and their Player Hub;
@@ -122,8 +122,8 @@ the pass on every command).
 * **Player Hub** (`/player/hub`): pass card, free-trial countdown, alert toggles, island plan
   summary and the next pings. After the trial the hub is locked ("Please subscribe to enable
   premium features") until a monthly/yearly Player Pass is paid for. The plan picker has the same
-  **INR / USD switch** as server billing: INR opens the Cashfree checkout (₹99/₹799), USD
-  opens Paddle ($2.49/$19).
+  **INR / USD switch** as server billing: INR opens the Cashfree checkout (₹99/₹699), USD
+  opens Paddle ($1.99/$14.99).
 * **Per-player island plans:** the player picks a target node on the island page; the dashboard
   runs an **exact least-gem optimiser** over the captured ladder (drop rates + claim prices) and
   stores the steps. Each ping arrives **2 minutes after** its claim/collect moment and quotes the
@@ -170,11 +170,11 @@ the pass on every command).
 
 ## 💼 Subscription & Support
 * **Server plans** (Team, Alliance) are billed per server. The first 14 days are free (Trial).
-  - Team: $7.99/mo · ₹499/mo · $59/yr · ₹3,999/yr — 1 team (up to 30 players)
-  - Alliance: $9.99/mo · ₹649/mo · $79/yr · ₹4,999/yr — unlimited teams and alert channels
+  - Team: $3.99/mo · ₹299/mo · $34/yr · ₹2,499/yr — 1 team (up to 30 players)
+  - Alliance: $5.99/mo · ₹449/mo · $49/yr · ₹3,499/yr — unlimited teams and alert channels
   - Both unlock every feature; they differ only in tracked teams/channels per server.
-* **Individual Pass** is personal: 14 days free with full access, then $2.49/mo or $19/yr
-  (₹99/₹799). The trial needs no card and does not auto-charge; the pass unlocks when paid.
+* **Individual Pass** is personal: 14 days free with full access, then $1.99/mo or $14.99/yr
+  (₹99/₹699). The trial needs no card and does not auto-charge; the pass unlocks when paid.
 * If you have any billing issues or need to claim a subscription manually, please email
   warbot.support@gmail.com
 
