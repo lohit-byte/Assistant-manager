@@ -59,6 +59,10 @@ export const FAQ = [
     a: 'Sign in with Discord to unlock every feature for 14 days. No upfront payment or card is required. When the trial ends, the server keeps its board and history but the bot is locked until an active Team or Alliance plan is paid for.',
   },
   {
+    q: 'Can I pause my plan?',
+    a: 'No. A plan runs for its full term from the day it is paid, and idle time is not credited. If you renew or change plan before it ends, the remaining days are added to the new term, so no paid time is lost.',
+  },
+  {
     q: 'What is the difference between Team and Alliance?',
     a: 'Both unlock 100% of features. Team covers 1 team (up to 30 players). Alliance covers unlimited teams and alert channels per server, for multi-team alliances and large guilds.',
   },
@@ -179,10 +183,6 @@ export const faq = {
     {
       q: 'Is it free?',
       a: 'Every server starts with a 14-day trial and every feature unlocked. No card is required to start it. After the trial, the server keeps its board and history and needs an active plan to run the bot.',
-    },
-    {
-      q: 'Can I pause my plan?',
-      a: 'No. A plan runs for its full term from the day it is paid, and idle time is not credited. If you renew or change plan before it ends, the remaining days are added to the new term, so no paid time is lost.',
     },
     {
       q: 'Which permissions does it ask for?',
