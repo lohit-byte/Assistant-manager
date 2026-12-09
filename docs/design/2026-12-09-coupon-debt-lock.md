@@ -64,5 +64,8 @@ coupon they came from, and a settle action with a confirmation and note.
 * Cashfree guild orders do not carry a buyer id, so their debts fall back to the
   server owner.
 * An account can dodge the block by paying from another Discord account; the
-  settlement record still names the debtor.
+  settlement record still names the debtor. **Accepted 2026-12-09:** we are not
+  building IP/device/payment-instrument tracking for this. The limitation is
+  marked with a TODO in `dashboard/lib/coupon-debt.ts`; revisit only if
+  alt-account refund abuse appears in the debt list.
 * Pre-2026-12-09 coupons have no buyer and may end up unattributed.

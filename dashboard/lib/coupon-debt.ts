@@ -11,6 +11,13 @@ import { PLAYER_PLANS } from './player-pricing.ts'
  * invoice, or the server owner when the buyer is unknown). While a debt is open
  * the account cannot redeem coupons or start another plan, and no new coupon is
  * minted for it. An operator settles the debt after the money is recovered.
+ *
+ * KNOWN LIMITATION (accepted by the owner on 2026-12-09): the block is per
+ * Discord account, so a determined debtor can pay from a second account and dodge
+ * it. Fixing that would need identity correlation (IP, device or payment
+ * instrument matching), which is deliberately NOT built - no extra tracking is
+ * added for this. The settle record stays the audit trail. TODO(coupon-debt):
+ * revisit only if alt-account refund abuse actually shows up in the debt list.
  */
 
 /** One coupon use is one monthly Player Pass, valued in USD. */
