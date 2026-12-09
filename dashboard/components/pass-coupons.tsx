@@ -3,28 +3,48 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Check, Copy, Loader2, Ticket } from 'lucide-react'
 import { Alert, Badge, Card, CardBody, CardHeader, buttonClass } from '@/components/ui'
-import { formatCouponCode } from '@/lib/coupon-code'
+import { ConfirmDialog } from '@/components/overlays'
+import { couponMaxUses, couponPlanLabel, formatCouponCode } from '@/lib/coupon-code'
 import { formatDate } from '@/lib/format'
 
+type CouponStatus = 'unissued' | 'active' | 'exhausted' | 'expired' | 'disabled'
+
 interface CouponRow {
-  code: string
-  usesLeft: number
+  id: string
+  status: CouponStatus
+  uses: number
   maxUses: number
-  status: 'active' | 'exhausted' | 'disabled'
+  usesLeft: number
   planId: string | null
+  codeVersion: number
+  issuedAt: string | null
+  expiresAt: string | null
   createdAt: string
 }
 
-const STATUS_LABEL: Record<CouponRow['status'], string> = {
+interface IssuedCode {
+  code: string
+  expiresAt: string | null
+}
+
+const STATUS_LABEL: Record<CouponStatus, string> = {
+  unissued: 'No code yet',
   active: 'Active',
   exhausted: 'All uses spent',
+  expired: 'Expired',
   disabled: 'Cancelled (refunded)',
 }
 
-const STATUS_TONE: Record<CouponRow['status'], 'green' | 'amber' | 'red'> = {
+const STATUS_TONE: Record<CouponStatus, 'green' | 'amber' | 'red' | 'slate'> = {
+  unissued: 'slate',
   active: 'green',
   exhausted: 'amber',
+  expired: 'amber',
   disabled: 'red',
+}
+
+function titleCase(value: string): string {
+  return value.charAt(0).toUpperCase() + value.slice(1)
 }
 
 function CopyButton({ value, label }: { value: string; label: string }) {
@@ -49,12 +69,17 @@ function CopyButton({ value, label }: { value: string; label: string }) {
 }
 
 /**
- * Server Billing card: the yearly-invoice coupons, their code, uses left and
- * status. Only the owner and admins can load this (the route re-checks staff).
+ * Server Billing card: the coupons a paid yearly invoice earns. The code is
+ * stored only as a hash, so it is shown once here and never again: an unissued
+ * coupon gets "Get code", an issued one gets "New code" (the old code dies at
+ * once and the spent uses carry over).
  */
 export function ServerPassCoupons({ guildId }: { guildId: string }) {
   const [coupons, setCoupons] = useState<CouponRow[] | null>(null)
+  const [codes, setCodes] = useState<Record<string, IssuedCode>>({})
   const [error, setError] = useState<string | null>(null)
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const [pending, setPending] = useState<CouponRow | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -75,11 +100,62 @@ export function ServerPassCoupons({ guildId }: { guildId: string }) {
     }
   }, [guildId])
 
+  const issue = useCallback(
+    async (coupon: CouponRow) => {
+      setBusyId(coupon.id)
+      setError(null)
+      try {
+        const response = await fetch('/api/coupons', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            guildId,
+            couponId: coupon.id,
+            action: coupon.codeVersion > 0 ? 'regenerate' : 'issue',
+          }),
+        })
+        const body = (await response.json().catch(() => ({}))) as {
+          ok?: boolean
+          code?: string
+          expiresAt?: string | null
+          usesLeft?: number
+          codeVersion?: number
+          error?: string
+        }
+        if (!response.ok || !body.ok || typeof body.code !== 'string') {
+          throw new Error(body.error ?? 'Could not create the code.')
+        }
+        const issued: IssuedCode = { code: body.code, expiresAt: body.expiresAt ?? null }
+        setCodes((current) => ({ ...current, [coupon.id]: issued }))
+        setCoupons((current) =>
+          (current ?? []).map((row) =>
+            row.id === coupon.id
+              ? {
+                  ...row,
+                  status: 'active',
+                  codeVersion: typeof body.codeVersion === 'number' ? body.codeVersion : row.codeVersion + 1,
+                  issuedAt: row.issuedAt ?? new Date().toISOString(),
+                  expiresAt: issued.expiresAt ?? row.expiresAt,
+                  usesLeft: typeof body.usesLeft === 'number' ? body.usesLeft : row.usesLeft,
+                }
+              : row,
+          ),
+        )
+      } catch (issueError) {
+        setError(issueError instanceof Error ? issueError.message : 'Could not create the code.')
+      } finally {
+        setBusyId(null)
+        setPending(null)
+      }
+    },
+    [guildId],
+  )
+
   return (
     <Card>
       <CardHeader
         title="Player Pass coupons"
-        description="One coupon per paid yearly invoice · 10 monthly passes each"
+        description="One coupon per paid yearly invoice · 5 passes on Team, 10 on Alliance"
         icon={<Ticket className="h-4 w-4" aria-hidden />}
       />
       <CardBody className="space-y-3">
@@ -94,31 +170,78 @@ export function ServerPassCoupons({ guildId }: { guildId: string }) {
             No coupons yet. Every paid yearly invoice (Team or Alliance) adds one on payment.
           </p>
         ) : null}
-        {(coupons ?? []).map((coupon) => (
-          <div key={coupon.code} className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <code className="data-mono text-[13px] tracking-wider text-slate-100">
-                {formatCouponCode(coupon.code)}
-              </code>
-              <div className="flex items-center gap-2">
-                <Badge tone={STATUS_TONE[coupon.status]} dot>
-                  {STATUS_LABEL[coupon.status]}
-                </Badge>
-                <CopyButton value={formatCouponCode(coupon.code)} label="Copy coupon code" />
+        {(coupons ?? []).map((coupon) => {
+          const revealed = codes[coupon.id]
+          const maxUses = coupon.maxUses || couponMaxUses(coupon.planId)
+          const canIssue = coupon.status === 'unissued' || coupon.status === 'active'
+          const busy = busyId === coupon.id
+          const label = coupon.codeVersion > 0 ? 'New code' : 'Get code'
+          return (
+            <div key={coupon.id} className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[13px] font-medium leading-5 text-slate-100">
+                  {titleCase(couponPlanLabel(coupon.planId))} ·{' '}
+                  <span className="data-mono text-slate-300">{maxUses}</span> passes
+                </p>
+                <div className="flex items-center gap-2">
+                  <Badge tone={STATUS_TONE[coupon.status]} dot>
+                    {STATUS_LABEL[coupon.status]}
+                  </Badge>
+                  {canIssue ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => (coupon.codeVersion > 0 ? setPending(coupon) : issue(coupon))}
+                      className={buttonClass('secondary', 'sm')}
+                    >
+                      {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : null}
+                      {label}
+                    </button>
+                  ) : null}
+                </div>
               </div>
+              <p className="mt-2 text-[11.5px] leading-4 text-slate-400">
+                <span className="data-mono text-slate-200">{coupon.usesLeft}</span> of{' '}
+                <span className="data-mono text-slate-200">{maxUses}</span> uses left
+                {coupon.expiresAt ? ' · expires ' + formatDate(coupon.expiresAt) : ''}
+                {coupon.issuedAt ? ' · code issued ' + formatDate(coupon.issuedAt) : ''}
+                {' · added ' + formatDate(coupon.createdAt)}
+              </p>
+              {revealed ? (
+                <div className="mt-3 rounded-lg border border-emerald-400/25 bg-emerald-400/[0.05] p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <code className="data-mono text-[13px] tracking-wider text-slate-100">
+                      {formatCouponCode(revealed.code)}
+                    </code>
+                    <CopyButton value={formatCouponCode(revealed.code)} label="Copy coupon code" />
+                  </div>
+                  <p className="mt-2 text-[11.5px] leading-4 text-slate-400">
+                    Save it now. Only a hash is stored, so this code cannot be shown again — if it is
+                    lost, replace it with a new one.
+                    {revealed.expiresAt ? ' It expires ' + formatDate(revealed.expiresAt) + '.' : ''}
+                  </p>
+                </div>
+              ) : null}
             </div>
-            <p className="mt-2 text-[11.5px] leading-4 text-slate-400">
-              <span className="data-mono text-slate-200">{coupon.usesLeft}</span> of{' '}
-              <span className="data-mono text-slate-200">{coupon.maxUses}</span> uses left
-              {coupon.createdAt ? ' · added ' + formatDate(coupon.createdAt) : ''}
-            </p>
-          </div>
-        ))}
+          )
+        })}
         <p className="text-[11.5px] leading-4 text-slate-500">
-          Share a code with players; each Discord user can redeem it once and gets one monthly
-          Player Pass. A refund cancels the coupon.
+          Each use gives one player a month of the Player Pass, no checkout. A code works for 90 days
+          after it is issued, one use per Discord user, and a refund cancels the coupon.
         </p>
       </CardBody>
+      <ConfirmDialog
+        open={pending !== null}
+        onClose={() => setPending(null)}
+        onConfirm={() => {
+          if (pending) void issue(pending)
+        }}
+        title="Replace the coupon code?"
+        description="The current code stops working immediately. Uses already spent stay spent; the new code keeps the remaining uses."
+        confirmLabel="Replace code"
+        tone="danger"
+        loading={busyId !== null}
+      />
     </Card>
   )
 }
@@ -196,7 +319,8 @@ export function RedeemCouponCard() {
         </form>
         {message ? <Alert tone={message.tone}>{message.text}</Alert> : null}
         <p className="text-[11.5px] leading-4 text-slate-500">
-          One use per Discord user. Your current pass is extended, never shortened.
+          One use per Discord user, and never more than 3 gifted months in a year. A coupon cannot be
+          added on top of an active paid pass.
         </p>
       </CardBody>
     </Card>

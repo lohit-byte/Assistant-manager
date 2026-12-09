@@ -1261,21 +1261,27 @@ BEGIN
 END $$;
 
 -- 8e. PLAYER PASS COUPONS -----------------------------------------------
--- One coupon per paid yearly server invoice; 10 uses of a monthly Player Pass.
--- See shared/migrations/2026-12-03-player-pass-coupons.sql for the RPCs.
+-- One coupon per paid yearly server invoice; each use is one month of the
+-- Player Pass. Only a SHA-256 hash of the code is stored, so a code can be
+-- shown once and never read back.
+-- See shared/migrations/2026-12-03T23-59-player-pass-gift-coupons.sql for the RPCs.
 
 CREATE TABLE IF NOT EXISTS public.player_pass_coupons (
     id                uuid primary key default gen_random_uuid(),
-    code              text not null unique,
+    code_hash         text unique,
     guild_id          bigint,
     provider          text not null check (provider in ('paddle', 'cashfree', 'backfill')),
     order_id          text,
     plan_id           text,
     buyer_discord_id  bigint,
-    max_uses          integer not null default 10 check (max_uses between 1 and 100),
+    max_uses          integer not null default 5 check (max_uses between 1 and 100),
     uses              integer not null default 0 check (uses >= 0),
-    status            text not null default 'active'
-                      check (status in ('active', 'exhausted', 'disabled')),
+    status            text not null default 'unissued'
+                      check (status in ('unissued', 'active', 'exhausted', 'expired', 'disabled')),
+    code_version      integer not null default 0,
+    issued_at         timestamptz,
+    expires_at        timestamptz,
+    regenerated_at    timestamptz,
     created_at        timestamptz not null default now(),
     updated_at        timestamptz not null default now(),
     disabled_at       timestamptz,
@@ -1294,12 +1300,17 @@ CREATE TABLE IF NOT EXISTS public.player_pass_coupon_uses (
     pass_id        bigint,
     expires_before timestamptz,
     expires_after  timestamptz,
+    revoked_at     timestamptz,
     created_at     timestamptz not null default now(),
     constraint player_pass_coupon_uses_once unique (coupon_id, discord_id)
 );
 
 CREATE INDEX IF NOT EXISTS player_pass_coupon_uses_discord_idx
     ON public.player_pass_coupon_uses (discord_id);
+
+CREATE INDEX IF NOT EXISTS player_pass_coupon_uses_year_idx
+    ON public.player_pass_coupon_uses (discord_id, created_at)
+    WHERE revoked_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS public.player_pass_coupon_attempts (
     id           bigint generated always as identity primary key,
@@ -1310,10 +1321,25 @@ CREATE TABLE IF NOT EXISTS public.player_pass_coupon_attempts (
 CREATE INDEX IF NOT EXISTS player_pass_coupon_attempts_lookup_idx
     ON public.player_pass_coupon_attempts (discord_id, attempted_at desc);
 
+CREATE TABLE IF NOT EXISTS public.player_pass_coupon_events (
+    id          bigint generated always as identity primary key,
+    coupon_id   uuid references public.player_pass_coupons(id) on delete cascade,
+    discord_id  bigint,
+    event       text not null
+                check (event in ('mint', 'issue', 'regenerate', 'redeem', 'revoke', 'disable', 'expire')),
+    detail      jsonb,
+    created_at  timestamptz not null default now()
+);
+
+CREATE INDEX IF NOT EXISTS player_pass_coupon_events_coupon_idx
+    ON public.player_pass_coupon_events (coupon_id, created_at desc);
+
 ALTER TABLE public.player_pass_coupons ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.player_pass_coupon_uses ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.player_pass_coupon_attempts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.player_pass_coupon_events ENABLE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE public.player_pass_coupons FROM anon, authenticated;
 REVOKE ALL ON TABLE public.player_pass_coupon_uses FROM anon, authenticated;
 REVOKE ALL ON TABLE public.player_pass_coupon_attempts FROM anon, authenticated;
+REVOKE ALL ON TABLE public.player_pass_coupon_events FROM anon, authenticated;
