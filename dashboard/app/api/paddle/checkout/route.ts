@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
+import { createClient, createServiceClient } from '@/lib/supabase/server'
 import { getDiscordUserId } from '@/lib/discord'
 import { callerKey, rateLimit } from '@/lib/rate-limit'
+import { COUPON_DEBT_BLOCK_MESSAGE, couponDebtUsd } from '@/lib/coupon-debt'
 import {
   PADDLE_PLAN_KEYS,
   createPaddleCheckout,
@@ -32,6 +33,12 @@ export async function POST(request: Request) {
   const discordId = getDiscordUserId(user)
   if (!discordId) {
     return NextResponse.json({ error: 'Sign in with Discord to start a pass.' }, { status: 401 })
+  }
+
+  // Lock the Door: an unpaid coupon balance blocks a new pass.
+  const debt = await couponDebtUsd(createServiceClient(), discordId)
+  if (debt > 0) {
+    return NextResponse.json({ error: COUPON_DEBT_BLOCK_MESSAGE, debtUsd: debt }, { status: 403 })
   }
 
   const limit = rateLimit(`paddle-checkout:${callerKey(request, discordId)}`, 10, 60_000)

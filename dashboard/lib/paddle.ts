@@ -97,6 +97,8 @@ export function verifyPaddleSignature(
 export interface GuildPurchaseIntent {
   guildId: string
   planId: PlanId
+  /** The staff member paying; signed so the coupon debt can be attributed to them. */
+  discordId: string
   ts: number
   sig: string
 }
@@ -107,44 +109,54 @@ function guildIntentSignature(
   secret: string,
   guildId: string,
   planId: string,
+  discordId: string,
   ts: number,
 ): Buffer {
-  return createHmac('sha256', secret).update(`${guildId}.${planId}.${ts}`).digest()
+  return createHmac('sha256', secret)
+    .update(`${guildId}.${planId}.${discordId}.${ts}`)
+    .digest()
 }
 
 export function signGuildPurchase(
   guildId: string,
   planId: PlanId,
+  discordId: string,
   now: number = Date.now(),
 ): GuildPurchaseIntent {
   const config = paddleConfig()
   if (!config) throw new Error('Paddle is not configured')
-  const sig = guildIntentSignature(config.webhookSecret, guildId, planId, now).toString('base64url')
-  return { guildId, planId, ts: now, sig }
+  const sig = guildIntentSignature(config.webhookSecret, guildId, planId, discordId, now).toString(
+    'base64url',
+  )
+  return { guildId, planId, discordId, ts: now, sig }
 }
 
 export function verifyGuildPurchase(
   customData: Record<string, unknown>,
   now: number = Date.now(),
-): { guildId: string; planId: PlanId } | null {
+): { guildId: string; planId: PlanId; discordId: string } | null {
   const config = paddleConfig()
   if (!config) return null
 
   const guildId = customData.guildId
   const planId = customData.planId
+  const discordId = customData.discordId
   const ts = customData.ts
   const sig = customData.sig
 
   if (typeof guildId !== 'string' || !/^\d+$/.test(guildId)) return null
   if (typeof planId !== 'string' || !planByAnyId(planId)) return null
+  if (typeof discordId !== 'string' || !/^\d{17,20}$/.test(discordId)) return null
   if (typeof ts !== 'number' || !Number.isFinite(ts)) return null
   if (!Number.isFinite(now) || Math.abs(now - ts) > GUILD_INTENT_TTL_MS) return null
   if (typeof sig !== 'string') return null
 
-  const expected = guildIntentSignature(config.webhookSecret, guildId, planId, ts)
+  const expected = guildIntentSignature(config.webhookSecret, guildId, planId, discordId, ts)
   const received = Buffer.from(sig, 'base64url')
   if (received.length !== expected.length) return null
-  return timingSafeEqual(received, expected) ? { guildId, planId: planId as PlanId } : null
+  return timingSafeEqual(received, expected)
+    ? { guildId, planId: planId as PlanId, discordId }
+    : null
 }
 
 /**

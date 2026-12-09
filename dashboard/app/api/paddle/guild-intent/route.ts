@@ -4,6 +4,7 @@ import { getDiscordUserId } from '@/lib/discord'
 import { paddleConfig, signGuildPurchase } from '@/lib/paddle'
 import { createClient, createServiceClient } from '@/lib/supabase/server'
 import { callerKey, rateLimit } from '@/lib/rate-limit'
+import { COUPON_DEBT_BLOCK_MESSAGE, couponDebtUsd } from '@/lib/coupon-debt'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -83,7 +84,15 @@ export async function POST(request: Request) {
       )
     }
 
-    return NextResponse.json(signGuildPurchase(guildId, plan.id))
+    // Lock the Door: an account with an unpaid coupon balance starts no new plan.
+    const debt = await couponDebtUsd(service, discordId)
+    if (debt > 0) {
+      return NextResponse.json({ error: COUPON_DEBT_BLOCK_MESSAGE, debtUsd: debt }, { status: 403 })
+    }
+
+    // The buyer's id is part of the signed payload, so the webhook can attribute
+    // any refunded coupon value to the account that paid for it.
+    return NextResponse.json(signGuildPurchase(guildId, plan.id, discordId))
   } catch (error) {
     console.error(
       'Paddle guild intent failed:',

@@ -12,7 +12,7 @@ no auto-renewal and no payment provider involved in redeeming.
 | Paid **yearly** server invoice (Team, Alliance, legacy `elite*`) | one coupon row, idempotent on `(provider, order_id)` |
 | Monthly plan or trial | no coupon, ever |
 | Uses | Team = 5, Alliance = 10 (legacy yearly = 5) |
-| One use | +1 month Player Pass (`player_monthly`, USD 2.49 of value), no billing |
+| One use | +1 month Player Pass (`player_monthly`, its current USD price of value), no billing |
 | Limit reached | coupon becomes `exhausted` (dead) |
 | 90 days after the code is issued | coupon expires (`expired`) |
 | Refund / chargeback (verified webhook) | coupon `disabled`, its redeemed passes revoked |

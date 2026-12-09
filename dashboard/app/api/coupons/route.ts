@@ -129,7 +129,8 @@ export async function POST(request: Request) {
     const result = await issueGuildPassCoupon(createServiceClient(), { couponId, guildId })
     if (result.ok) {
       console.log('Player Pass coupon code issued to staff', { couponId, action })
-      return NextResponse.json(result)
+      // The plaintext code is in this body only; keep it out of any cache.
+      return NextResponse.json(result, { headers: { 'Cache-Control': 'no-store' } })
     }
 
     const status = STATUS_BY_ERROR[result.error] ?? 500

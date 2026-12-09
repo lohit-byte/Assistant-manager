@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { getDiscordUserId } from '@/lib/discord'
 import { COUPON_ERROR_MESSAGE, redeemPassCoupon, type CouponError } from '@/lib/coupons'
 import { callerKey, rateLimit } from '@/lib/rate-limit'
+import { COUPON_DEBT_REDEEM_MESSAGE, couponDebtUsd } from '@/lib/coupon-debt'
 import { createClient, createServiceClient } from '@/lib/supabase/server'
 
 export const runtime = 'nodejs'
@@ -56,6 +57,17 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Sign in with Discord first.' }, { status: 401 })
     }
 
+    const service = createServiceClient()
+
+    // Lock the Door: a player with an unpaid coupon balance redeems nothing new.
+    const debt = await couponDebtUsd(service, discordId)
+    if (debt > 0) {
+      return NextResponse.json(
+        { error: COUPON_DEBT_REDEEM_MESSAGE, code: 'debt', debtUsd: debt },
+        { status: 409 },
+      )
+    }
+
     const limit = rateLimit('coupon-redeem:' + callerKey(request, discordId), REDEEM_PER_MINUTE, 60_000)
     if (!limit.ok) {
       return NextResponse.json(
@@ -64,7 +76,6 @@ export async function POST(request: Request) {
       )
     }
 
-    const service = createServiceClient()
     const result = await redeemPassCoupon(service, { code, discordId })
 
     if (result.ok) {

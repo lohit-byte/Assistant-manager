@@ -1,13 +1,14 @@
 import { NextResponse } from 'next/server'
 import { Cashfree } from 'cashfree-pg'
 import { getDiscordUserId } from '@/lib/discord'
-import { createClient } from '@/lib/supabase/server'
+import { createClient, createServiceClient } from '@/lib/supabase/server'
 import { callerKey, rateLimit } from '@/lib/rate-limit'
 import {
   playerAmount,
   playerOrderId,
 } from '@/lib/player-cashfree'
 import { PLAYER_PLAN_KEYS, type PlayerPlanKey } from '@/lib/player-pricing'
+import { COUPON_DEBT_BLOCK_MESSAGE, couponDebtUsd } from '@/lib/coupon-debt'
 
 export const runtime = 'nodejs'
 
@@ -56,6 +57,12 @@ export async function POST(request: Request) {
     const discordId = getDiscordUserId(user)
     if (!discordId) {
       return NextResponse.json({ error: 'Sign in with Discord to start a pass.' }, { status: 401 })
+    }
+
+    // Lock the Door: an unpaid coupon balance blocks a new pass.
+    const debt = await couponDebtUsd(createServiceClient(), discordId)
+    if (debt > 0) {
+      return NextResponse.json({ error: COUPON_DEBT_BLOCK_MESSAGE, debtUsd: debt }, { status: 403 })
     }
 
     // Abuse limit per account (best effort; see lib/rate-limit.ts).

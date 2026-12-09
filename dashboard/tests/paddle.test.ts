@@ -87,18 +87,24 @@ test('guild purchase intent refuses an unsigned or tampered custom_data', async 
   process.env.PADDLE_WEBHOOK_SECRET = 'test_secret'
   const now = Date.UTC(2030, 0, 1)
   try {
-    const intent = signGuildPurchase('123456789012345678', 'pro_monthly', now)
+    const buyer = '987654321098765432'
+    const intent = signGuildPurchase('123456789012345678', 'pro_monthly', buyer, now)
     assert.deepEqual(verifyGuildPurchase({ ...intent }, now), {
       guildId: '123456789012345678',
       planId: 'pro_monthly',
+      discordId: buyer,
     })
 
     // The browser can change customData, so every field is covered by the HMAC.
     assert.equal(verifyGuildPurchase({ ...intent, guildId: '999999999999999999' }, now), null)
     assert.equal(verifyGuildPurchase({ ...intent, planId: 'elite_yearly' }, now), null)
+    assert.equal(verifyGuildPurchase({ ...intent, discordId: '111111111111111111' }, now), null)
     assert.equal(verifyGuildPurchase({ ...intent, ts: now - 1 }, now), null)
     assert.equal(verifyGuildPurchase({ ...intent, sig: 'AAAA' }, now), null)
-    assert.equal(verifyGuildPurchase({ guildId: intent.guildId, planId: intent.planId }, now), null)
+    assert.equal(
+      verifyGuildPurchase({ guildId: intent.guildId, planId: intent.planId, discordId: buyer }, now),
+      null,
+    )
     assert.equal(verifyGuildPurchase({ ...intent }, now + 25 * 60 * 60 * 1000), null)
   } finally {
     if (saved === undefined) delete process.env.PADDLE_WEBHOOK_SECRET

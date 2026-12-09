@@ -1334,12 +1334,46 @@ CREATE TABLE IF NOT EXISTS public.player_pass_coupon_events (
 CREATE INDEX IF NOT EXISTS player_pass_coupon_events_coupon_idx
     ON public.player_pass_coupon_events (coupon_id, created_at desc);
 
+-- Gifted time a refund could not take back ("Lock the Door"): booked on the
+-- buyer (or the server owner) and settled by an operator once paid back. While a
+-- row is open the account cannot redeem coupons or start another plan.
+CREATE TABLE IF NOT EXISTS public.player_pass_coupon_debt (
+    id           bigint generated always as identity primary key,
+    discord_id   bigint,
+    coupon_id    uuid references public.player_pass_coupons(id) on delete set null,
+    external_ref text,
+    order_id     text,
+    plan_id      text,
+    amount_usd   numeric(10, 2) not null check (amount_usd > 0),
+    reason       text not null default 'gift_consumed_before_refund',
+    detail       jsonb,
+    created_at   timestamptz not null default now(),
+    settled_at   timestamptz,
+    settled_note text,
+    constraint player_pass_coupon_debt_use_key unique (coupon_id, external_ref)
+);
+
+CREATE INDEX IF NOT EXISTS player_pass_coupon_debt_open_idx
+    ON public.player_pass_coupon_debt (discord_id)
+    WHERE settled_at IS NULL;
+
 ALTER TABLE public.player_pass_coupons ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.player_pass_coupon_uses ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.player_pass_coupon_attempts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.player_pass_coupon_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.player_pass_coupon_debt ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS player_pass_coupon_debt_operator_read ON public.player_pass_coupon_debt;
+CREATE POLICY player_pass_coupon_debt_operator_read
+    ON public.player_pass_coupon_debt
+    FOR SELECT
+    TO authenticated
+    USING (public.is_player_admin());
 
 REVOKE ALL ON TABLE public.player_pass_coupons FROM anon, authenticated;
 REVOKE ALL ON TABLE public.player_pass_coupon_uses FROM anon, authenticated;
 REVOKE ALL ON TABLE public.player_pass_coupon_attempts FROM anon, authenticated;
 REVOKE ALL ON TABLE public.player_pass_coupon_events FROM anon, authenticated;
+REVOKE ALL ON TABLE public.player_pass_coupon_debt FROM anon, authenticated;
+GRANT SELECT ON TABLE public.player_pass_coupon_debt TO authenticated;
+GRANT ALL ON TABLE public.player_pass_coupon_debt TO service_role;

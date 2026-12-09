@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, Plus, RefreshCw, ShieldOff } from 'lucide-react'
+import { ArrowLeft, BadgeDollarSign, Plus, RefreshCw, ShieldOff } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import {
   grantPass,
@@ -12,9 +12,9 @@ import {
 } from '@/lib/player-data'
 import { PLAYER_PLANS, PLAYER_PLAN_KEYS, type PlayerPlanKey } from '@/lib/player-pricing'
 import { isTrialPass } from '@/lib/player-trial'
-import { formatDateTime, isSnowflake } from '@/lib/format'
+import { formatDate, formatDateTime, isSnowflake } from '@/lib/format'
 import { BulkBar, DataTable, DataToolbar, useDataTable, type Column } from '@/components/data-table'
-import { ConfirmDialog } from '@/components/overlays'
+import { ConfirmDialog, Modal } from '@/components/overlays'
 import { useToast } from '@/lib/toast'
 import {
   Alert,
@@ -408,6 +408,8 @@ function PassesContent() {
         )}
       </Card>
 
+      <CouponDebtsCard />
+
       <ConfirmDialog
         open={revokeTarget !== null}
         onClose={() => {
@@ -427,3 +429,293 @@ function PassesContent() {
     </div>
   )
 }
+
+interface CouponDebtRow {
+  id: string
+  discord_id: string
+  coupon_id: string | null
+  external_ref: string | null
+  order_id: string | null
+  plan_id: string | null
+  amount_usd: number
+  reason: string
+  detail: Record<string, unknown> | null
+  created_at: string
+}
+
+interface SettleTarget {
+  discordId: string
+  amountUsd: number
+  count: number
+}
+
+/**
+ * Open coupon debts from refunded gifted months. Read through the operator API so
+ * the table's RLS policy decides what this page may see; settling is a write the
+ * database re-checks. A quiet "Operators only" note replaces the list for staff
+ * who are not platform operators.
+ */
+function CouponDebtsCard() {
+  const toast = useToast()
+  const [debts, setDebts] = useState<CouponDebtRow[]>([])
+  const [status, setStatus] = useState<'loading' | 'ready' | 'forbidden' | 'error'>('loading')
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [reloading, setReloading] = useState(false)
+  const [settleTarget, setSettleTarget] = useState<SettleTarget | null>(null)
+  const [note, setNote] = useState('')
+  const [settling, setSettling] = useState(false)
+
+  const load = useCallback(async (options?: { silent?: boolean }) => {
+    if (options?.silent) setReloading(true)
+    else setStatus('loading')
+    setLoadError(null)
+    try {
+      const response = await fetch('/api/operator/coupon-debt', { cache: 'no-store' })
+      if (response.status === 403) {
+        setDebts([])
+        setStatus('forbidden')
+        return
+      }
+      const payload = (await response.json().catch(() => null)) as
+        | { debts?: CouponDebtRow[]; error?: string }
+        | null
+      if (!response.ok) throw new Error(payload?.error ?? 'Could not load the coupon debts')
+      setDebts(Array.isArray(payload?.debts) ? payload.debts : [])
+      setStatus('ready')
+    } catch (caught) {
+      setLoadError(caught instanceof Error ? caught.message : 'Could not load the coupon debts')
+      setStatus('error')
+    } finally {
+      setReloading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const byAccount = useMemo(() => {
+    const accounts = new Map<string, { amountUsd: number; count: number }>()
+    for (const debt of debts) {
+      const current = accounts.get(debt.discord_id) ?? { amountUsd: 0, count: 0 }
+      current.amountUsd += Number.isFinite(debt.amount_usd) ? debt.amount_usd : 0
+      current.count += 1
+      accounts.set(debt.discord_id, current)
+    }
+    return accounts
+  }, [debts])
+
+  const totalUsd = useMemo(
+    () =>
+      debts.reduce(
+        (sum, debt) => sum + (Number.isFinite(debt.amount_usd) ? debt.amount_usd : 0),
+        0,
+      ),
+    [debts],
+  )
+
+  const openSettle = (debt: CouponDebtRow) => {
+    const account = byAccount.get(debt.discord_id)
+    setNote('')
+    setSettleTarget({
+      discordId: debt.discord_id,
+      amountUsd: Math.round((account?.amountUsd ?? debt.amount_usd) * 100) / 100,
+      count: account?.count ?? 1,
+    })
+  }
+
+  const closeSettle = () => {
+    if (settling) return
+    setSettleTarget(null)
+    setNote('')
+  }
+
+  const settle = async () => {
+    if (!settleTarget) return
+    setSettling(true)
+    try {
+      const response = await fetch('/api/operator/coupon-debt', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          discordId: settleTarget.discordId,
+          note: note.trim() ? note.trim() : undefined,
+        }),
+      })
+      const payload = (await response.json().catch(() => null)) as
+        | { ok?: boolean; settled?: number; amountUsd?: number; error?: string }
+        | null
+      if (!response.ok) throw new Error(payload?.error ?? 'Could not settle the coupon debt')
+      const settled = payload?.settled ?? settleTarget.count
+      toast.success(
+        settled === 1 ? 'Coupon debt settled' : `${settled} coupon debts settled`,
+        `${settleTarget.discordId} is clear again. $${settleTarget.amountUsd.toFixed(2)} was marked recovered.`,
+      )
+      setSettleTarget(null)
+      setNote('')
+      await load({ silent: true })
+    } catch (caught) {
+      toast.error('Could not settle the debt', caught instanceof Error ? caught.message : undefined)
+    } finally {
+      setSettling(false)
+    }
+  }
+
+  const headerDescription =
+    status === 'ready'
+      ? `${debts.length === 1 ? '1 open debt' : `${debts.length} open debts`} · $${totalUsd.toFixed(2)} outstanding. Settle an account only after the money is actually recovered.`
+      : 'Refunds that could not claw back a gifted coupon month leave a balance here until an operator settles it.'
+
+  return (
+    <Card>
+      <CardHeader
+        title="Coupon debts"
+        description={headerDescription}
+        icon={<BadgeDollarSign className="h-4 w-4" aria-hidden />}
+        action={
+          <div className="flex items-center gap-3">
+            {status === 'ready' ? (
+              <div className="text-right">
+                <p className="data-mono text-[15px] leading-5 text-slate-100">
+                  $${totalUsd.toFixed(2)}
+                </p>
+                <p className="text-[11px] leading-4 text-slate-500">Open balance</p>
+              </div>
+            ) : null}
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => void load({ silent: true })}
+              loading={reloading}
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden />
+              Refresh
+            </Button>
+          </div>
+        }
+      />
+      {status === 'loading' ? (
+        <div className="px-5 py-4" aria-busy="true" aria-label="Loading coupon debts">
+          <Skeleton lines={4} />
+        </div>
+      ) : status === 'forbidden' ? (
+        <CardBody>
+          <p className="text-[12.5px] leading-5 text-slate-500">
+            Operators only. The coupon debt console is restricted to the platform operator
+            account.
+          </p>
+        </CardBody>
+      ) : status === 'error' ? (
+        <CardBody>
+          <Alert tone="red" title="Could not load coupon debts">
+            <div className="flex flex-wrap items-center gap-3">
+              <span>{loadError}</span>
+              <Button size="sm" variant="secondary" onClick={() => void load()}>
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden />
+                Try again
+              </Button>
+            </div>
+          </Alert>
+        </CardBody>
+      ) : debts.length === 0 ? (
+        <CardBody>
+          <EmptyState
+            title="No open coupon debts"
+            description="A refunded coupon month that could not be taken back shows up here until an operator settles it."
+          />
+        </CardBody>
+      ) : (
+        <div className="divide-y divide-white/[0.06]">
+          {debts.map((debt) => {
+            const account = byAccount.get(debt.discord_id)
+            return (
+              <div
+                key={debt.id}
+                className="flex flex-wrap items-start justify-between gap-3 px-5 py-3.5"
+              >
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                    <span className="data-mono text-[12px] text-slate-100">{debt.discord_id}</span>
+                    <Badge tone="red">$${debt.amount_usd.toFixed(2)}</Badge>
+                    <span className="text-[11px] text-slate-500">USD</span>
+                    {account && account.count > 1 ? (
+                      <span className="text-[11.5px] text-slate-500">
+                        {account.count} open debts on this account
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="text-[12.5px] leading-5 text-slate-300">
+                    {debt.reason || 'Coupon refund shortfall'}
+                  </p>
+                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] leading-4 text-slate-500">
+                    {debt.order_id ? (
+                      <span>
+                        Order <span className="data-mono text-slate-400">{debt.order_id}</span>
+                      </span>
+                    ) : null}
+                    {debt.coupon_id ? (
+                      <span>
+                        Coupon <span className="data-mono text-slate-400">{debt.coupon_id}</span>
+                      </span>
+                    ) : null}
+                    <span>{formatDate(debt.created_at)}</span>
+                  </p>
+                </div>
+                <Button size="sm" variant="secondary" onClick={() => openSettle(debt)}>
+                  Settle
+                </Button>
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      <Modal
+        open={settleTarget !== null}
+        onClose={closeSettle}
+        title="Settle this coupon debt?"
+        description="The debt stays open until the money is actually recovered; settling records that it was."
+        size="sm"
+        dismissOnBackdrop={!settling}
+        footer={
+          <>
+            <Button variant="secondary" onClick={closeSettle} disabled={settling}>
+              Cancel
+            </Button>
+            <Button variant="danger" loading={settling} onClick={() => void settle()}>
+              {settleTarget && settleTarget.count > 1
+                ? `Settle ${settleTarget.count} debts`
+                : 'Settle debt'}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
+            <span className="data-mono text-slate-200">{settleTarget?.discordId}</span>
+            <span className="data-mono text-slate-200">$${settleTarget?.amountUsd.toFixed(2)}</span>
+          </div>
+          <p className="text-[12.5px] leading-5 text-slate-400">
+            {settleTarget && settleTarget.count > 1
+              ? `This clears all ${settleTarget.count} open debts for this Discord account, not just one row. `
+              : null}
+            The player can redeem coupons and start a plan again only once this is settled. This
+            cannot be undone.
+          </p>
+          <Field
+            label="Recovery note (optional)"
+            hint="How the money was recovered. Stored with the settlement."
+          >
+            <TextInput
+              value={note}
+              onChange={(change) => setNote(change.target.value)}
+              placeholder="e.g. Refund completed in Paddle, balance recovered"
+              maxLength={500}
+            />
+          </Field>
+        </div>
+      </Modal>
+    </Card>
+  )
+}
+

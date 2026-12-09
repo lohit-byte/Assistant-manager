@@ -369,6 +369,7 @@ async function activateGuildSubscription(
       orderId: transaction.id,
       guildId,
       planId,
+      buyerDiscordId: intent?.discordId ?? null,
     })
     // The first delivery may have failed before recording the subscription
     // mapping; record it now so a later cancellation can still find the guild.
@@ -436,5 +437,8 @@ async function activateGuildSubscription(
     orderId: transaction.id,
     guildId,
     planId,
+    // Signed with the guild intent; null on pre-2026-12-09 subscriptions, where
+    // the coupon debt falls back to the server owner.
+    buyerDiscordId: intent?.discordId ?? null,
   })
 }

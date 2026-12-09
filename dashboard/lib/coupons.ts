@@ -12,6 +12,13 @@ import {
 } from './player-data.ts'
 
 import {
+  COUPON_GIFT_VALUE_USD,
+  couponDebtUsd,
+  couponShortfallUsd,
+  recordCouponDebt,
+  remainingGiftValueUsd,
+} from './coupon-debt.ts'
+import {
   COUPON_CODE_LENGTH,
   COUPON_EXPIRY_DAYS,
   COUPON_EXTERNAL_REF_PREFIX,
@@ -222,6 +229,17 @@ export async function ensureYearlyPassCoupon(
   input: YearlyCouponInput,
 ): Promise<CouponMint | null> {
   if (!isYearlyPlanId(input.planId)) return null
+
+  // Lock the Door: an account with an open coupon debt gets no new gift coupon,
+  // even when a provider auto-renews the invoice. The plan itself still applies.
+  const debt = await couponDebtUsd(supabase, input.buyerDiscordId ?? null)
+  if (debt > 0) {
+    console.warn('Skipped the yearly Player Pass coupon: the buyer has an open coupon debt', {
+      orderId: input.orderId,
+      amountUsd: debt,
+    })
+    return null
+  }
 
   const { data, error } = await supabase.rpc('mla_create_pass_coupon', {
     p_guild_id: input.guildId,
@@ -509,17 +527,63 @@ export async function disablePassCouponForOrder(
     throw new Error('Could not disable the refunded coupon: ' + error.message)
   }
 
-  const result = (data ?? {}) as { found?: unknown; coupon_id?: unknown; uses?: unknown }
+  const result = (data ?? {}) as {
+    found?: unknown
+    coupon_id?: unknown
+    guild_id?: unknown
+    order_id?: unknown
+    plan_id?: unknown
+    buyer_discord_id?: unknown
+    uses?: unknown
+  }
   if (result.found !== true) return false
 
   const couponId = text(result.coupon_id)
+  const orderRef = text(result.order_id)
+  const planRef = text(result.plan_id)
+  const guildId = text(result.guild_id)
+  const buyerId = text(result.buyer_discord_id)
+
+  // Lock the Door: the debt lands on the account that paid the invoice. Coupons
+  // minted before the buyer was recorded fall back to the server owner.
+  const account = buyerId ?? (guildId ? await guildOwner(supabase, guildId) : null)
+
   const uses = Array.isArray(result.uses) ? result.uses : []
   const revokedRefs: string[] = []
+  let bookedUsd = 0
   for (const use of uses) {
-    const ref = text((use as Record<string, unknown>).external_ref)
+    const record = use as Record<string, unknown>
+    const ref = text(record.external_ref)
+    const discordId = text(record.discord_id)
     if (!ref) continue
+
+    // How much gifted time can this refund actually take back? Whatever the pass
+    // already consumed stays with the player and becomes a debt.
+    const before = discordId ? await remainingGiftValueUsd(supabase, discordId) : 0
     const revoked = await revokePlayerPassValue(supabase, GIFT_PASS_SOURCE, ref)
+    const after = discordId ? await remainingGiftValueUsd(supabase, discordId) : 0
     if (revoked) revokedRefs.push(ref)
+
+    const recovered = Math.min(COUPON_GIFT_VALUE_USD, Math.max(0, before - after))
+    const shortfall = couponShortfallUsd(recovered)
+    if (shortfall > 0) {
+      const booked = await recordCouponDebt(supabase, {
+        discordId: account,
+        couponId,
+        externalRef: ref,
+        orderId: orderRef,
+        planId: planRef,
+        amountUsd: shortfall,
+        detail: {
+          provider,
+          recovered_usd: Math.round(recovered * 100) / 100,
+          // Recorded so a pre-migration row without an owner is still visible.
+          guild_id: guildId,
+          redeemer_discord_id: discordId,
+        },
+      })
+      if (booked) bookedUsd += shortfall
+    }
   }
 
   // Mark the uses revoked only after their value is gone, so a failure here
@@ -537,6 +601,22 @@ export async function disablePassCouponForOrder(
   console.log('Player Pass coupon disabled after refund', {
     couponId,
     revoked: revokedRefs.length,
+    debtUsd: Math.round(bookedUsd * 100) / 100,
+    account: account ? 'attributed' : 'unattributed',
   })
   return true
+}
+
+/** The server owner is the fallback debtor when the coupon predates buyer capture. */
+async function guildOwner(supabase: SupabaseClient, guildId: string): Promise<string | null> {
+  const { data, error } = await supabase
+    .from('guilds')
+    .select('owner_discord_id')
+    .eq('guild_id', guildId)
+    .maybeSingle()
+  if (error) {
+    if (isMissingSchema(error)) return null
+    throw new Error('Could not read the server owner for the coupon debt: ' + error.message)
+  }
+  return text((data as Record<string, unknown> | null)?.owner_discord_id)
 }

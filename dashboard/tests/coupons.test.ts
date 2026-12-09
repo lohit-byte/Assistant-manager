@@ -55,6 +55,7 @@ const realNow = (): number => Date.now()
 
 class FakeQuery {
   private filters: Array<[string, unknown]> = []
+  private inFilters: Array<[string, unknown[]]> = []
   private op: 'select' | 'update' = 'select'
   private payload: Row = {}
   private db: FakeClient
@@ -78,6 +79,11 @@ class FakeQuery {
     return this
   }
 
+  in(column: string, values: unknown[]): FakeQuery {
+    this.inFilters.push([column, values])
+    return this
+  }
+
   update(payload: Row): FakeQuery {
     this.op = 'update'
     this.payload = payload
@@ -89,8 +95,10 @@ class FakeQuery {
   }
 
   private matched(): Row[] {
-    return (this.db.tables[this.table] ?? []).filter((row) =>
-      this.filters.every(([column, value]) => row[column] === value),
+    return (this.db.tables[this.table] ?? []).filter(
+      (row) =>
+        this.filters.every(([column, value]) => row[column] === value) &&
+        this.inFilters.every(([column, values]) => values.includes(row[column])),
     )
   }
 
@@ -349,7 +357,16 @@ function installDisableRpcs(db: FakeClient): void {
       .filter((row) => row.coupon_id === coupon.id && row.revoked_at == null)
       .map((row) => ({ external_ref: row.external_ref, discord_id: row.discord_id }))
     return {
-      data: { found: true, id: coupon.id, coupon_id: coupon.id, uses },
+      data: {
+        found: true,
+        id: coupon.id,
+        coupon_id: coupon.id,
+        guild_id: coupon.guild_id,
+        order_id: coupon.order_id,
+        plan_id: coupon.plan_id,
+        buyer_discord_id: coupon.buyer_discord_id,
+        uses,
+      },
       error: null,
     }
   }
@@ -361,6 +378,24 @@ function installDisableRpcs(db: FakeClient): void {
       }
     }
     return { data: { ok: true, revoked: refs.length }, error: null }
+  }
+
+  // Lock the Door: a refund books the gifted value it could not take back. The
+  // real record RPC is idempotent on (coupon id, use ref); the fake mirrors
+  // that key so a retried webhook cannot double-book the same use.
+  db.handlers['mla_coupon_debt_balance'] = () => ({ data: 0, error: null })
+  db.handlers['mla_record_coupon_debt'] = (args) => {
+    const rows = db.tables.coupon_debts ??= []
+    const key = String(args.p_coupon_id) + ':' + String(args.p_external_ref)
+    if (!rows.some((row) => row.key === key)) {
+      rows.push({
+        key,
+        discord_id: args.p_discord_id,
+        amount_usd: args.p_amount_usd,
+        order_id: args.p_order_id,
+      })
+    }
+    return { data: { ok: true }, error: null }
   }
 }
 
@@ -536,6 +571,27 @@ test('minting is skipped when the migration is not applied yet', async () => {
     planId: 'team_yearly',
   })
   assert.equal(mint, null)
+})
+
+test('a buyer with an open coupon debt is not minted a new gift coupon', async () => {
+  const db = new FakeClient()
+  installCreateRpc(db)
+  db.handlers['mla_coupon_debt_balance'] = () => ({ data: 1.99, error: null })
+
+  const mint = await ensureYearlyPassCoupon(client(db), {
+    provider: 'paddle',
+    orderId: 'txn_debt',
+    guildId: GUILD_ID,
+    planId: 'team_yearly',
+    buyerDiscordId: PLAYER,
+  })
+
+  assert.equal(mint, null)
+  assert.equal(db.calls.filter((call) => call.name === 'mla_create_pass_coupon').length, 0)
+  assert.deepEqual(db.calls[0], {
+    name: 'mla_coupon_debt_balance',
+    args: { p_discord_id: PLAYER },
+  })
 })
 
 /* ------------------------------------------------------- issue / regenerate -- */
@@ -955,6 +1011,114 @@ test('a refund disables the coupon and revokes only its gifted months', async ()
   assert.equal(active.expires_at, expiryBefore)
   assert.equal(db.tables.player_pass_coupons[0].status, 'disabled')
   assert.equal(db.calls.filter((call) => call.name === 'mla_finish_coupon_revocation').length, 1)
+})
+
+/** A refunded coupon with one redeemed use; only the player's pass differs. */
+function refundFixture(passes: Row[]): FakeClient {
+  const giftRef = couponExternalRef(COUPON_ID, PLAYER)
+  const db = new FakeClient({
+    player_pass_coupons: [issuedRow({ uses: 1, buyer_discord_id: PLAYER })],
+    player_pass_coupon_uses: [
+      {
+        coupon_id: COUPON_ID,
+        discord_id: PLAYER,
+        external_ref: giftRef,
+        created_at: new Date(realNow() - 10 * DAY_MS).toISOString(),
+        revoked_at: null,
+      },
+    ],
+    player_passes: passes,
+  })
+  installDisableRpcs(db)
+  return db
+}
+
+/** The pass the gift month was granted to, already fully used up. */
+function consumedGiftPass(): Row {
+  return {
+    id: 9,
+    discord_id: PLAYER,
+    kind: 'player_monthly',
+    status: 'expired',
+    source: 'manual',
+    external_ref: couponExternalRef(COUPON_ID, PLAYER),
+    starts_at: new Date(realNow() - 60 * DAY_MS).toISOString(),
+    expires_at: new Date(realNow() - 30 * DAY_MS).toISOString(),
+    ledger: [],
+    paid_currency: 'USD',
+  }
+}
+
+test('a fully consumed gift month books one gift value of debt', async () => {
+  const giftRef = couponExternalRef(COUPON_ID, PLAYER)
+  const db = refundFixture([consumedGiftPass()])
+
+  assert.equal(await disablePassCouponForOrder(client(db), 'paddle', 'txn_1'), true)
+
+  const records = db.calls.filter((call) => call.name === 'mla_record_coupon_debt')
+  assert.equal(records.length, 1)
+  assert.equal(records[0].args.p_amount_usd, 1.99)
+  assert.equal(records[0].args.p_discord_id, PLAYER)
+  assert.equal(records[0].args.p_coupon_id, COUPON_ID)
+  assert.equal(records[0].args.p_external_ref, giftRef)
+  assert.equal(db.tables.coupon_debts.length, 1)
+  assert.equal(db.tables.coupon_debts[0].amount_usd, 1.99)
+
+  // A retried provider event finds no live use left: it books nothing again.
+  assert.equal(await disablePassCouponForOrder(client(db), 'paddle', 'txn_1'), true)
+  assert.equal(db.calls.filter((call) => call.name === 'mla_record_coupon_debt').length, 1)
+  assert.equal(db.tables.coupon_debts.length, 1)
+  assert.equal(db.calls.filter((call) => call.name === 'mla_finish_coupon_revocation').length, 1)
+})
+
+test('a refund that recovers the whole gift month books no debt', async () => {
+  const giftRef = couponExternalRef(COUPON_ID, PLAYER)
+  const db = refundFixture([
+    {
+      id: 10,
+      discord_id: PLAYER,
+      kind: 'player_monthly',
+      status: 'active',
+      source: 'manual',
+      external_ref: giftRef,
+      starts_at: new Date(realNow()).toISOString(),
+      expires_at: new Date(realNow() + 30 * DAY_MS).toISOString(),
+      ledger: [],
+      paid_currency: 'USD',
+    },
+  ])
+
+  assert.equal(await disablePassCouponForOrder(client(db), 'paddle', 'txn_1'), true)
+
+  // The revocation took the whole month back, so the player owes nothing.
+  assert.equal(db.calls.filter((call) => call.name === 'mla_record_coupon_debt').length, 0)
+  assert.equal((db.tables.coupon_debts ?? []).length, 0)
+  assert.equal(db.tables.player_passes[0].status, 'revoked')
+})
+
+test('a retried refund does not double-book the same use ref', async () => {
+  const db = refundFixture([consumedGiftPass()])
+  let failFinish = true
+  const finish = db.handlers['mla_finish_coupon_revocation']
+  db.handlers['mla_finish_coupon_revocation'] = (args) => {
+    if (failFinish) return { data: null, error: { message: 'connection reset' } }
+    return finish(args)
+  }
+
+  await assert.rejects(
+    disablePassCouponForOrder(client(db), 'paddle', 'txn_1'),
+    /Could not record the coupon revocation: connection reset/,
+  )
+  // The debt was booked, but the revocation did not finish, so the use stays live.
+  assert.equal(db.calls.filter((call) => call.name === 'mla_record_coupon_debt').length, 1)
+  assert.equal(db.tables.coupon_debts.length, 1)
+
+  failFinish = false
+  assert.equal(await disablePassCouponForOrder(client(db), 'paddle', 'txn_1'), true)
+  // The retry asks to book again; the (coupon, use ref) key refuses the duplicate.
+  assert.equal(db.calls.filter((call) => call.name === 'mla_record_coupon_debt').length, 2)
+  assert.equal(db.tables.coupon_debts.length, 1)
+  assert.equal(db.tables.coupon_debts[0].amount_usd, 1.99)
 })
 
 test('a refund for an order without a coupon is a no-op', async () => {

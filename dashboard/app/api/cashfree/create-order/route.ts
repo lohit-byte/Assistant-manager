@@ -5,6 +5,7 @@ import { CASHFREE_PLAN_CODE } from '@/lib/plans'
 import { getDiscordUserId } from '@/lib/discord'
 import { createClient, createServiceClient } from '@/lib/supabase/server'
 import { callerKey, rateLimit } from '@/lib/rate-limit'
+import { COUPON_DEBT_BLOCK_MESSAGE, couponDebtUsd } from '@/lib/coupon-debt'
 
 export const runtime = 'nodejs'
 
@@ -81,6 +82,12 @@ export async function POST(request: Request) {
         { error: 'You need to be a member of that server to start its payment.' },
         { status: 403 },
       )
+    }
+
+    // Lock the Door: an account with an unpaid coupon balance starts no new plan.
+    const debt = await couponDebtUsd(service, discordId)
+    if (debt > 0) {
+      return NextResponse.json({ error: COUPON_DEBT_BLOCK_MESSAGE, debtUsd: debt }, { status: 403 })
     }
 
     Cashfree.XClientId = appId
