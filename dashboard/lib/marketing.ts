@@ -181,6 +181,10 @@ export const faq = {
       a: 'Every server starts with a 14-day trial and every feature unlocked. No card is required to start it. After the trial, the server keeps its board and history and needs an active plan to run the bot.',
     },
     {
+      q: 'Can I pause my plan?',
+      a: 'No. A plan runs for its full term from the day it is paid, and idle time is not credited. If you renew or change plan before it ends, the remaining days are added to the new term, so no paid time is lost.',
+    },
+    {
       q: 'Which permissions does it ask for?',
       a: 'Discord identify and guilds, so sign-in can list the servers you manage. The dashboard does not read messages or member data. The bot reads only the channel it is configured to track.',
     },
