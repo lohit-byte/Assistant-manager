@@ -346,7 +346,7 @@ function BillingContent() {
         title="Billing"
         description={
           isPremium
-            ? 'Your plan is active. Remaining days are added on top when you renew or change plan.'
+            ? 'Your plan is active. Renewing or changing plan early converts the remaining value into extra days.'
             : trialActive
               ? `Trial running. ${daysLeft} day${daysLeft === 1 ? '' : 's'} left — no card needed.`
               : 'Tracking is paused for this server. Your history and roster are kept.'
@@ -560,7 +560,7 @@ function BillingContent() {
           confirmPlan
             ? `Switching to ${confirmPlan.name} lowers this server to ${teamLimitLabel(
                 confirmPlan.max_teams,
-              )} team${confirmPlan.max_teams === 1 ? '' : 's'} immediately; the remaining days of your current term are added to the new term.`
+              )} team${confirmPlan.max_teams === 1 ? '' : 's'} immediately; the remaining value of your current term converts into extra days on the new term.`
             : ''
         }
         confirmLabel="Switch plan"
@@ -604,7 +604,7 @@ function PlanCard({
         : `Keep my war board · ${total}/${plan.cadence}`
 
   const reassurance = isPremium
-    ? ['Renewing early adds your remaining days', 'Your history is kept', 'Card details stay with the provider']
+    ? ['Renewing early keeps your remaining days', 'Your history is kept', 'Card details stay with the provider']
     : trialActive && trialEnd
       ? [
           'No card needed during trial',
@@ -684,8 +684,8 @@ function PaymentNote({
     <div className="space-y-1.5 pt-1 text-[11.5px] leading-5 text-slate-500">
       <p>
         A plan runs for its full term from the day it is paid (30 days monthly, 365 days yearly).
-        Idle time is not credited. Renewing or changing plan early adds your remaining days on top
-        of the new term. Charged in {currency} through Paddle or Cashfree; card details stay with
+        Idle time is not credited. Renewing or changing plan early converts the remaining value
+        into extra days on the new term. Charged in {currency} through Paddle or Cashfree; card details stay with
         the provider. Cancel any time, non-refundable after the trial — see the{' '}
         <a href="/legal#refund" className={linkClass}>
           refund policy

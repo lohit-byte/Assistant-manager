@@ -60,7 +60,7 @@ export const FAQ = [
   },
   {
     q: 'Can I pause my plan?',
-    a: 'No. A plan runs for its full term from the day it is paid, and idle time is not credited. If you renew or change plan before it ends, the remaining days are added to the new term, so no paid time is lost.',
+    a: 'No. A plan runs for its full term from the day it is paid, and idle time is not credited. If you renew or change plan before it ends, the remaining value converts into extra days on the new term, so no paid time is lost.',
   },
   {
     q: 'What is the difference between Team and Alliance?',
