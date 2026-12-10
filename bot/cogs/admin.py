@@ -396,6 +396,29 @@ class Admin(commands.Cog):
             if not alias_name:
                 return await ctx.send("❌ Please provide an alias name.")
 
+            # Adding a name that already belongs to someone else would move that
+            # alias to this mention (same row, new discord_id) and silently drop
+            # the other player from every war list. Make staff rename/remove the
+            # old alias instead.
+            try:
+                taken = await asyncio.to_thread(
+                    lambda: supabase.table("aliases")
+                    .select("discord_id")
+                    .eq("guild_id", ctx.guild.id)
+                    .eq("alias_name", alias_name)
+                    .limit(1)
+                    .execute()
+                )
+            except Exception as e:
+                return await ctx.send(f"❌ Database error: {e}")
+            if taken.data:
+                owner_id = taken.data[0].get("discord_id")
+                if owner_id is not None and int(owner_id) != member.id:
+                    return await ctx.send(
+                        f"❌ `{alias_name}` is already the alias of <@{int(owner_id)}>. "
+                        "Ask them to change it, or use `!alias rename` on the old "
+                        "alias instead of adding a duplicate.")
+
             try:
                 # aliases.discord_id is a foreign key into users, so the parent
                 # row has to exist before the alias can be inserted.

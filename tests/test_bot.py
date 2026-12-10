@@ -516,6 +516,24 @@ def test_alias_add_creates_missing_user_row(clean_db):
     assert db.one("aliases", guild_id=GUILD, discord_id=200, alias_name="sam") is not None
 
 
+def test_alias_add_refuses_a_name_owned_by_another_player(clean_db):
+    """Adding a taken name must not reassign that alias to the mention."""
+    db = clean_db
+    db.seed("users", {"discord_id": 300})
+    db.seed("aliases", {"guild_id": GUILD, "discord_id": 300, "alias_name": "nav14"})
+    ctx = make_ctx()
+    member = FakeMember(200, "Sam", administrator=False, guild=ctx.guild)
+    ctx.guild.members.append(member)
+    ctx.message.mentions = [member]
+
+    run(call(Admin.alias_group, admin_cog(), ctx, "add", args=f"{member.mention} nav14"))
+
+    rows = db.rows("aliases")
+    assert len(rows) == 1
+    assert rows[0]["discord_id"] == 300
+    assert any("already" in text.lower() and "<@300>" in text for text in ctx.texts)
+
+
 def test_alias_list(clean_db):
     db = clean_db
     db.seed("users", {"discord_id": 200})
