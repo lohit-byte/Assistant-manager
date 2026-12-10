@@ -1075,7 +1075,8 @@ def _non_player_alias_names(existing, player_ids, present_ids) -> list:
     return sorted(name for name in names if name)
 
 
-def sync_member_aliases(guild_id: int, members, player_ids=None) -> dict:
+def sync_member_aliases(guild_id: int, members, player_ids=None,
+                        dry_run=False) -> dict:
     """Create an alias for every server member who does not have one yet.
 
     The bot is the only place that knows a server's member list, so importing
@@ -1101,8 +1102,10 @@ def sync_member_aliases(guild_id: int, members, player_ids=None) -> dict:
     }
     not_players = _non_player_alias_names(
         res.data or [], player_ids, present_ids)
-    if not rows:
-        return {"created": [], "conflicts": conflicts,
+    if not rows or dry_run:
+        # dry_run is the preview half of the two-step import: plan only, write
+        # nothing until staff press Confirm on the message.
+        return {"created": rows, "conflicts": conflicts,
                 "not_players": not_players}
 
     # aliases.discord_id is a foreign key into users: parents first, one batch.

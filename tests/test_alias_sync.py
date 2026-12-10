@@ -5,12 +5,12 @@ Run with:  python3 -m pytest tests -q
 
 import asyncio
 
-from fakes import FakeMember, FakeRole, call, make_ctx, run
+from fakes import FakeInteraction, FakeMember, FakeRole, call, make_ctx, run
 from test_bot import admin_cog, seed_team
 
 import database
 from alias_logic import normalise_alias_name, plan_member_aliases, player_member_ids
-from cogs.admin import Admin
+from cogs.admin import Admin, AliasSyncConfirmView
 
 
 def _member(member_id, display_name, username=None, bot=False, guild=None,
@@ -20,6 +20,15 @@ def _member(member_id, display_name, username=None, bot=False, guild=None,
     member.bot = bot
     member.roles = [FakeRole(role_id) for role_id in role_ids]
     return member
+
+
+def _confirm_sync(ctx):
+    """Press Confirm on the latest preview message and return its interaction."""
+    view = ctx.sent_kwargs[-1]["view"]
+    interaction = FakeInteraction(user=ctx.author, guild=ctx.guild,
+                                  channel=ctx.channel)
+    run(view.confirm.callback(interaction))
+    return view, interaction
 
 
 def test_normalise_alias_name_collapses_case_space_and_invisible_characters():
@@ -74,9 +83,17 @@ def test_alias_sync_all_imports_every_current_member_once(clean_db):
 
     run(call(Admin.alias_group, admin_cog(), ctx, "sync", args="all"))
 
+    # First run only previews: alphabetical, one comma-separated row, no writes.
+    assert db.rows("aliases") == []
+    preview = ctx.texts[-1]
+    assert "`fbw alice`, `fbw bob`, `tester`" in preview
+    assert preview.index("fbw alice") < preview.index("fbw bob") < preview.index("tester")
+    assert isinstance(ctx.sent_kwargs[-1]["view"], AliasSyncConfirmView)
+
+    _view, interaction = _confirm_sync(ctx)
     aliases = {row["alias_name"]: str(row["discord_id"]) for row in db.rows("aliases")}
     assert aliases == {"tester": "1", "fbw alice": "200", "fbw bob": "201"}
-    assert any("Added 3 alias" in text for text in ctx.texts)
+    assert any("Added 3 alias" in text for text in interaction.response.texts)
 
     run(call(Admin.alias_group, admin_cog(), ctx, "sync", args="all"))
     assert any("nothing to import" in text for text in ctx.texts)
@@ -146,11 +163,15 @@ def test_alias_sync_imports_only_members_who_are_on_a_team(clean_db):
 
     run(call(Admin.alias_group, admin_cog(), ctx, "sync"))
 
+    # The preview warns about the skipped visitor before anything is written.
+    assert db.rows("aliases") == []
+    assert any("Skipped" in text and "not on a team" in text
+               for text in ctx.texts)
+    _confirm_sync(ctx)
+
     aliases = {row["alias_name"]: str(row["discord_id"])
                for row in db.rows("aliases")}
     assert aliases == {"rostered": "200", "team role": "201"}
-    assert any("Skipped" in text and "not on a team" in text
-               for text in ctx.texts)
 
 
 def test_alias_sync_refuses_to_import_everyone_without_a_scope(clean_db):
@@ -175,6 +196,9 @@ def test_alias_sync_all_is_the_deliberate_import_everyone(clean_db):
         _member(200, "Unassigned", username="unassigned", guild=ctx.guild))
 
     run(call(Admin.alias_group, admin_cog(), ctx, "sync", args="all"))
+
+    assert db.rows("aliases") == []
+    _confirm_sync(ctx)
 
     aliases = {row["alias_name"] for row in db.rows("aliases")}
     assert aliases == {"tester", "unassigned"}
@@ -239,10 +263,14 @@ def test_alias_sync_with_a_role_imports_only_that_roles_members(clean_db):
 
     run(call(Admin.alias_group, admin_cog(), ctx, "sync", args="<@&555>"))
 
+    assert db.rows("aliases") == []
+    assert "<@&555>" in ctx.texts[-1]
+    _view, interaction = _confirm_sync(ctx)
+
     aliases = {row["alias_name"] for row in db.rows("aliases")}
     assert aliases == {"team player"}, "the author and the visitor stay out"
     assert any("added 1 alias" in text.lower() and "<@&555>" in text
-               for text in ctx.texts)
+               for text in interaction.response.texts)
 
 
 def test_alias_sync_with_a_user_mention_imports_only_that_member(clean_db):
@@ -254,9 +282,31 @@ def test_alias_sync_with_a_user_mention_imports_only_that_member(clean_db):
 
     run(call(Admin.alias_group, admin_cog(), ctx, "sync", args="<@200>"))
 
+    assert db.rows("aliases") == []
+    _view, interaction = _confirm_sync(ctx)
+
     aliases = {row["alias_name"] for row in db.rows("aliases")}
     assert aliases == {"sam"}
-    assert any("added 1 alias" in text.lower() for text in ctx.texts)
+    assert any("added 1 alias" in text.lower()
+               for text in interaction.response.texts)
+
+
+def test_alias_sync_cancel_writes_nothing(clean_db):
+    db = clean_db
+    ctx = make_ctx()
+    member = _member(200, "Sam", username="sam", guild=ctx.guild)
+    ctx.guild.members.append(member)
+    ctx.message.mentions = [member]
+
+    run(call(Admin.alias_group, admin_cog(), ctx, "sync", args="<@200>"))
+    view = ctx.sent_kwargs[-1]["view"]
+    interaction = FakeInteraction(user=ctx.author, guild=ctx.guild,
+                                  channel=ctx.channel)
+    run(view.cancel.callback(interaction))
+
+    assert db.rows("aliases") == []
+    assert any("Nothing was added" in text
+               for text in interaction.response.texts)
 
 
 def test_alias_sync_for_a_role_reports_when_everyone_already_has_an_alias(clean_db):

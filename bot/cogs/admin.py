@@ -49,6 +49,124 @@ def _alias_words(text):
     except ValueError:
         return (text or "").strip().lower()
 
+ALIAS_PREVIEW_LIMIT = 1100
+
+
+def _guild_member_rows(guild):
+    """Member dicts the alias planner needs, taken from Discord's cache."""
+    return [
+        {
+            "discord_id": member.id,
+            "display_name": member.display_name,
+            "username": member.name,
+            "bot": member.bot,
+            "role_ids": [role.id for role in getattr(member, "roles", []) or []],
+        }
+        for member in getattr(guild, "members", []) or []
+    ]
+
+
+def _alias_preview_names(rows, limit=ALIAS_PREVIEW_LIMIT):
+    """The pending aliases as one alphabetical, comma-separated line."""
+    names = sorted(row["alias_name"] for row in rows)
+    shown, size = [], 0
+    for name in names:
+        token = f"`{name}`"
+        extra = len(token) + (2 if shown else 0)
+        if shown and size + extra > limit:
+            break
+        shown.append(token)
+        size += extra
+    text = ", ".join(shown)
+    if len(shown) < len(names):
+        text += f" …and {len(names) - len(shown)} more"
+    return text
+
+
+def _alias_sync_notes(result, explicit, skipped):
+    """Warning lines shared by the preview and the post-confirm reply."""
+    notes = []
+    if skipped:
+        notes.append(
+            f"⏭️ Skipped {skipped} member(s) who are not on a team "
+            "(no team role or roster) — visitors and staff-only accounts.")
+    if not explicit:
+        not_players = result.get("not_players") or []
+        if not_players:
+            names = ", ".join(f"`{name}`" for name in not_players[:4])
+            notes.append(
+                f"⚠️ {len(not_players)} existing alias(es) belong to members who "
+                f"are not on a team: {names}"
+                + (" …" if len(not_players) > 4 else "")
+                + "\n`!alias prune` removes them and clears them from active war lists.")
+    conflicts = result.get("conflicts") or []
+    if conflicts:
+        names = ", ".join(
+            f"`{entry['display_name']}`" for entry in conflicts[:4])
+        notes.append(
+            f"⚠️ {len(conflicts)} member(s) skipped because their name is already "
+            f"used by someone else: {names}"
+            + (" …" if len(conflicts) > 4 else "")
+            + "\nAdd those with `!alias add @user <name>`.")
+    return notes
+
+
+class AliasSyncConfirmView(discord.ui.View):
+    """Preview-first alias import: nothing is written until Confirm is pressed."""
+
+    def __init__(self, author_id, guild_id, player_ids, selected_label,
+                 explicit, all_mode, skipped=0):
+        super().__init__(timeout=180)
+        self.author_id = author_id
+        self.guild_id = guild_id
+        self.player_ids = player_ids
+        self.selected_label = selected_label
+        self.explicit = explicit
+        self.all_mode = all_mode
+        self.skipped = skipped
+
+    async def interaction_check(self, interaction):
+        if getattr(interaction.user, "id", None) != self.author_id:
+            await interaction.response.send_message(
+                "Only the person who ran the command can confirm this import.",
+                ephemeral=True)
+            return False
+        return True
+
+    async def _finish(self, interaction, text):
+        for child in self.children:
+            child.disabled = True
+        await interaction.response.edit_message(content=text, view=None)
+        self.stop()
+
+    @discord.ui.button(label="Confirm", emoji="✅",
+                       style=discord.ButtonStyle.success)
+    async def confirm(self, interaction, button):
+        try:
+            members = _guild_member_rows(interaction.guild)
+            result = await asyncio.to_thread(
+                sync_member_aliases, self.guild_id, members, self.player_ids)
+        except Exception as e:
+            return await self._finish(interaction, f"❌ Database error: {e}")
+        created = result.get("created") or []
+        if created:
+            head = f"✅ Added {len(created)} alias(es){self.selected_label}."
+        else:
+            head = ("✅ No new aliases to import — the alias list changed since "
+                    "the preview.")
+        lines = [head] + _alias_sync_notes(result, self.explicit, self.skipped)
+        if created:
+            lines.append(
+                "Rename any wrong in-game names with `!alias rename <old> <new>`.")
+        await self._finish(interaction, "\n".join(lines))
+
+    @discord.ui.button(label="Cancel", emoji="❌",
+                       style=discord.ButtonStyle.secondary)
+    async def cancel(self, interaction, button):
+        await self._finish(
+            interaction,
+            "❌ Nothing was added — no aliases were imported from this sync.")
+
 class Admin(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
@@ -201,7 +319,7 @@ class Admin(commands.Cog):
                     if not member["bot"] and int(member["discord_id"]) not in player_ids)
             try:
                 result = await asyncio.to_thread(
-                    sync_member_aliases, ctx.guild.id, members, player_ids)
+                    sync_member_aliases, ctx.guild.id, members, player_ids, True)
             except Exception as e:
                 return await ctx.send(f"❌ Database error: {e}")
             created = result.get("created") or []
@@ -219,33 +337,25 @@ class Admin(commands.Cog):
                         "has an alias.")
                 return await ctx.send(
                     "✅ Every member already has an alias — nothing to import.")
-            lines = []
-            if created:
-                lines.append(f"✅ Added {len(created)} alias(es){selected_label}.")
-            else:
-                lines.append("✅ No new aliases to import.")
-            if skipped:
-                lines.append(
-                    f"⏭️ Skipped {skipped} member(s) who are not on a team "
-                    "(no team role or roster) — visitors and staff-only accounts.")
-            if not_players:
-                names = ", ".join(f"`{name}`" for name in not_players[:10])
-                lines.append(
-                    f"⚠️ {len(not_players)} existing alias(es) belong to members who "
-                    f"are not on a team: {names}"
-                    + (" …" if len(not_players) > 10 else "")
-                    + "\n`!alias prune` removes them and clears them from active war lists.")
-            if conflicts:
-                names = ", ".join(
-                    f"`{entry['display_name']}`" for entry in conflicts[:10])
-                lines.append(
-                    f"⚠️ {len(conflicts)} member(s) skipped because their name is already "
-                    f"used by someone else: {names}"
-                    + (" …" if len(conflicts) > 10 else "")
-                    + "\nAdd those with `!alias add @user <name>`.")
-            if created or conflicts:
-                lines.append("Rename any wrong in-game names with `!alias rename <old> <new>`.")
-            return await ctx.send("\n".join(lines))
+            notes = _alias_sync_notes(result, explicit, skipped)
+            if not created:
+                return await ctx.send("\n".join(notes))
+            # Two-step import: list every pending alias first and write only after
+            # the staff press Confirm, so a too-wide role scope is visible before
+            # it lands in the alias table.
+            preview = [
+                f"🗂️ **{len(created)} new alias(es){selected_label}** — nothing saved yet.",
+                _alias_preview_names(created),
+            ]
+            preview.extend(notes)
+            preview.append(
+                "Press ✅ **Confirm** to add them, or ❌ **Cancel** to leave the "
+                "alias list unchanged.")
+            view = AliasSyncConfirmView(
+                author_id=ctx.author.id, guild_id=ctx.guild.id,
+                player_ids=player_ids, selected_label=selected_label,
+                explicit=explicit, all_mode=all_mode, skipped=skipped)
+            return await ctx.send("\n".join(preview), view=view)
 
         if action in ("prune", "clean"):
             # An incomplete member cache would look like "everyone left" and

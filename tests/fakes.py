@@ -502,12 +502,16 @@ class FakeCtx:
                 author=self.author, guild=self.guild, channel=self.channel
             )
         self.sent = []
+        self.sent_kwargs = []
         self.command = None
 
     async def send(self, content=None, embed=None, **kwargs):
         self.sent.append((content, embed))
         self.channel.messages.append((content, embed))
-        return FakeMessage(content=content, guild=self.guild, channel=self.channel)
+        self.sent_kwargs.append(kwargs)
+        message = FakeMessage(content=content, guild=self.guild, channel=self.channel)
+        message.view = kwargs.get("view")
+        return message
 
     @property
     def texts(self):
@@ -540,6 +544,14 @@ class FakeInteractionResponse:
 
     async def send_modal(self, modal):
         self.modals.append(modal)
+
+    async def edit_message(self, content=None, embed=None, view=None, **kwargs):
+        self.messages.append((content, embed))
+        self.kwargs.append(dict(view=view, **kwargs))
+
+    @property
+    def texts(self):
+        return [content for content, _embed in self.messages if content]
 
     async def defer(self, ephemeral=False, thinking=False):
         self.deferred = True
