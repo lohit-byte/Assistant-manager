@@ -100,9 +100,13 @@ WAR_END_TS_RE = re.compile(r"War ends:[*\s]*<t:(\d+):R>")
 
 
 def attack_report_hint(required=MAX_REQUIRED_ATTACKS):
-    """The line every attack-phase ping carries: how to report your attacks."""
+    """The line every attack-phase ping carries: how to report your attacks.
+
+    The count is shown against the war's own ceiling, so a team that needs only
+    3 attacks reads "3/6" rather than implying the war allows only 3.
+    """
     needed = int(required or MAX_REQUIRED_ATTACKS)
-    return (f'🚨 After completing your {needed}/{needed} attacks, either type '
+    return (f'🚨 After completing your {needed}/{MAX_REQUIRED_ATTACKS} attacks, either type '
             '"attacks done" or click the ✅ I attacked button to notify the bot. 🚨')
 
 

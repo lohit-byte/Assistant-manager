@@ -3712,3 +3712,26 @@ def test_attack_phase_pings_carry_the_report_instructions(clean_db):
     run(tracker.send_reminder(channel, war, start, "defence_30m",
                               "Defence ends 30m warning"))
     assert hint in channel.messages[-1][1].description
+
+
+def test_attack_hint_shows_required_over_the_war_maximum(clean_db):
+    """A team requirement below 6 still reads against the 6-attack war cap."""
+    db = clean_db
+    now = datetime.now(timezone.utc)
+    start = now - timedelta(hours=36)
+    db.seed("war_settings", {"guild_id": GUILD, "attacks_required": 3,
+                             "exempt_absent": True})
+    seed_alias(db, 300, "sam")
+    war = seed_war(db, war_start=start.isoformat(),
+                   missing_list=[{"name": "sam", "id": 300}])
+    _bot, guild, channel = _maze_bot()
+    guild.members.append(FakeMember(300, "Sam", guild=guild))
+    tracker = war_cog()
+    hint = ('🚨 After completing your 3/6 attacks, either type "attacks done" or '
+            "click the ✅ I attacked button to notify the bot. 🚨")
+
+    run(tracker.announce_attack(channel, start, war))
+    assert hint in "\n".join(content for content, _embed in channel.messages if content)
+
+    run(tracker.send_reminder(channel, war, start, "hours_12", "12h warning"))
+    assert hint in channel.last_text()
