@@ -135,6 +135,106 @@ class EmbedTest(unittest.TestCase):
         self.assertIn("right now", embed.description)
 
 
+class _RecordingChannel:
+    """Just enough of a text channel for _deliver()."""
+
+    def __init__(self):
+        self.id = 55
+        self.guild = types.SimpleNamespace(id=1, me=None)
+        self.sends = []
+
+    async def send(self, **kwargs):
+        self.sends.append(kwargs)
+
+
+class _RecordingQuery:
+    def __init__(self, updates):
+        self.updates = updates
+        self.patch = None
+
+    def update(self, patch):
+        self.patch = patch
+        return self
+
+    def eq(self, *args):
+        return self
+
+    def execute(self):
+        self.updates.append(self.patch)
+
+
+class _RecordingSupabase:
+    def __init__(self):
+        self.updates = []
+
+    def table(self, name):
+        return _RecordingQuery(self.updates)
+
+
+class EndPingTest(unittest.TestCase):
+    """The final "maze is about to end" ping, armed 30 minutes before it closes."""
+
+    def _event_ending_in(self, delta):
+        end = datetime.now(timezone.utc) + delta
+        return {
+            "id": 9,
+            "event_start": (end - timedelta(days=7)).isoformat(),
+            "event_end": end.isoformat(),
+        }
+
+    def test_embedded_announcement_says_thirty_minutes_and_discount(self):
+        embed = make_cog()._ending_embed(datetime.now(timezone.utc))
+        self.assertIn("30 min", embed.description)
+        self.assertIn("20%", embed.description)
+        self.assertIn("Spend your Maze Coins", embed.description)
+        self.assertIn("Maze Island", embed.title)
+
+    def test_delay_counts_to_thirty_minutes_before_the_end(self):
+        delay = make_cog()._end_ping_delay(self._event_ending_in(timedelta(days=2)))
+        self.assertAlmostEqual(delay, 2 * 86400 - 1800, delta=60)
+
+    def test_delay_catches_a_restart_inside_the_grace_window(self):
+        self.assertEqual(
+            make_cog()._end_ping_delay(self._event_ending_in(timedelta(minutes=28))), 0.0
+        )
+
+    def test_delay_is_none_once_the_moment_has_passed(self):
+        self.assertIsNone(make_cog()._end_ping_delay(self._event_ending_in(timedelta(minutes=10))))
+        self.assertIsNone(make_cog()._end_ping_delay(self._event_ending_in(-timedelta(days=1))))
+        # No end on the event row -> nothing to arm.
+        self.assertIsNone(make_cog()._end_ping_delay({"id": 9}))
+
+    def test_end_ping_is_delivered_once_then_deduped(self):
+        async def scenario():
+            cog = make_cog()
+            channel = _RecordingChannel()
+            stub = _RecordingSupabase()
+            event = self._event_ending_in(timedelta(hours=5))
+            row = {"ping_enabled_global": True, "ping_mention": "none", "sent_pings": []}
+            key = f"end@{int(maze_cog.to_utc(event['event_start']).timestamp())}"
+
+            async def ping_row(_guild_id, _event):
+                return row
+
+            cog._ping_row = ping_row
+            original = maze_cog.supabase
+            maze_cog.supabase = stub
+            try:
+                await cog._fire_end_ping(1, channel, 0, event)
+                self.assertEqual(len(channel.sends), 1)
+                self.assertEqual(stub.updates, [{"sent_pings": [key]}])
+                self.assertIn("30 min", channel.sends[0]["embed"].description)
+
+                # A restart after the send must not repeat it.
+                row["sent_pings"] = [key]
+                await cog._fire_end_ping(1, channel, 0, event)
+                self.assertEqual(len(channel.sends), 1)
+            finally:
+                maze_cog.supabase = original
+
+        asyncio.run(scenario())
+
+
 class QueryShapeTest(unittest.TestCase):
     """Static guard: a lambda that returns `.execute` instead of calling it is always wrong."""
 

@@ -25,6 +25,7 @@ from database import (check_premium_status, ensure_user, feature_denied, has_fea
 import entitlement
 from maze_timing import (
     MAZE_DURATION,
+    PING_GRACE,
     WINDOWS_7D,
     current_window,
     derive_event_start,
@@ -63,6 +64,11 @@ STATUS_LABEL = {
     "confirmed": "confirmed in game",
     "cancelled": "cancelled",
 }
+
+# The last alert of the maze: 30 minutes before the event ends, while the final
+# 20% window is still running.  A restart may still catch it inside PING_GRACE,
+# the same tolerance the discount pings use.
+END_PING_LEAD = timedelta(minutes=30)
 
 
 def to_utc(value) -> datetime | None:
@@ -332,18 +338,35 @@ class MazeTracker(commands.Cog):
             asyncio.create_task(self._fire(guild_id, channel, window, delay, event))
             for window, delay in windows_to_fire(start, datetime.now(timezone.utc), spec)
         ]
+        end_delay = self._end_ping_delay(event)
+        if end_delay is not None:
+            self.timers[guild_id].append(
+                asyncio.create_task(self._fire_end_ping(guild_id, channel, end_delay, event))
+            )
 
-    async def _fire(self, guild_id, channel, window, delay, event):
-        if delay > 0:
-            await asyncio.sleep(delay)
+    @staticmethod
+    def _end_ping_delay(event):
+        """Seconds until the final alert, or None once that moment is gone."""
+        end = to_utc(event.get("event_end"))
+        if not end:
+            return None
+        delay = (end - END_PING_LEAD - datetime.now(timezone.utc)).total_seconds()
+        if delay > 0 or -PING_GRACE.total_seconds() < delay <= 0:
+            return max(delay, 0.0)
+        return None
 
+    async def _ping_row(self, guild_id, event):
+        """Re-check a sleeping ping: same maze, alerts still on, server still premium.
+
+        Returns this server's schedule row, or None when the ping must not go out.
+        """
         # The event may have been corrected, the server may have turned alerts
-        # off, or a restart may have already sent this discount.
+        # off, or a restart may have already sent this ping.
         try:
             event_res, row_res = await asyncio.gather(
                 asyncio.to_thread(
                     lambda: supabase.table("maze_events")
-                    .select("id,event_start")
+                    .select("id,event_start,event_end")
                     .eq("id", event["id"])
                     .limit(1)
                     .execute()
@@ -358,18 +381,33 @@ class MazeTracker(commands.Cog):
             )
         except Exception as exc:
             print(f"Maze ping check failed for {guild_id}: {exc!r}")
-            return
+            return None
 
         current = event_res.data[0] if event_res.data else None
-        if not current or to_utc(current.get("event_start")) != to_utc(event.get("event_start")):
-            return  # corrected while we slept; the sync loop owns the new timers
+        if not current or (
+            to_utc(current.get("event_start")),
+            to_utc(current.get("event_end")),
+        ) != (
+            to_utc(event.get("event_start")),
+            to_utc(event.get("event_end")),
+        ):
+            return None  # corrected while we slept; the sync loop owns the new timers
 
         row = row_res.data[0] if row_res.data else None
         if not row or row.get("ping_enabled_global") is False:
-            return
+            return None
         # Scheduled pings are not commands, so the command-level premium gate in
         # main.py never sees them; an expired server must stay paused.
         if not await asyncio.to_thread(check_premium_status, guild_id):
+            return None
+        return row
+
+    async def _fire(self, guild_id, channel, window, delay, event):
+        if delay > 0:
+            await asyncio.sleep(delay)
+
+        row = await self._ping_row(guild_id, event)
+        if row is None:
             return
 
         key = window.key()
@@ -395,6 +433,48 @@ class MazeTracker(commands.Cog):
                 print(f"Maze ping bookkeeping failed in {guild_id}: {exc!r}")
 
         await self._dm_alert_players(guild_id, window.percent, window.end)
+
+    async def _fire_end_ping(self, guild_id, channel, delay, event):
+        """The last alert: half an hour before the maze closes."""
+        if delay > 0:
+            await asyncio.sleep(delay)
+
+        row = await self._ping_row(guild_id, event)
+        if row is None:
+            return
+
+        start = to_utc(event.get("event_start"))
+        key = f"end@{int(start.timestamp())}"
+        if key in (row.get("sent_pings") or []):
+            return
+
+        delivered = await self._deliver(
+            channel, row, self._ending_embed(to_utc(event.get("event_end")))
+        )
+        if delivered:
+            try:
+                seen = list(row.get("sent_pings") or []) + [key]
+                await asyncio.to_thread(
+                    supabase.table("maze_schedules")
+                    .update({"sent_pings": seen[-50:]})
+                    .eq("guild_id", guild_id)
+                    .execute
+                )
+            except Exception as exc:
+                print(f"Maze end ping bookkeeping failed in {guild_id}: {exc!r}")
+
+    def _ending_embed(self, ends_at):
+        embed = discord.Embed(
+            title="⏳ Maze Island — final 30 minutes!",
+            description=(
+                "🚨 **The maze is about to end in 30 min** — the **20% discount is still active**."
+                "\n\n💰 Spend your Maze Coins before the island closes!"
+            ),
+            color=discord.Color.orange(),
+        )
+        if ends_at:
+            embed.set_footer(text=f"⏰ Maze ends {stamp(ends_at)}")
+        return embed
 
     def _discount_embed(self, percent, window_end, opening=False):
         if window_end is None:
