@@ -15,6 +15,8 @@ from database import (
     replace_guild_members,
     set_guild_display,
     prune_absent_guilds,
+    auto_reconcile_aliases,
+    get_team_member_scope,
 )
 from entitlement import player_url
 from heartbeat import heartbeat_loop
@@ -168,6 +170,346 @@ async def sync_guild_members(guild, force: bool = False) -> None:
     except Exception as e:
         print(f"❌ Could not sync dashboard members for guild {guild.id}: {e}")
 
+# --------------------------------------------------- automatic alias sync
+# An alias is a player's war identity: without one they cannot be pinged, and a
+# departed member's alias keeps them on war lists / in reminders forever. The
+# bot now keeps aliases in step with the team scope staff configure on the
+# dashboard (team roles, rosters, captains) instead of waiting for a manual
+# !alias sync / !alias prune. A member who holds *any* team's role keeps their
+# alias, so multi-team servers reconcile each team without eating the others.
+ALIAS_SYNC_SECONDS = 120      # sweep: dashboard role/roster saves, missed events
+ALIAS_EVENT_DELAY = 3.0       # coalesce an onboarding wave into one pass
+ALIAS_SYNC_TIMEOUT = 60       # a stuck chunk/DB call must not stall the sweep
+_alias_locks: dict[int, asyncio.Lock] = {}
+_alias_tasks: dict[int, asyncio.Task] = {}
+_alias_notices: dict[int, list] = {}
+_alias_skip_log: dict[int, str] = {}
+
+
+def _alias_skip(guild_id: int, reason: str) -> None:
+    """Log a skipped automatic pass once per distinct reason."""
+    if _alias_skip_log.get(guild_id) == reason:
+        return
+    _alias_skip_log[guild_id] = reason
+    print(f"ℹ️ Auto alias sync skipped for {guild_id}: {reason}")
+
+
+def _alias_member_rows(guild) -> list[dict]:
+    """Member rows the alias planner needs, built from the Discord cache."""
+    return [
+        {
+            "discord_id": member.id,
+            "display_name": getattr(member, "display_name", "") or "",
+            "username": getattr(member, "name", "") or "",
+            "bot": bool(getattr(member, "bot", False)),
+            "role_ids": [getattr(role, "id", None)
+                         for role in getattr(member, "roles", []) or []],
+        }
+        for member in guild.members
+    ]
+
+
+async def _alias_member_cache_ready(guild) -> bool:
+    """True when the member cache is complete enough for a destructive pass.
+
+    Removing aliases for "members who are gone" is only safe against the full
+    member list: a partial cache after a restart would read as "everyone else
+    left" and wipe the server's aliases. Chunk once, then require most of
+    Discord's reported member_count to be present.
+    """
+    try:
+        if not getattr(guild, "chunked", True):
+            await guild.chunk()
+    except Exception as e:
+        _alias_skip(guild.id, f"could not load the member list ({e})")
+        return False
+    cached = len(getattr(guild, "members", []) or [])
+    total = getattr(guild, "member_count", 0) or 0
+    if cached == 0:
+        _alias_skip(guild.id, "member cache is empty")
+        return False
+    # discord.py's chunked is exact (member_count == cached members). An 80%
+    # threshold would still delete the aliases of whatever slice is missing.
+    if not getattr(guild, "chunked", False):
+        _alias_skip(
+            guild.id,
+            f"member cache incomplete ({cached}/{total}); not changing aliases")
+        return False
+    return True
+
+
+def _alias_scope(guild, scope):
+    """Sanitise the configured team scope; None aborts the pass.
+
+    A configured team role that no longer exists on Discord must not read as
+    "nobody is a player": that would remove every alias. Abort the pass until
+    staff re-save team setup; a partially stale role set keeps the live roles.
+    """
+    if not isinstance(scope, dict):
+        _alias_skip(guild.id, "team scope lookup failed")
+        return None
+    live = {role.id for role in getattr(guild, "roles", []) or []}
+    configured = set()
+    for role_id in scope.get("role_ids") or ():
+        try:
+            configured.add(int(role_id))
+        except (TypeError, ValueError):
+            continue
+    if configured and not (configured & live):
+        _alias_skip(
+            guild.id,
+            "the configured team role no longer exists on Discord; "
+            "save team setup again")
+        return None
+    missing = configured - live
+    removals_safe = not missing
+    if missing:
+        # One team's role was deleted while another team's is live: adding is
+        # safe, but treating the deleted role's members as non-players would
+        # wipe that team's aliases. Skip removals until setup is re-saved.
+        _alias_skip(
+            guild.id,
+            "a configured team role no longer exists on Discord; "
+            "adding new aliases only until team setup is saved again")
+    return {**scope, "role_ids": configured & live,
+            "removals_safe": removals_safe}
+
+
+def _alias_notice_lines(guild, removed, notices, scope):
+    """Plain notice lines for changed aliases, grouped by channel id.
+
+    Only removals that came from a Discord event carry a notice (someone left
+    or lost a team role); a sweep cleanup stays silent, so staff never get a
+    backlog of stale announcements after downtime.
+    """
+    if not notices:
+        return {}
+    by_member = {}
+    for notice in notices:
+        try:
+            by_member[int(notice["discord_id"])] = notice
+        except (KeyError, TypeError, ValueError):
+            continue
+    teams = scope.get("teams") or []
+
+    def _team_channel(team):
+        channel_id = team.get("war_channel_id") or team.get("race_channel_id")
+        try:
+            return int(channel_id) if channel_id is not None else None
+        except (TypeError, ValueError):
+            return None
+
+    def _team_role(team):
+        try:
+            return int(team.get("team_role_id"))
+        except (TypeError, ValueError):
+            return None
+
+    def _role_name(role_id):
+        role = guild.get_role(role_id)
+        return getattr(role, "name", None) or "team"
+
+    grouped = {}
+    for entry in removed or []:
+        try:
+            discord_id = int(entry.get("discord_id"))
+        except (TypeError, ValueError):
+            continue
+        notice = by_member.get(discord_id)
+        alias = (entry.get("alias_name") or "").strip()
+        if notice is None or not alias:
+            continue
+        name = notice.get("name") or f"<@{discord_id}>"
+        lost_roles = set()
+        for role_id in notice.get("lost_role_ids") or ():
+            try:
+                lost_roles.add(int(role_id))
+            except (TypeError, ValueError):
+                continue
+        held_roles = set()
+        for role_id in notice.get("role_ids") or ():
+            try:
+                held_roles.add(int(role_id))
+            except (TypeError, ValueError):
+                continue
+        # One notice per team the member was actually in: a multi-team leaver
+        # is announced in every affected war channel, and a roster/captain-only
+        # member is never dropped into an arbitrary team's channel.
+        targets = []
+        for team in teams:
+            role_id = _team_role(team)
+            if role_id in lost_roles:
+                channel_id = _team_channel(team)
+                if channel_id is not None:
+                    targets.append((channel_id, _role_name(role_id)))
+        if not targets:
+            for team in teams:
+                role_id = _team_role(team)
+                if role_id in held_roles:
+                    channel_id = _team_channel(team)
+                    if channel_id is not None:
+                        targets.append((channel_id, _role_name(role_id)))
+        if not targets and len(teams) == 1:
+            channel_id = _team_channel(teams[0])
+            if channel_id is not None:
+                targets.append((channel_id, None))
+        if not targets:
+            print(f"⚠️ Alias notice for member {discord_id} has no team channel; "
+                  "skipped")
+            continue
+        seen_channels = set()
+        for channel_id, role_name in targets:
+            if channel_id in seen_channels:
+                continue
+            seen_channels.add(channel_id)
+            if notice.get("kind") == "left":
+                line = (f"{name} left the server. Alias `{alias}` removed; "
+                        "war lists updated.")
+            else:
+                line = (f"{name} lost the {role_name or 'team'} role. Alias "
+                        f"`{alias}` removed; war lists updated.")
+            grouped.setdefault(channel_id, []).append(line)
+    return grouped
+
+
+def _plain_batches(lines, limit=1900):
+    """Split notice lines into messages under Discord's 2000-char limit."""
+    batch = ""
+    for line in lines:
+        candidate = f"{batch}\n{line}" if batch else line
+        if batch and len(candidate) > limit:
+            yield batch
+            batch = line[:limit]
+        else:
+            batch = candidate
+    if batch:
+        yield batch
+
+
+async def _run_alias_sync(guild, notices=None) -> None:
+    """Run one automatic alias pass for a guild, then post notice lines.
+
+    Notices are only cleared after a pass that applied the removals they
+    describe: an early abort (cache, plan, scope) leaves them queued, and a
+    sweep picks them up together with its own removals.
+    """
+    lock = _alias_locks.setdefault(guild.id, asyncio.Lock())
+    async with lock:
+        pending = (list(notices) if notices is not None
+                   else list(_alias_notices.get(guild.id, [])))
+        if not await _alias_member_cache_ready(guild):
+            return
+        try:
+            premium = await asyncio.to_thread(check_premium_status, guild.id)
+        except Exception as e:
+            _alias_skip(guild.id, f"premium check failed ({e})")
+            return
+        if not premium:
+            _alias_skip(guild.id, "the server is not on an active plan")
+            return
+        try:
+            scope = await asyncio.to_thread(get_team_member_scope, guild.id)
+        except Exception as e:
+            _alias_skip(guild.id, f"team scope lookup failed ({e})")
+            return
+        scope = _alias_scope(guild, scope)
+        if scope is None:
+            return
+        try:
+            result = await asyncio.to_thread(
+                auto_reconcile_aliases, guild.id, _alias_member_rows(guild),
+                scope, scope.get("removals_safe", True))
+        except Exception as e:
+            print(f"❌ Auto alias sync failed for {guild.id}: {e}")
+            return
+        if result.get("disabled"):
+            _alias_skip(guild.id, result["disabled"])
+            return
+        if scope.get("removals_safe", True):
+            _alias_skip_log.pop(guild.id, None)
+        added = result.get("added") or []
+        removed = result.get("removed") or []
+        conflicts = result.get("conflicts") or []
+        if conflicts:
+            print(f"🏷️ Auto alias sync {guild.id}: {len(conflicts)} name "
+                  "conflict(s) left without an alias; run !alias sync to review")
+        if added:
+            print(f"🏷️ Auto alias sync {guild.id}: added {len(added)} alias(es)")
+        if notices is None:
+            queued = _alias_notices.get(guild.id, [])
+            del queued[:len(pending)]
+            if not queued:
+                _alias_notices.pop(guild.id, None)
+        if not removed or not result.get("removed_count"):
+            return
+        print(f"🏷️ Auto alias sync {guild.id}: removed {len(removed)} alias(es)")
+        for channel_id, lines in _alias_notice_lines(
+                guild, removed, pending, scope).items():
+            channel = bot.get_channel(channel_id)
+            if channel is None:
+                print(f"⚠️ Alias notice channel {channel_id} is not cached; skipped")
+                continue
+            try:
+                for batch in _plain_batches(lines):
+                    await channel.send(batch)
+            except Exception as e:
+                print(f"⚠️ Could not post alias notice in {channel_id}: {e}")
+
+
+def _schedule_alias_sync(guild, notice=None, delay=ALIAS_EVENT_DELAY) -> None:
+    """Queue one coalesced automatic pass for a guild.
+
+    Bulk onboarding fires a role change per player; without this every event
+    would run its own pass. Notices are kept and delivered by the single task.
+    """
+    if notice:
+        _alias_notices.setdefault(guild.id, []).append(notice)
+    task = _alias_tasks.get(guild.id)
+    if task is not None and not task.done():
+        return
+
+    async def _runner():
+        try:
+            await asyncio.sleep(delay)
+            await _run_alias_sync(guild)
+        except Exception as e:
+            print(f"❌ Auto alias task failed for {guild.id}: {e}")
+        finally:
+            _alias_tasks.pop(guild.id, None)
+            # A notice queued while this pass was running must not wait for the
+            # next member event or sweep.
+            if _alias_notices.get(guild.id):
+                _schedule_alias_sync(guild, delay=1.0)
+
+    try:
+        _alias_tasks[guild.id] = asyncio.create_task(_runner())
+    except RuntimeError:
+        _alias_notices.pop(guild.id, None)
+
+
+def _clear_alias_guild_state(guild_id: int) -> None:
+    """Forget queued work for a guild the bot is no longer in."""
+    task = _alias_tasks.pop(guild_id, None)
+    if task is not None:
+        task.cancel()
+    _alias_locks.pop(guild_id, None)
+    _alias_notices.pop(guild_id, None)
+    _alias_skip_log.pop(guild_id, None)
+
+
+async def _alias_sync_loop() -> None:
+    await bot.wait_until_ready()
+    while not bot.is_closed():
+        for guild in list(bot.guilds):
+            try:
+                await asyncio.wait_for(
+                    _run_alias_sync(guild), timeout=ALIAS_SYNC_TIMEOUT)
+            except asyncio.TimeoutError:
+                print(f"⚠️ Auto alias sweep timed out for {guild.id}")
+            except Exception as e:
+                print(f"❌ Auto alias sweep failed for {guild.id}: {e}")
+        await asyncio.sleep(ALIAS_SYNC_SECONDS)
+
 
 async def reconcile_guild_rows() -> None:
     """Delete rows for servers the bot is no longer a member of.
@@ -210,27 +552,61 @@ async def _member_sync_loop() -> None:
 
 @bot.event
 async def on_member_join(member):
+    # Queue the alias pass before the dashboard mirror write: the pass reads the
+    # live Discord cache, and a slower mirror must not let the 120s sweep remove
+    # a fresh join's alias before the event notice/queued pass runs.
+    _schedule_alias_sync(member.guild)
     await sync_guild_members(member.guild)
 
 
 @bot.event
 async def on_member_remove(member):
+    _schedule_alias_sync(member.guild, {
+        "discord_id": member.id,
+        "name": getattr(member, "display_name", "") or str(member),
+        "kind": "left",
+        "role_ids": [getattr(role, "id", None)
+                     for role in getattr(member, "roles", []) or []],
+    })
     await sync_guild_members(member.guild)
 
 
 @bot.event
 async def on_member_update(before, after):
-    if (
-        before.roles != after.roles
-        or before.guild_permissions.value != after.guild_permissions.value
-    ):
-        await sync_guild_members(after.guild)
+    roles_changed = before.roles != after.roles
+    if not roles_changed and (
+            before.guild_permissions.value == after.guild_permissions.value):
+        return
+    if roles_changed:
+        before_ids = {getattr(role, "id", None) for role in before.roles}
+        after_ids = {getattr(role, "id", None) for role in after.roles}
+        lost = {role_id for role_id in before_ids - after_ids
+                if role_id is not None}
+        notice = None
+        if lost:
+            notice = {
+                "discord_id": after.id,
+                "name": getattr(after, "display_name", "") or str(after),
+                "kind": "role",
+                "lost_role_ids": sorted(lost),
+                "role_ids": sorted(role_id for role_id in after_ids
+                                   if role_id is not None),
+            }
+        _schedule_alias_sync(after.guild, notice)
+    await sync_guild_members(after.guild)
 
 
 @bot.event
 async def on_guild_role_update(before, after):
     # A renamed/deleted role can drop or add staff access; re-check the guild.
     await sync_guild_members(after.guild)
+
+
+@bot.event
+async def on_guild_role_delete(role):
+    # If this was a team role, the automatic alias pass must notice (it aborts
+    # rather than reading the deleted role as "everyone left the team").
+    _schedule_alias_sync(role.guild)
 
 
 @bot.event
@@ -273,6 +649,9 @@ async def on_ready():
 
     # Role changes made from the dashboard are picked up within one interval.
     bot.loop.create_task(_member_sync_loop())
+    # Automatic alias upkeep: member events reconcile immediately; this sweep
+    # covers dashboard team-role/roster saves and events missed while offline.
+    bot.loop.create_task(_alias_sync_loop())
 
     # A server that vanished while the bot was offline must not stay in the
     # database forever; sweep once on startup and then on a slow loop.
@@ -315,6 +694,13 @@ async def on_guild_join(guild):
     except Exception as e:
         print(f"❌ Could not initialise guild {guild.id}: {e}")
     await sync_guild_members(guild, force=True)
+    _schedule_alias_sync(guild)
+
+
+@bot.event
+async def on_guild_remove(guild):
+    # Never let a queued alias pass write for a server the bot has left.
+    _clear_alias_guild_state(guild.id)
 
 
 @bot.event

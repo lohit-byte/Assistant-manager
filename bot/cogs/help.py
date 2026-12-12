@@ -330,6 +330,17 @@ def build_topic(topic, is_staff):
                 inline=False,
             )
             e.add_field(
+                name="Automatic",
+                value=(
+                    "Aliases follow team setup. A player who joins or gets a team "
+                    "role is imported from their nickname; a member who leaves or "
+                    "loses their team role is removed from aliases and war lists, "
+                    "and the team's war channel gets a one-line notice. Team "
+                    "setup saved on the dashboard applies within two minutes."
+                ),
+                inline=False,
+            )
+            e.add_field(
                 name="Approvals",
                 value=(
                     "`!alias prune` waits for the server owner's approval unless "

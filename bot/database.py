@@ -5,7 +5,12 @@ from datetime import datetime, timezone
 from supabase import create_client, Client
 from dotenv import load_dotenv
 
-from alias_logic import plan_member_aliases
+from alias_logic import (
+    plan_alias_reconcile,
+    plan_member_aliases,
+    player_member_ids,
+    scope_has_players,
+)
 from guild_maintenance import plan_absent_guilds
 
 root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -904,7 +909,14 @@ def delete_aliases(guild_id: int, entries) -> int:
                 query = query.eq("discord_id", int(entry["discord_id"]))
             except (TypeError, ValueError):
                 pass
-        res = query.execute()
+        try:
+            res = query.execute()
+        except Exception as e:
+            # One bad row must not stop the rest of the batch (the caller's
+            # notice and war cleanup run on whatever did get removed).
+            print(f"Alias delete failed for {alias_name!r} in guild "
+                  f"{guild_id}: {e}")
+            continue
         rows = res.data or []
         removed += len(rows)
         for row in rows:
@@ -1007,7 +1019,8 @@ def get_team_member_scope(guild_id: int):
     """
     try:
         teams = supabase.table("teams").select(
-            "id, team_role_id").eq("guild_id", guild_id).execute()
+            "id, team_role_id, war_channel_id, race_channel_id"
+        ).eq("guild_id", guild_id).execute()
     except Exception as e:
         print(f"Team scope lookup failed for guild {guild_id}: {e}")
         return None
@@ -1024,6 +1037,7 @@ def get_team_member_scope(guild_id: int):
             except (TypeError, ValueError):
                 continue
     roster_ids, captain_ids = set(), set()
+    captains_ok = True
     if team_ids:
         try:
             roster = supabase.table("team_players").select(
@@ -1044,13 +1058,19 @@ def get_team_member_scope(guild_id: int):
             }
         except Exception as e:
             # Captains are an extra inclusion signal, not the main one: a
-            # failed captain read must not drop roster/role players.
+            # failed captain read must not drop roster/role players. It must
+            # however stop the automatic pass from deleting captain-only
+            # aliases, so the failure is reported alongside the scope.
+            captains_ok = False
             print(f"Team captain scope lookup failed for guild {guild_id}: {e}")
     return {
         "role_ids": role_ids,
         "roster_ids": roster_ids,
         "captain_ids": captain_ids,
+        "captains_ok": captains_ok,
         "team_count": len(team_ids),
+        # Channel/role map for the automatic pass's "alias updated" notice.
+        "teams": rows,
     }
 
 
@@ -1153,3 +1173,122 @@ def rename_alias(guild_id: int, old_name: str, new_name: str):
     _migrate_war_names(guild_id, old, new)
     return None
 
+
+
+def auto_reconcile_aliases(guild_id: int, members, scope,
+                           allow_removals: bool = True) -> dict:
+    """One automatic alias add/remove pass for a guild with a team scope.
+
+    Called from the bot's member events and the two-minute sweep. It adds an
+    alias for every player who has none and removes the alias of a member who
+    left the server or is no longer a player in *any* team of this guild (a
+    player with another team's role is kept). Attack counts are history and are
+    never touched; removed aliases are also cleared from active war lists by
+    'delete_aliases'.
+
+    'scope' is the result of 'get_team_member_scope' for the same guild. A
+    failed lookup, a legacy server with no role/roster/captain signal, or a
+    scope that matches no current member disables the pass: "nobody matches"
+    there means the configuration is incomplete, never that everyone left. The
+    caller must pass a complete member cache (this is the destructive path).
+
+    'allow_removals' is False when the caller knows the scope is partial (a
+    team role was deleted, or the captain read failed): additions still run,
+    deletions are skipped so members of the unreadable signal are not mistaken
+    for non-players.
+
+    Returns {"disabled": str|None, "added": [...], "removed": [...],
+    "removed_count": int, "conflicts": [...], "players": int}.
+    """
+    result = {"disabled": None, "added": [], "removed": [],
+              "removed_count": 0, "conflicts": [], "players": 0}
+    if not isinstance(scope, dict):
+        result["disabled"] = "team scope lookup failed"
+        return result
+    role_ids = scope.get("role_ids") or set()
+    roster_ids = scope.get("roster_ids") or set()
+    captain_ids = scope.get("captain_ids") or set()
+    if not scope_has_players(role_ids, roster_ids, captain_ids):
+        result["disabled"] = "no team role, roster or captain is configured"
+        return result
+    player_ids = player_member_ids(members, role_ids, roster_ids, captain_ids)
+    result["players"] = len(player_ids)
+    if not player_ids:
+        result["disabled"] = "no current member matches the configured team scope"
+        return result
+    try:
+        res = supabase.table("aliases").select(
+            "alias_name, discord_id").eq("guild_id", guild_id).execute()
+    except Exception as e:
+        print(f"Auto alias lookup failed for guild {guild_id}: {e}")
+        result["disabled"] = f"alias lookup failed: {e}"
+        return result
+    plan = plan_alias_reconcile(res.data or [], members, player_ids)
+    added = plan["add"]
+    removed = plan["remove"]
+    if not allow_removals or scope.get("captains_ok", True) is False:
+        # Additions are safe on a partial scope; deletions are not (members of
+        # the unreadable role/captain signal would look like non-players).
+        removed = []
+        result["removals_skipped"] = True
+    result["removed"] = removed
+    result["conflicts"] = plan["conflicts"]
+    removed_names = {
+        (row.get("alias_name") or "").strip().lower()
+        for row in removed if row.get("alias_name")
+    }
+    # The planner can free a departed player's name for a new player in the same
+    # pass. That alias cannot be inserted before the old row is deleted: the
+    # upsert on (guild_id, alias_name) would collide and silently drop it. So
+    # insert every non-reused name first (an add failure still aborts before the
+    # destructive half), delete, then insert the freed names.
+    add_now = [row for row in added
+               if (row.get("alias_name") or "").strip().lower() not in removed_names]
+    add_after_remove = [row for row in added if row not in add_now]
+
+    def _write_adds(rows):
+        # aliases.discord_id is a foreign key into users: parents first.
+        supabase.table("users").upsert(
+            [{"discord_id": row["discord_id"]} for row in rows],
+            on_conflict="discord_id",
+            ignore_duplicates=True,
+        ).execute()
+        supabase.table("aliases").upsert(
+            [
+                {
+                    "guild_id": int(guild_id),
+                    "discord_id": row["discord_id"],
+                    "alias_name": row["alias_name"],
+                }
+                for row in rows
+            ],
+            on_conflict="guild_id,alias_name",
+            ignore_duplicates=True,
+        ).execute()
+
+    if add_now:
+        try:
+            _write_adds(add_now)
+        except Exception as e:
+            print(f"Auto alias add failed for guild {guild_id}: {e}")
+            result["disabled"] = f"alias write failed: {e}"
+            result["added"] = []
+            return result
+    if removed:
+        try:
+            result["removed_count"] = delete_aliases(guild_id, removed)
+        except Exception as e:
+            print(f"Auto alias remove failed for guild {guild_id}: {e}")
+            result["disabled"] = f"alias remove failed: {e}"
+            result["added"] = add_now
+            return result
+    if add_after_remove:
+        try:
+            _write_adds(add_after_remove)
+        except Exception as e:
+            print(f"Auto alias add failed for guild {guild_id}: {e}")
+            result["disabled"] = f"alias write failed: {e}"
+            result["added"] = add_now
+            return result
+    result["added"] = add_now + add_after_remove
+    return result
