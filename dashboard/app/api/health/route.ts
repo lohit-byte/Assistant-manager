@@ -101,7 +101,7 @@ async function readSchemaHealth(): Promise<SchemaHealth> {
 /**
  * Deployment probe for the ship pipeline.
  *
- * Vercel exposes the deployed commit as `VERCEL_GIT_COMMIT_SHA`, so comparing
+ * Forkrail exposes the deployed commit as `FORKRAIL_GIT_COMMIT_SHA`, so comparing
  * `commit` here with `git rev-parse HEAD` proves the push actually reached
  * production instead of just reaching GitHub. The `bot` block does the same for
  * the bot host: its heartbeat carries the commit the bot process is running.
@@ -111,8 +111,8 @@ export async function GET() {
   return NextResponse.json(
     {
       ok: true,
-      commit: process.env.VERCEL_GIT_COMMIT_SHA ?? null,
-      environment: process.env.VERCEL_ENV ?? 'local',
+      commit: process.env.FORKRAIL_GIT_COMMIT_SHA ?? null,
+      environment: process.env.FORKRAIL_ENV ?? 'local',
       bot,
       schema,
     },

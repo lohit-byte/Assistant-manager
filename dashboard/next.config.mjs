@@ -27,7 +27,7 @@ const securityHeaders = [
   { key: 'X-Content-Type-Options', value: 'nosniff' },
   // Don't leak dashboard paths (which contain Discord guild ids) cross-origin.
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
-  // Supabase, Vercel and Discord all speak HTTPS; pin it for two years.
+  // Supabase, Forkrail and Discord all speak HTTPS; pin it for two years.
   { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },
   // No page needs camera, microphone, geolocation or payment handlers.
   {

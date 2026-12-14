@@ -105,7 +105,7 @@ feature checkbox and are not staff-only.
 2. Approval queue and owner DMs for sensitive actions.
 3. Team-lead labels, team-scope refinement, war-end per-team pings.
 
-Each phase ships through the house pipeline (tests, push, Vercel, Supabase SQL by hand, bot restart).
+Each phase ships through the house pipeline (tests, push, Forkrail, Supabase SQL by hand, bot restart).
 
 ## Decisions (owner, 2026-12-06)
 

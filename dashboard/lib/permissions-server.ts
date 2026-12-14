@@ -3,7 +3,7 @@
  * model (docs/design/2026-12-06-owner-staff-permissions.md).
  *
  * SET ON THE DEPLOYMENT: `CREATOR_DISCORD_IDS` (comma-separated Discord ids) in
- * Vercel -> Project -> Settings -> Environment Variables. It must be a plain
+ * the Forkrail project's Environment Variables. It must be a plain
  * server-side variable: never rename it to `NEXT_PUBLIC_*`, or Next.js would bake
  * the allowlist into the browser bundle. The bot host sets the same variable
  * (falling back to `DEVELOPER_IDS`); the dashboard reads only this one.

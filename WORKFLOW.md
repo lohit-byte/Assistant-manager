@@ -31,7 +31,7 @@ There is no dashboard background worker. Dashboard pages read and write the data
 - **Member** — a Discord account with an **alias**. War tracking requires the alias; team-channel reporting also requires membership of that team (role first, roster fallback). Members get a read-only dashboard and can always open Overview, Billing, plan information and Help & Support.
 - **Server staff** — appointed by the owner on **Dashboard → Server setup → Staff**, picked from the server's alias list (run `!alias sync` first when there are no aliases). Each appointee has one tier (Admin / Helper / Staff) and the features the owner ticks (Admin defaults to all; Helper to War, Race, Maze and Aliases; Staff to War and Race). Appointees get only those features, in the dashboard and the bot. Appointing, editing and removing are owner-only; the creator never appears in the list. Sensitive actions (delete team, roster wipe, bulk aliases, war reset, plan or channel changes) are queued for the owner — they never apply directly for staff.
 - **Owner** — the Discord server owner, mirrored to `guilds.owner_discord_id` by the bot on startup, the 5-minute sync and `on_guild_update`, so an ownership transfer is picked up automatically. Every feature on that server: billing, teams, appointments, feature toggles, channels. The owner is the approver for sensitive staff actions and bypasses the approval queue for their own actions.
-- **Creator** — Discord ids in `CREATOR_DISCORD_IDS` (set on the bot host and on Vercel). Owner-level on every server where they are a member; never listed in Server setup or any staff list; may also hold normally granted access. Also an approver: creator actions bypass the approval queue.
+- **Creator** — Discord ids in `CREATOR_DISCORD_IDS` (set on the bot host and on Forkrail). Owner-level on every server where they are a member; never listed in Server setup or any staff list; may also hold normally granted access. Also an approver: creator actions bypass the approval queue.
 - **Team lead / co-lead / helper** — the 5 captain slots per team are labelled **Lead / Co-lead / Helper** (1 / 3 / 1), assigned by the owner on the team editor; every slot is optional. Team-scoped: war board, attacks, missing/absent, race board and roster for that team only. They do **not** get server settings, alias management, maze, billing or other teams, and destructive or mass team actions queue for the owner. The bot's global staff checks still apply where noted.
 - **Platform operator** — two separate layers exist:
   - Dashboard operator pages: Discord ids in the database allowlist. Only they can publish shared events/ladders and grant/revoke passes by hand.
@@ -534,7 +534,7 @@ Deployment order:
 
 1. Run the affected bot tests and dashboard logic tests/type-check/build.
 2. Stage only the necessary files and push `main`.
-3. Vercel auto-deploys the dashboard; the health endpoint must report the pushed commit.
+3. Forkrail auto-deploys the dashboard; the health endpoint must report the pushed commit.
 4. Apply the schema/migration files by hand in filename order if SQL changed; verify the effects. This pass adds the owner/staff permissions, owner-approval queue and team-captain-slots migrations (`2026-12-06T15-30`, `16-30`, `17-00`); apply them before the bot restart.
 5. Restart the bot host so it pulls the push; wait for the ready line; read a changed file on the host to prove the commit arrived.
 6. Re-check the whole chain: health commit, database, bot console.

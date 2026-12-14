@@ -7,7 +7,7 @@ import os
 from database import supabase
 from pass_logic import ACTIVE_KINDS, compact_discord_id
 
-# Set DASHBOARD_URL in the bot environment (e.g. https://<your-app>.vercel.app).
+# Set DASHBOARD_URL in the bot environment (e.g. https://<your-app>.forkrail.app).
 # When unset the messages simply omit the link instead of pointing at a wrong site.
 DASHBOARD_URL = os.getenv("DASHBOARD_URL", "").rstrip("/")
 

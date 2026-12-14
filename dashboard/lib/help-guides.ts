@@ -1044,7 +1044,7 @@ export const HELP_GUIDES: HelpGuide[] = [
           {
             kind: 'list',
             items: [
-              'Creator: Discord ids in `CREATOR_DISCORD_IDS` on the bot host and on Vercel. Owner-level on every server where they are a member, and never shown in Server setup or any staff list.',
+              'Creator: Discord ids in `CREATOR_DISCORD_IDS` on the bot host and on Forkrail. Owner-level on every server where they are a member, and never shown in Server setup or any staff list.',
               'Owner: the Discord server owner, mirrored to the database automatically, including after an ownership transfer. Every feature on that server: billing, teams, appointments, channels.',
               'Discord Administrator / Manage Server: every feature, because Discord already grants management rights.',
               'Server staff: appointed by the owner with a tier and feature checkboxes. Only the ticked features work.',

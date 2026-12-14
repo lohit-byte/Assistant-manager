@@ -98,7 +98,7 @@ member. Without a mention the command behaves exactly as before.
 ### Rollout
 
 1. Apply the SQL by hand in the Supabase SQL Editor (single transaction).
-2. Push + Vercel deploy (the modal shows the empty state until step 3).
+2. Push + Forkrail deploy (the modal shows the empty state until step 3).
 3. Restart the bot (pipeline) so members/roles are mirrored.
 4. Verify: role list non-empty, import a role, aliases appear; `!alias prune`
    still classifies correctly.

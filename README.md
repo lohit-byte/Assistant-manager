@@ -139,7 +139,7 @@ the pass on every command).
 
 ### 📊 Web Dashboard
 * **One-stop Overview:** Server settings, teams, captains and the live per-team snapshot on one page. Overview, Billing, plan information and Help & Support are open to every member, so any member can start a payment for the owner; paying activates premium only and never grants staff or owner rights.
-* **Owner & staff permissions:** the Discord server owner has every feature on that server, and ownership transfers are picked up automatically. Everyone else gets only the features the owner ticks when appointing staff (Admin defaults to all; Helper to War, Race, Maze and Aliases; Staff to War and Race); Discord Administrator/Manage Server holders keep full access. The creator tier (`CREATOR_DISCORD_IDS`, set on the bot host and Vercel) is owner-level where present and never appears in Server setup or a staff list. Captains are team-scoped; members with an alias are read-only.
+* **Owner & staff permissions:** the Discord server owner has every feature on that server, and ownership transfers are picked up automatically. Everyone else gets only the features the owner ticks when appointing staff (Admin defaults to all; Helper to War, Race, Maze and Aliases; Staff to War and Race); Discord Administrator/Manage Server holders keep full access. The creator tier (`CREATOR_DISCORD_IDS`, set on the bot host and Forkrail) is owner-level where present and never appears in Server setup or a staff list. Captains are team-scoped; members with an alias are read-only.
 * **Owner approvals:** sensitive non-owner actions are queued instead of applied — delete team, wipe or rename roster, bulk alias rename/remove, reset war attacks, change or cancel the plan, change server/team channels, and mass roster edits. The bot DMs the Discord server owner Accept / Reject (48-hour window; reject or expiry changes nothing) and applies the change only after Accept. The server owner and creator bypass the queue; Discord Administrator/Manage Server does not. Pending requests and the settled audit trail live in **Server setup → Approvals** for the owner and creator.
 * **Server setup page:** **Manage → Server setup** is the single place to link each subteam’s war channel, name the team, assign its captains, set the **Maze channel** and **Absence channel**, and appoint server staff. Only the owner appoints staff, and only from the server’s alias list (run `!alias sync` in Discord first when it is empty): pick a tier — **Admin**, **Helper** or **Staff** — and tick the features that person may use. Defaults: Admin = War, Race, Maze, Aliases, Teams and Server setup; Helper = War, Race, Maze and Aliases; Staff = War and Race. Appointees are listed with their features; editing and removal are owner-only. The old Leader / Helper / Staff role-ID fields are gone. For the owner and creator the page also shows **Approvals**, the sensitive-action queue and its audit history. The Overview and Settings pages link straight to it.
 * **Teams & Captains:** Link a war channel, name the team, and assign up to **5 captain slots per team** — 1 **Lead**, 3 **Co-leads** and 1 **Helper** (matching the game; every slot is optional). They act on that team only — war board, attacks, missing/absent, race board and roster, in the bot and on the dashboard — and never on server settings, billing, aliases, maze or another team. The owner assigns them on the team editor, and the war-end notice names that team's Lead and Co-leads.
@@ -164,7 +164,7 @@ the pass on every command).
 * **Discord Bot:** Python (`discord.py`)
 * **Dashboard Frontend:** Next.js (React) + Tailwind CSS
 * **Backend & Database:** Supabase (PostgreSQL, Auth, Realtime)
-* **Hosting:** Wispbyte (Bot) / Vercel (Dashboard)
+* **Hosting:** Wispbyte (Bot) / Forkrail (Dashboard)
 * **Billing:** Cashfree (server plans and the INR Player Pass) + Paddle (server plans in USD and
   the USD Player Pass)
 
@@ -197,7 +197,7 @@ Set these as process environment variables (Fly secrets / Wispbyte env) or in a
 | `SUPABASE_URL` | yes | Supabase project URL |
 | `SUPABASE_SECRET_KEY` | yes | Service-role key (server-side only, bypasses RLS) |
 | `DASHBOARD_URL` | optional | Links shown in billing notices and in the DM player surfaces (falls back to `https://drlohithealth.com`) |
-| `CREATOR_DISCORD_IDS` | optional | Comma-separated Discord ids with owner-level access on every server where they are members. Never shown in Server setup or a staff list; the bot falls back to `DEVELOPER_IDS` when unset. Set it on the bot host **and** on Vercel (server-side only). |
+| `CREATOR_DISCORD_IDS` | optional | Comma-separated Discord ids with owner-level access on every server where they are members. Never shown in Server setup or a staff list; the bot falls back to `DEVELOPER_IDS` when unset. Set it on the bot host **and** on Forkrail (server-side only). |
 
 ## 🔐 Bot intents and permissions
 
@@ -263,7 +263,7 @@ war/maze pings fail silently; re-invite with that URL after granting the two int
    RLS knows who belongs to each server; it re-syncs every five minutes and on
    member/role changes. The bot keeps working without the migration, but captain
    checks, the attack log and Player Pass DMs need the new tables.
-4. **Dashboard:** redeploy (Vercel) with the env vars from `dashboard/.env.example`:
+4. **Dashboard:** redeploy on Forkrail with the env vars from `dashboard/.env.example`:
    `NEXT_PUBLIC_SUPABASE_*`, `SUPABASE_SERVICE_ROLE_KEY`, `CASHFREE_*` (server plans and the
    INR Player Pass checkout), `PADDLE_*` + `NEXT_PUBLIC_PADDLE_*` (server plans in USD and
    the USD Player Pass checkout) and `CREATOR_DISCORD_IDS` (owner-level ids, server-side only;

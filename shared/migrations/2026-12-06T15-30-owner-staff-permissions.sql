@@ -21,7 +21,7 @@
 --
 -- AFTER RUNNING
 --   1. Restart the bot (or wait for the 5-minute sync) so owner_discord_id fills.
---   2. Set CREATOR_DISCORD_IDS on the bot host and on Vercel (comma-separated
+--   2. Set CREATOR_DISCORD_IDS on the bot host and on Forkrail (comma-separated
 --      Discord ids, server-side only). Falls back to DEVELOPER_IDS on the bot.
 -- =============================================================================
 

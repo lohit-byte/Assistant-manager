@@ -3,8 +3,8 @@
  *
  * This is best effort: each serverless instance has its own map and a cold start
  * resets it. It exists to stop a single caller hammering the payment provider or
- * an endpoint from one instance; the durable limit belongs in Vercel's firewall
- * or a shared store. Never use it as an authorization check.
+ * an endpoint from one instance; the durable limit belongs at the hosting edge
+ * or in a shared store. Never use it as an authorization check.
  */
 interface Bucket {
   count: number
