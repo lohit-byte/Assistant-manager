@@ -1445,6 +1445,27 @@ def test_war_start_does_not_seed_the_missing_list(clean_db):
     assert "12h" in field
 
 
+def test_war_start_does_not_report_a_database_error_when_only_messaging_fails(clean_db):
+    """The upsert commits before the confirmation send; a later failure must say so."""
+    db = clean_db
+    ctx = make_ctx(channel_id=CHANNEL)
+    original_send = ctx.send
+    calls = []
+
+    async def flaky_send(*args, **kwargs):
+        calls.append(args)
+        if len(calls) == 1:
+            raise RuntimeError("discord send failed")
+        return await original_send(*args, **kwargs)
+
+    ctx.send = flaky_send
+    start_war(war_cog(), ctx)
+
+    assert db.one("wars", channel_id=CHANNEL)["is_active"] is True
+    assert "War tracking was saved" in ctx.texts[-1]
+    assert "Nothing was changed" not in ctx.texts[-1]
+
+
 def test_starting_inside_the_window_fills_one_entry_per_player(clean_db):
     """5h left in the attack phase: the window is open, so the list fills at once."""
     db = clean_db

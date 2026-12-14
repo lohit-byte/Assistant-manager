@@ -5,6 +5,7 @@ import os
 import re
 import time
 import asyncio
+import traceback
 from collections import defaultdict
 from database import (
     supabase,
@@ -1504,6 +1505,7 @@ class WarTracker(commands.Cog):
             current_phase = phase_at(war_start, now)
             war_end = war_start + WAR
 
+            saved = False
             try:
                 war_data = {
                     "guild_id": ctx.guild.id,
@@ -1549,6 +1551,7 @@ class WarTracker(commands.Cog):
                     war_data["team_role_id"] = existing_war.get("team_role_id")
 
                 await asyncio.to_thread(supabase.table("wars").upsert(war_data, on_conflict="channel_id").execute)
+                saved = True
 
                 war = await get_war(ctx.channel.id, ctx.guild.id)
                 if war and fresh_war and missing_window_open(war_start, now):
@@ -1584,11 +1587,27 @@ class WarTracker(commands.Cog):
                 if war:
                     await self.upsert_board(ctx.channel.id, ctx.channel, war)
                     self.board_updated[ctx.channel.id] = time.monotonic()
-            except Exception as e:
-                print(f"War start failed in {getattr(ctx.channel, 'id', '?')}: {e}")
-                await ctx.send(
-                    "❌ Could not start war tracking (database error). "
-                    "Nothing was changed — try again in a moment.")
+            except Exception:
+                traceback.print_exc()
+                if not saved:
+                    # The client can lose the response after Postgres committed;
+                    # trust the row over the exception before saying nothing changed.
+                    try:
+                        current = await get_war(ctx.channel.id, ctx.guild.id)
+                        saved = bool(
+                            current and current.get("is_active")
+                            and _war_start_matches(current.get("war_start"), war_start)
+                        )
+                    except Exception:
+                        saved = False
+                if saved:
+                    await ctx.send(
+                        "⚠️ War tracking was saved, but the channel update failed. "
+                        "The war is running — check the channel before starting it again.")
+                else:
+                    await ctx.send(
+                        "❌ Could not start war tracking (database error). "
+                        "Nothing was changed — try again in a moment.")
 
 
     async def war_board(self, ctx, subaction):
