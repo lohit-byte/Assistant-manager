@@ -45,6 +45,8 @@ CREATE TABLE aliases (
     guild_id BIGINT REFERENCES guilds(guild_id) ON DELETE CASCADE,
     discord_id BIGINT REFERENCES users(discord_id) ON DELETE CASCADE,
     alias_name TEXT NOT NULL,
+    managed_by TEXT NOT NULL DEFAULT 'auto'
+        CHECK (managed_by IN ('auto', 'staff')),
     UNIQUE(guild_id, alias_name)
 );
 

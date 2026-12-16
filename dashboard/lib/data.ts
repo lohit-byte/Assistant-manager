@@ -497,7 +497,12 @@ export async function addAlias(
     .upsert({ discord_id: cleanId }, { onConflict: 'discord_id', ignoreDuplicates: true })
 
   const { error } = await supabase.from('aliases').upsert(
-    { guild_id: guildId, discord_id: cleanId, alias_name: cleanAlias },
+    {
+      guild_id: guildId,
+      discord_id: cleanId,
+      alias_name: cleanAlias,
+      managed_by: 'staff',
+    },
     { onConflict: 'guild_id,alias_name' },
   )
   throwIfError(error, 'Could not add alias')
@@ -622,7 +627,7 @@ export async function renameAlias(
 
   const { error } = await supabase
     .from('aliases')
-    .update({ alias_name: cleanName })
+    .update({ alias_name: cleanName, managed_by: 'staff' })
     .eq('id', alias.id)
   throwIfError(error, 'Could not rename the alias')
 

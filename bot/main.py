@@ -275,17 +275,16 @@ def _alias_scope(guild, scope):
             "removals_safe": removals_safe}
 
 
-def _alias_notice_lines(guild, removed, notices, scope):
+def _alias_notice_lines(guild, removed, notices, scope, renamed=None):
     """Plain notice lines for changed aliases, grouped by channel id.
 
     Only removals that came from a Discord event carry a notice (someone left
     or lost a team role); a sweep cleanup stays silent, so staff never get a
-    backlog of stale announcements after downtime.
+    backlog of stale announcements after downtime. Renames are announced on
+    every pass, including the sweep, so an offline name change is not missed.
     """
-    if not notices:
-        return {}
     by_member = {}
-    for notice in notices:
+    for notice in notices or []:
         try:
             by_member[int(notice["discord_id"])] = notice
         except (KeyError, TypeError, ValueError):
@@ -308,6 +307,45 @@ def _alias_notice_lines(guild, removed, notices, scope):
     def _role_name(role_id):
         role = guild.get_role(role_id)
         return getattr(role, "name", None) or "team"
+
+    def _rename_channels(discord_id):
+        """War channels of the teams this member currently belongs to."""
+        try:
+            member = guild.get_member(discord_id)
+        except Exception:
+            member = None
+        role_ids = set()
+        for role in getattr(member, "roles", []) or []:
+            try:
+                role_ids.add(int(getattr(role, "id", None)))
+            except (TypeError, ValueError):
+                continue
+        # Roster and captain membership carry their team ids; a role alone does
+        # not map to one team when several teams share a role (rare) but the
+        # normal case is one team per role.
+        team_ids = set()
+        for key in ("roster_teams", "captain_teams"):
+            mapping = scope.get(key) or {}
+            for team_id in mapping.get(discord_id, ()) or ():
+                try:
+                    team_ids.add(int(team_id))
+                except (TypeError, ValueError):
+                    continue
+        channels = []
+        for team in teams:
+            try:
+                team_id = int(team.get("id"))
+            except (TypeError, ValueError):
+                team_id = None
+            if _team_role(team) in role_ids or team_id in team_ids:
+                channel_id = _team_channel(team)
+                if channel_id is not None:
+                    channels.append(channel_id)
+        if not channels and len(teams) == 1:
+            channel_id = _team_channel(teams[0])
+            if channel_id is not None:
+                channels.append(channel_id)
+        return channels
 
     grouped = {}
     for entry in removed or []:
@@ -369,6 +407,27 @@ def _alias_notice_lines(guild, removed, notices, scope):
                 line = (f"{name} lost the {role_name or 'team'} role. Alias "
                         f"`{alias}` removed; war lists updated.")
             grouped.setdefault(channel_id, []).append(line)
+    for entry in renamed or []:
+        try:
+            discord_id = int(entry.get("discord_id"))
+        except (TypeError, ValueError):
+            continue
+        old = (entry.get("old") or "").strip()
+        new = (entry.get("new") or "").strip()
+        if not old or not new:
+            continue
+        channels = _rename_channels(discord_id)
+        if not channels:
+            print(f"⚠️ Alias rename for member {discord_id} has no team "
+                  "channel; skipped")
+            continue
+        line = f"{old} renamed to {new}; war lists updated."
+        seen_channels = set()
+        for channel_id in channels:
+            if channel_id in seen_channels:
+                continue
+            seen_channels.add(channel_id)
+            grouped.setdefault(channel_id, []).append(line)
     return grouped
 
 
@@ -429,22 +488,29 @@ async def _run_alias_sync(guild, notices=None) -> None:
             _alias_skip_log.pop(guild.id, None)
         added = result.get("added") or []
         removed = result.get("removed") or []
+        renamed = result.get("renamed") or []
         conflicts = result.get("conflicts") or []
         if conflicts:
             print(f"🏷️ Auto alias sync {guild.id}: {len(conflicts)} name "
-                  "conflict(s) left without an alias; run !alias sync to review")
+                  "conflict(s) left; run !alias sync to review")
         if added:
             print(f"🏷️ Auto alias sync {guild.id}: added {len(added)} alias(es)")
+        if renamed:
+            print(f"🏷️ Auto alias sync {guild.id}: renamed "
+                  f"{len(renamed)} alias(es)")
         if notices is None:
             queued = _alias_notices.get(guild.id, [])
             del queued[:len(pending)]
             if not queued:
                 _alias_notices.pop(guild.id, None)
-        if not removed or not result.get("removed_count"):
+        removed_applied = removed if result.get("removed_count") else []
+        if not removed_applied and not renamed:
             return
-        print(f"🏷️ Auto alias sync {guild.id}: removed {len(removed)} alias(es)")
+        if removed_applied:
+            print(f"🏷️ Auto alias sync {guild.id}: "
+                  f"removed {len(removed)} alias(es)")
         for channel_id, lines in _alias_notice_lines(
-                guild, removed, pending, scope).items():
+                guild, removed_applied, pending, scope, renamed).items():
             channel = bot.get_channel(channel_id)
             if channel is None:
                 print(f"⚠️ Alias notice channel {channel_id} is not cached; skipped")
@@ -574,8 +640,23 @@ async def on_member_remove(member):
 @bot.event
 async def on_member_update(before, after):
     roles_changed = before.roles != after.roles
-    if not roles_changed and (
-            before.guild_permissions.value == after.guild_permissions.value):
+    name_changed = (before.display_name != after.display_name
+                    or before.name != after.name)
+    before_perms = getattr(before.guild_permissions, "value", None)
+    after_perms = getattr(after.guild_permissions, "value", None)
+    if before_perms is None and after_perms is None:
+        # Lightweight test doubles expose permission flags, not the bitfield.
+        before_perms = (
+            getattr(before.guild_permissions, "administrator", None),
+            getattr(before.guild_permissions, "manage_guild", None),
+            getattr(before.guild_permissions, "mention_everyone", None),
+        )
+        after_perms = (
+            getattr(after.guild_permissions, "administrator", None),
+            getattr(after.guild_permissions, "manage_guild", None),
+            getattr(after.guild_permissions, "mention_everyone", None),
+        )
+    if not roles_changed and not name_changed and before_perms == after_perms:
         return
     if roles_changed:
         before_ids = {getattr(role, "id", None) for role in before.roles}
@@ -593,6 +674,9 @@ async def on_member_update(before, after):
                                    if role_id is not None),
             }
         _schedule_alias_sync(after.guild, notice)
+    elif name_changed:
+        # A nickname/username change is the input for automatic alias renames.
+        _schedule_alias_sync(after.guild)
     await sync_guild_members(after.guild)
 
 

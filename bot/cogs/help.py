@@ -322,8 +322,9 @@ def build_topic(topic, is_staff):
                 name="Commands",
                 value=(
                     "`!alias add @user <alias>` · `!alias remove <alias>`\n"
-                    "`!alias rename <old> <new>` — keeps war counts\n"
-                    "`!alias list` — flags aliases of members who left\n"
+                    "`!alias rename <old> <new>` — keeps war counts; staff-managed\n"
+                    "`!alias auto @user|<alias>|all` — hand aliases back to automatic renaming\n"
+                    "`!alias list` — flags leavers and staff-managed aliases\n"
                     "`!alias sync` — import team players; refuses if no team role/roster is set\n"
                     "`!alias sync @TeamRole` — import every member with that role; "
                     "add several roles or users to import more than one team at once "
@@ -341,8 +342,12 @@ def build_topic(topic, is_staff):
                     "Aliases follow team setup. A player who joins or gets a team "
                     "role is imported from their nickname; a member who leaves or "
                     "loses their team role is removed from aliases and war lists, "
-                    "and the team's war channel gets a one-line notice. Team "
-                    "setup saved on the dashboard applies within two minutes."
+                    "and the team's war channel gets a one-line notice. A renamed "
+                    "Discord nickname/username renames an automatic alias and moves "
+                    "its war counts and lists too. Changes made with !alias add, "
+                    "!alias rename or the dashboard are staff-managed and left alone "
+                    "until you run !alias auto. Team setup saved on the dashboard "
+                    "applies within two minutes."
                 ),
                 inline=False,
             )

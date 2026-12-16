@@ -147,8 +147,212 @@ def scope_has_players(role_ids=(), roster_ids=(), captain_ids=()):
     return bool(role_ids or roster_ids or captain_ids)
 
 
+def plan_alias_renames(existing, members, player_ids):
+    """Plan renames for auto-managed aliases whose Discord name changed.
+
+    Pure (no Discord, no database). 'existing' are the guild's alias rows
+    ('alias_name', 'discord_id' and optionally 'managed_by'), 'members' the
+    live member rows and 'player_ids' the guild-wide player set.
+
+    Rules:
+    * only linked rows with managed_by == 'auto' whose member is present and a
+      player are considered; 'staff' rows and name-only rows are left alone;
+    * the wanted name is the member's normalised nickname, then username; the
+      first candidate that is free wins;
+    * names freed by another rename or by a removal in the same pass are
+      available, so swaps and chains resolve together;
+    * a name that stays in use (another player keeps it, a name-only row owns
+      it, or a staff row owns it) is never taken; a player who cannot get any
+      candidate keeps the old alias and is reported as a conflict.
+
+    Returns {"rename": [{"discord_id", "old", "new"}], "conflicts":
+    [{"discord_id", "display_name"}]}.
+    """
+    member_by_id = {}
+    for member in members or []:
+        discord_id = _safe_int(member.get("discord_id"))
+        if discord_id is not None and discord_id not in member_by_id:
+            member_by_id[discord_id] = member
+
+    players = {_safe_int(member_id) for member_id in player_ids or ()}
+    players.discard(None)
+
+    static_names = set()
+    agents = []
+    for row in existing or []:
+        raw_name = (row.get("alias_name") or "").strip()
+        name = normalise_alias_name(raw_name)
+        discord_id = row.get("discord_id")
+        value = _safe_int(discord_id) if discord_id is not None else None
+        member = member_by_id.get(value) if value is not None else None
+        if member is None or value not in players:
+            # A name-only row, or a row this pass removes: a name-only row keeps
+            # its name reserved; a removed row frees its name for other players.
+            if value is None and name:
+                static_names.add(name)
+            continue
+        managed = row.get("managed_by")
+        managed = "auto" if managed is None else str(managed).strip().lower()
+        if managed != "auto" or member.get("bot"):
+            if name:
+                static_names.add(name)
+            continue
+        candidates = []
+        for key in ("display_name", "username"):
+            candidate = normalise_alias_name(member.get(key))
+            if candidate and candidate not in candidates:
+                candidates.append(candidate)
+        agents.append({
+            "discord_id": value,
+            "member": member,
+            "old": name,
+            "old_stored": raw_name or name,
+            "candidates": candidates,
+        })
+
+    if not agents:
+        return {"rename": [], "conflicts": []}
+
+    # Each agent starts holding its current alias. The loop assigns final names
+    # one step at a time; cycles (name swaps) are assigned together.
+    owner = {}
+    for index, agent in enumerate(agents):
+        if agent["old"] and agent["old"] not in owner:
+            owner[agent["old"]] = index
+    unassigned = set(range(len(agents)))
+    assigned_names = set()
+    final_name = {}
+    conflict_indexes = set()
+
+    def choice(index, candidate):
+        """How (or whether) this agent can use 'candidate' right now."""
+        if not candidate or candidate in static_names or candidate in assigned_names:
+            return None
+        holder = owner.get(candidate)
+        if holder is None:
+            return ("free", candidate)
+        if holder == index:
+            return ("keep", candidate)
+        if holder in unassigned:
+            return ("held", holder, candidate)
+        return None
+
+    def top_choice(index):
+        for candidate in agents[index]["candidates"]:
+            picked = choice(index, candidate)
+            if picked is not None:
+                return picked
+        return None
+
+    def keep(index, conflict=False):
+        agent = agents[index]
+        name = agent["old"]
+        owner.pop(name, None)
+        if name:
+            assigned_names.add(name)
+        unassigned.discard(index)
+        final_name[index] = name
+        if conflict:
+            conflict_indexes.add(index)
+
+    while unassigned:
+        progressed = False
+        # Rows whose best usable name is their own current alias stay put; rows
+        # with no usable candidate also keep the old alias and report a conflict.
+        for index in sorted(unassigned):
+            picked = top_choice(index)
+            if picked is None:
+                keep(index, conflict=True)
+                progressed = True
+            elif picked[0] == "keep":
+                keep(index)
+                progressed = True
+        if progressed:
+            continue
+
+        # A name that is free right now can be taken. If several rows want the
+        # same free name the lowest existing row wins; the others recompute.
+        picked_free = None
+        for index in sorted(unassigned):
+            picked = top_choice(index)
+            if picked is not None and picked[0] == "free":
+                picked_free = (index, picked[1])
+                break
+        if picked_free is not None:
+            index, name = picked_free
+            agent = agents[index]
+            owner.pop(agent["old"], None)
+            unassigned.discard(index)
+            assigned_names.add(name)
+            final_name[index] = name
+            continue
+
+        # Every remaining row wants another remaining row's current name.
+        # Follow those pointers to a cycle; the cycle is a safe simultaneous
+        # rename (a two-player swap is the smallest case).
+        pointer, held_names = {}, {}
+        for index in unassigned:
+            picked = top_choice(index)
+            if picked is not None and picked[0] == "held":
+                pointer[index] = picked[1]
+                held_names[index] = picked[2]
+        cycle = _find_rename_cycle(pointer)
+        if not cycle:
+            # Defensive: never leave rows in limbo; keep old names unchanged.
+            for index in sorted(unassigned):
+                keep(index, conflict=True)
+            break
+        cycle_targets = {index: held_names[index] for index in cycle}
+        for index in cycle:
+            owner.pop(agents[index]["old"], None)
+        for index in cycle:
+            name = cycle_targets[index]
+            assigned_names.add(name)
+            final_name[index] = name
+            unassigned.discard(index)
+
+    renames = []
+    for index in sorted(final_name):
+        agent = agents[index]
+        final = final_name[index]
+        if final and final != agent["old"]:
+            renames.append({
+                "discord_id": agent["discord_id"],
+                "old": agent["old_stored"],
+                "new": final,
+            })
+    conflicts = []
+    for index in sorted(conflict_indexes):
+        agent = agents[index]
+        member = agent["member"]
+        conflicts.append({
+            "discord_id": agent["discord_id"],
+            "display_name": (normalise_alias_name(member.get("display_name"))
+                             or str(agent["discord_id"])),
+        })
+    return {"rename": renames, "conflicts": conflicts}
+
+
+def _find_rename_cycle(pointer):
+    """Return one directed cycle (list of nodes) in a functional graph."""
+    done = set()
+    for start in sorted(pointer):
+        if start in done:
+            continue
+        path, seen = [], {}
+        node = start
+        while node in pointer and node not in done and node not in seen:
+            seen[node] = len(path)
+            path.append(node)
+            node = pointer[node]
+        if node in seen:
+            return path[seen[node]:]
+        done.update(path)
+    return []
+
+
 def plan_alias_reconcile(existing, members, player_ids):
-    """Plan the automatic alias pass: add players, remove non-players.
+    """Plan the automatic alias pass: add players, remove non-players, rename.
 
     'existing' is the guild's alias rows, 'members' the live member rows and
     'player_ids' the guild-wide player set (a member who holds *any* team's
@@ -160,10 +364,12 @@ def plan_alias_reconcile(existing, members, player_ids):
     * add an alias for every player who has none (nickname, then username);
     * remove a linked alias when its member left the server or is not a player
       in any team of this guild;
-    * leave name-only rows alone: they cannot be verified against Discord.
+    * leave name-only rows alone: they cannot be verified against Discord;
+    * rename an auto-managed linked alias when the member's Discord name
+      changed, leaving staff-managed rows untouched.
 
-    Returns {"add": [...], "remove": [...], "conflicts": [...]}. The caller
-    applies the rows; nothing is written here.
+    Returns {"add": [...], "remove": [...], "rename": [...], "conflicts": [...]}.
+    The caller applies the rows; nothing is written here.
     """
     present = set()
     for member in members or []:
@@ -192,6 +398,32 @@ def plan_alias_reconcile(existing, members, player_ids):
         else:
             kept.append(row)
 
-    # Names freed by a removal are available in the same pass.
-    add, conflicts = plan_member_aliases(kept, members, players)
-    return {"add": add, "remove": remove, "conflicts": conflicts}
+    # Renames run first: their target names are reserved before new players are
+    # given names, and an existing player's new name wins over a newcomer's
+    # nickname. Freed old names (and removed rows' names) become add candidates.
+    rename_plan = plan_alias_renames(existing, members, player_ids)
+    renames = rename_plan["rename"]
+    rename_by_key = {}
+    for entry in renames:
+        key = (int(entry["discord_id"]),
+               normalise_alias_name(entry["old"]))
+        rename_by_key[key] = entry["new"]
+    kept_after_renames = []
+    for row in kept:
+        value = _safe_int(row.get("discord_id"))
+        key = (value, normalise_alias_name(row.get("alias_name")))
+        new_name = rename_by_key.get(key) if value is not None else None
+        if new_name is not None:
+            kept_after_renames.append({**row, "alias_name": new_name})
+        else:
+            kept_after_renames.append(row)
+
+    # Names freed by a removal or rename are available in the same pass.
+    add, add_conflicts = plan_member_aliases(
+        kept_after_renames, members, players)
+    return {
+        "add": add,
+        "remove": remove,
+        "rename": renames,
+        "conflicts": rename_plan["conflicts"] + add_conflicts,
+    }

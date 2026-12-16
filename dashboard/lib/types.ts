@@ -103,6 +103,8 @@ export interface Alias {
   guild_id: Id
   discord_id: Id
   alias_name: string
+  /** 'staff' = pinned by a staff edit (!alias rename/add or this editor); 'auto' = follows the Discord name. */
+  managed_by?: 'auto' | 'staff'
 }
 
 /**

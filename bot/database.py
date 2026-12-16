@@ -6,6 +6,8 @@ from supabase import create_client, Client
 from dotenv import load_dotenv
 
 from alias_logic import (
+    normalise_alias_name,
+    plan_alias_renames,
     plan_alias_reconcile,
     plan_member_aliases,
     player_member_ids,
@@ -1038,25 +1040,34 @@ def get_team_member_scope(guild_id: int):
             except (TypeError, ValueError):
                 continue
     roster_ids, captain_ids = set(), set()
+    roster_teams, captain_teams = {}, {}
     captains_ok = True
     if team_ids:
         try:
             roster = supabase.table("team_players").select(
-                "discord_id").in_("team_id", team_ids).execute()
+                "team_id, discord_id").in_("team_id", team_ids).execute()
         except Exception as e:
             print(f"Team roster scope lookup failed for guild {guild_id}: {e}")
             return None
-        roster_ids = {
-            int(row["discord_id"]) for row in roster.data or []
-            if row.get("discord_id") is not None
-        }
+        for row in roster.data or []:
+            try:
+                discord_id = int(row["discord_id"])
+                team_id = int(row["team_id"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            roster_ids.add(discord_id)
+            roster_teams.setdefault(discord_id, set()).add(team_id)
         try:
             captains = supabase.table("team_captains").select(
-                "discord_id").in_("team_id", team_ids).execute()
-            captain_ids = {
-                int(row["discord_id"]) for row in captains.data or []
-                if row.get("discord_id") is not None
-            }
+                "team_id, discord_id").in_("team_id", team_ids).execute()
+            for row in captains.data or []:
+                try:
+                    discord_id = int(row["discord_id"])
+                    team_id = int(row["team_id"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                captain_ids.add(discord_id)
+                captain_teams.setdefault(discord_id, set()).add(team_id)
         except Exception as e:
             # Captains are an extra inclusion signal, not the main one: a
             # failed captain read must not drop roster/role players. It must
@@ -1070,6 +1081,10 @@ def get_team_member_scope(guild_id: int):
         "captain_ids": captain_ids,
         "captains_ok": captains_ok,
         "team_count": len(team_ids),
+        # Per-team membership maps (member id -> team ids) so a rename notice
+        # reaches the right channel even for roster/captain-only players.
+        "roster_teams": roster_teams,
+        "captain_teams": captain_teams,
         # Channel/role map for the automatic pass's "alias updated" notice.
         "teams": rows,
     }
@@ -1141,6 +1156,7 @@ def sync_member_aliases(guild_id: int, members, player_ids=None,
                 "guild_id": int(guild_id),
                 "discord_id": row["discord_id"],
                 "alias_name": row["alias_name"],
+                "managed_by": "auto",
             }
             for row in rows
         ],
@@ -1169,11 +1185,339 @@ def rename_alias(guild_id: int, old_name: str, new_name: str):
         "guild_id", guild_id).eq("alias_name", new).limit(1).execute()
     if duplicate.data:
         return f"❌ `{new}` already exists in this server."
-    supabase.table("aliases").update({"alias_name": new}).eq(
+    supabase.table("aliases").update(
+        {"alias_name": new, "managed_by": "staff"}).eq(
         "guild_id", guild_id).eq("alias_name", old).execute()
     _migrate_war_names(guild_id, old, new)
     return None
 
+
+
+
+def _rename_int(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _rename_cycle(pointer):
+    """Return one directed cycle of entry indexes in a functional graph."""
+    done = set()
+    for start in sorted(pointer):
+        if start in done:
+            continue
+        path, seen = [], {}
+        node = start
+        while node in pointer and node not in done and node not in seen:
+            seen[node] = len(path)
+            path.append(node)
+            node = pointer[node]
+        if node in seen:
+            return path[seen[node]:]
+        done.update(path)
+    return []
+
+
+def _migrate_war_names_simultaneously(guild_id: int, mapping) -> None:
+    """Move war data for renames that exchange names in one atomic pass.
+
+    '_migrate_war_names' handles one old -> new move. A swap or a longer cycle
+    cannot be migrated one rename at a time: the first move would overwrite the
+    other player's counts under the target name. This helper rewrites every
+    affected key/list from one snapshot instead.
+    """
+    old_to_new = {}
+    for old, new in (mapping or {}).items():
+        old_norm = normalise_alias_name(old)
+        new_norm = normalise_alias_name(new)
+        if old_norm and new_norm and old_norm != new_norm:
+            old_to_new[old_norm] = new_norm
+    if not old_to_new:
+        return
+    try:
+        res = supabase.table("wars").select(
+            "channel_id, attack_counts, missing_list, absent_list, missing_excluded"
+        ).eq("guild_id", guild_id).execute()
+    except Exception as e:
+        print(f"Alias war-data migration lookup failed: {e}")
+        return
+
+    def mapped_entries(items):
+        changed = False
+        out = []
+        for item in items or []:
+            if isinstance(item, dict):
+                name = (item.get("name") or "").strip().lower()
+                if name in old_to_new:
+                    item = {**item, "name": old_to_new[name]}
+                    changed = True
+            elif isinstance(item, str):
+                name = item.strip().lower()
+                if name in old_to_new:
+                    item = old_to_new[name]
+                    changed = True
+            out.append(item)
+        return out, changed
+
+    for war in res.data or []:
+        counts = war.get("attack_counts") or {}
+        new_counts, counts_changed = {}, False
+        for key, value in counts.items():
+            norm = (key or "").strip().lower()
+            new_key = old_to_new.get(norm, key)
+            if new_key != key:
+                counts_changed = True
+            new_counts[new_key] = value
+        missing, missing_changed = mapped_entries(war.get("missing_list"))
+        absent, absent_changed = mapped_entries(war.get("absent_list"))
+        excluded, excluded_changed = mapped_entries(war.get("missing_excluded"))
+        if not (counts_changed or missing_changed or absent_changed
+                or excluded_changed):
+            continue
+        try:
+            supabase.table("wars").update({
+                "attack_counts": new_counts,
+                "missing_list": missing,
+                "absent_list": absent,
+                "missing_excluded": excluded,
+            }).eq("channel_id", war["channel_id"]).eq("guild_id", guild_id).execute()
+        except Exception as e:
+            print(f"Alias war-data migration failed for channel {war.get('channel_id')}: {e}")
+
+
+def apply_alias_renames(guild_id: int, renames) -> list:
+    """Apply planned alias renames in place and migrate live war names.
+
+    'renames' is the planner's list of {"discord_id", "old", "new"} entries;
+    'old' is the stored alias text and 'new' the name to store. Occupancy is
+    compared on normalised names so legacy casing or spacing cannot hide a
+    collision. The write order resolves chains (a -> b, b -> c) and swaps
+    (a <-> b, via a temporary alias slot); a swap that cannot finish is rolled
+    back to the original names. A rename that cannot be applied is logged and
+    skipped, so one bad row never stops the rest of the batch.
+
+    Returns the applied renames in their input order.
+    """
+    guild_id = int(guild_id)
+    entries = []
+    for index, entry in enumerate(renames or []):
+        if not isinstance(entry, dict):
+            print(f"Alias rename skipped for guild {guild_id}: invalid entry")
+            continue
+        discord_id = _rename_int(entry.get("discord_id"))
+        old_raw = str(entry.get("old") or "").strip()
+        new_raw = str(entry.get("new") or "").strip()
+        old_norm = normalise_alias_name(old_raw)
+        new_norm = normalise_alias_name(new_raw)
+        if discord_id is None or not old_norm or not new_norm:
+            print(f"Alias rename skipped for guild {guild_id}: invalid entry "
+                  f"{entry!r}")
+            continue
+        if old_norm == new_norm:
+            continue
+        entries.append({
+            "index": index,
+            "discord_id": discord_id,
+            "old": old_raw,
+            "old_norm": old_norm,
+            "new": new_norm,
+        })
+    if not entries:
+        return []
+
+    try:
+        res = supabase.table("aliases").select(
+            "alias_name, discord_id").eq("guild_id", guild_id).execute()
+    except Exception as e:
+        print(f"Alias rename lookup failed for guild {guild_id}: {e}")
+        return []
+
+    tokens = []
+    owners = {}
+    for i, row in enumerate(res.data or []):
+        # Keep the exact stored text for the UPDATE filter (legacy rows may
+        # carry stray whitespace); occupancy still compares normalised names.
+        raw = str(row.get("alias_name") or "")
+        norm = normalise_alias_name(raw)
+        discord_id = _rename_int(row.get("discord_id"))
+        tokens.append({"discord_id": discord_id, "raw": raw, "norm": norm})
+        if norm:
+            owners.setdefault(norm, set()).add(i)
+
+    source_by_key = {}
+    for i, token in enumerate(tokens):
+        if token["discord_id"] is None or not token["norm"]:
+            continue
+        source_by_key.setdefault((token["discord_id"], token["norm"]), i)
+
+    remaining = {}
+    used_sources = set()
+    used_targets = set()
+    for entry in entries:
+        token_index = source_by_key.get((entry["discord_id"], entry["old_norm"]))
+        if token_index is None:
+            print(f"Alias rename skipped for guild {guild_id}: no alias "
+                  f"{entry['old']!r} for member {entry['discord_id']}")
+            continue
+        if token_index in used_sources:
+            print(f"Alias rename skipped for guild {guild_id}: member "
+                  f"{entry['discord_id']} already renamed in this batch")
+            continue
+        if entry["new"] in used_targets:
+            print(f"Alias rename skipped for guild {guild_id}: duplicate "
+                  f"target name {entry['new']!r}")
+            continue
+        used_sources.add(token_index)
+        used_targets.add(entry["new"])
+        entry["token"] = token_index
+        remaining[entry["index"]] = entry
+
+    token_raw = {i: token["raw"] for i, token in enumerate(tokens)}
+    token_norm = {i: token["norm"] for i, token in enumerate(tokens)}
+
+    def move(token, target_name, ops=None):
+        target_norm = normalise_alias_name(target_name)
+        current_raw = token_raw[token]
+        result = supabase.table("aliases").update(
+            {"alias_name": target_name, "managed_by": "auto"}).eq(
+            "guild_id", guild_id).eq(
+            "discord_id", tokens[token]["discord_id"]).eq(
+            "alias_name", current_raw).execute()
+        if not (result.data or []):
+            raise RuntimeError(
+                f"no alias row {current_raw!r} for member "
+                f"{tokens[token]['discord_id']}")
+        previous_norm = token_norm[token]
+        owners.get(previous_norm, set()).discard(token)
+        if not owners.get(previous_norm):
+            owners.pop(previous_norm, None)
+        owners.setdefault(target_norm, set()).add(token)
+        token_raw[token] = target_name
+        token_norm[token] = target_norm
+        if ops is not None:
+            ops.append((token, current_raw))
+
+    reserved = set(owners)
+    for entry in entries:
+        reserved.add(entry["old_norm"])
+        reserved.add(entry["new"])
+    temp_counter = [0]
+
+    def make_temp():
+        while True:
+            temp = f"__alias_tmp_{temp_counter[0]}__"
+            temp_counter[0] += 1
+            if temp not in reserved:
+                reserved.add(temp)
+                return temp
+
+    applied = []
+
+    while remaining:
+        ready = []
+        blocked = []
+        mover_tokens = {remaining[index]["token"] for index in remaining}
+        for index in sorted(remaining):
+            entry = remaining[index]
+            blockers = set(owners.get(entry["new"], set())) - {entry["token"]}
+            if not blockers:
+                ready.append(entry)
+            elif not blockers <= mover_tokens:
+                blocked.append(entry)
+        if blocked:
+            for entry in blocked:
+                print(f"Alias rename skipped for guild {guild_id}: target "
+                      f"{entry['new']!r} is already in use")
+                remaining.pop(entry["index"], None)
+            continue
+        if ready:
+            entry = ready[0]
+            try:
+                move(entry["token"], entry["new"])
+            except Exception as e:
+                print(f"Alias rename failed for guild {guild_id}: "
+                      f"{entry['old']!r} -> {entry['new']!r}: {e}")
+                remaining.pop(entry["index"], None)
+                continue
+            _migrate_war_names(guild_id, entry["old_norm"], entry["new"])
+            applied.append(entry)
+            remaining.pop(entry["index"], None)
+            continue
+
+        # Every remaining entry wants a name held by another remaining entry:
+        # a swap or a longer cycle. Find one cycle and rotate it through a
+        # temporary name slot.
+        by_token = {remaining[index]["token"]: index for index in remaining}
+        pointer = {}
+        for index in sorted(remaining):
+            entry = remaining[index]
+            blockers = set(owners.get(entry["new"], set())) - {entry["token"]}
+            if len(blockers) == 1:
+                holder = next(iter(blockers))
+                if holder in by_token:
+                    pointer[index] = by_token[holder]
+        cycle = _rename_cycle(pointer)
+        if not cycle:
+            for index in sorted(remaining):
+                entry = remaining[index]
+                print(f"Alias rename skipped for guild {guild_id}: could not "
+                      f"order rename of {entry['old']!r} -> {entry['new']!r}")
+            remaining.clear()
+            break
+        first = remaining[cycle[0]]
+        ops = []
+        failed_cycle = None
+        try:
+            move(first["token"], make_temp(), ops)
+            pending = {index: remaining[index] for index in cycle
+                       if index != first["index"]}
+            while pending:
+                progressed = False
+                for index in sorted(pending):
+                    entry = pending[index]
+                    blockers = set(owners.get(entry["new"], set())) - {
+                        entry["token"]}
+                    if not blockers:
+                        move(entry["token"], entry["new"], ops)
+                        pending.pop(index)
+                        progressed = True
+                        break
+                if not progressed:
+                    raise RuntimeError("rename cycle could not be ordered")
+            blockers = set(owners.get(first["new"], set())) - {first["token"]}
+            if blockers:
+                raise RuntimeError(
+                    f"name {first['new']!r} still occupied after rotation")
+            move(first["token"], first["new"], ops)
+        except Exception as e:
+            failed_cycle = e
+        if failed_cycle is not None:
+            print(f"Alias rename failed for guild {guild_id}: rename cycle "
+                  f"{[remaining[i]['old'] for i in cycle]} could not be "
+                  f"applied ({failed_cycle}); rolling back")
+            for token, previous_raw in reversed(ops):
+                try:
+                    move(token, previous_raw)
+                except Exception as rollback_error:
+                    print(f"Alias rename rollback failed for guild {guild_id}: "
+                          f"member {tokens[token]['discord_id']}: "
+                          f"{rollback_error}")
+            for index in cycle:
+                remaining.pop(index, None)
+            continue
+        cycle_mapping = {remaining[index]["old_norm"]: remaining[index]["new"]
+                         for index in cycle}
+        for index in cycle:
+            applied.append(remaining.pop(index))
+        _migrate_war_names_simultaneously(guild_id, cycle_mapping)
+
+    applied.sort(key=lambda entry: entry["index"])
+    return [
+        {"discord_id": entry["discord_id"], "old": entry["old"],
+         "new": entry["new"]}
+        for entry in applied
+    ]
 
 
 def auto_reconcile_aliases(guild_id: int, members, scope,
@@ -1199,10 +1543,12 @@ def auto_reconcile_aliases(guild_id: int, members, scope,
     for non-players.
 
     Returns {"disabled": str|None, "added": [...], "removed": [...],
-    "removed_count": int, "conflicts": [...], "players": int}.
+    "removed_count": int, "renamed": [...], "conflicts": [...],
+    "players": int}.
     """
     result = {"disabled": None, "added": [], "removed": [],
-              "removed_count": 0, "conflicts": [], "players": 0}
+              "removed_count": 0, "renamed": [], "conflicts": [],
+              "players": 0}
     if not isinstance(scope, dict):
         result["disabled"] = "team scope lookup failed"
         return result
@@ -1219,32 +1565,67 @@ def auto_reconcile_aliases(guild_id: int, members, scope,
         return result
     try:
         res = supabase.table("aliases").select(
-            "alias_name, discord_id").eq("guild_id", guild_id).execute()
+            "alias_name, discord_id, managed_by").eq(
+            "guild_id", guild_id).execute()
     except Exception as e:
         print(f"Auto alias lookup failed for guild {guild_id}: {e}")
         result["disabled"] = f"alias lookup failed: {e}"
         return result
-    plan = plan_alias_reconcile(res.data or [], members, player_ids)
-    added = plan["add"]
-    removed = plan["remove"]
-    if not allow_removals or scope.get("captains_ok", True) is False:
+    existing = res.data or []
+    plan = plan_alias_reconcile(existing, members, player_ids)
+    allow = allow_removals and scope.get("captains_ok", True) is not False
+    if not allow:
         # Additions are safe on a partial scope; deletions are not (members of
         # the unreadable role/captain signal would look like non-players).
-        removed = []
         result["removals_skipped"] = True
+        # A rename planned onto a name freed only by a skipped removal would
+        # collide with the row that is staying. Re-plan with each would-be
+        # removal kept as a name-only placeholder so its name stays occupied.
+        remove_keys = set()
+        for row in plan["remove"]:
+            discord_id = _rename_int(row.get("discord_id"))
+            if discord_id is not None:
+                remove_keys.add(
+                    (discord_id, normalise_alias_name(row.get("alias_name"))))
+        planning_existing = []
+        for row in existing:
+            discord_id = _rename_int(row.get("discord_id"))
+            key = ((discord_id, normalise_alias_name(row.get("alias_name")))
+                   if discord_id is not None else None)
+            if key in remove_keys:
+                name = (row.get("alias_name") or "").strip()
+                if name:
+                    planning_existing.append({"alias_name": name})
+            else:
+                planning_existing.append(row)
+        plan = plan_alias_reconcile(planning_existing, members, player_ids)
+    else:
+        planning_existing = existing
+    added = plan["add"]
+    removed = plan["remove"] if allow else []
+    renames = plan["rename"]
+    rename_conflicts = plan_alias_renames(
+        planning_existing, members, player_ids).get("conflicts") or []
+    if rename_conflicts:
+        print(f"🏷️ Auto alias rename conflict for guild {guild_id}: "
+              f"{len(rename_conflicts)} alias(es) keep their old name; "
+              "run !alias sync to review")
     result["removed"] = removed
     result["conflicts"] = plan["conflicts"]
-    removed_names = {
+    freed_names = {
         (row.get("alias_name") or "").strip().lower()
         for row in removed if row.get("alias_name")
+    } | {
+        normalise_alias_name(entry.get("old"))
+        for entry in renames if entry.get("old")
     }
-    # The planner can free a departed player's name for a new player in the same
-    # pass. That alias cannot be inserted before the old row is deleted: the
-    # upsert on (guild_id, alias_name) would collide and silently drop it. So
-    # insert every non-reused name first (an add failure still aborts before the
-    # destructive half), delete, then insert the freed names.
+    # The planner can free a departed or renamed player's name for a new player
+    # in the same pass. Those aliases cannot be inserted before the old row is
+    # gone: the upsert on (guild_id, alias_name) would collide and silently drop
+    # them. So insert every non-reused name first (an add failure still aborts
+    # before the destructive half), delete, rename, then insert the freed names.
     add_now = [row for row in added
-               if (row.get("alias_name") or "").strip().lower() not in removed_names]
+               if normalise_alias_name(row.get("alias_name")) not in freed_names]
     add_after_remove = [row for row in added if row not in add_now]
 
     def _write_adds(rows):
@@ -1260,6 +1641,7 @@ def auto_reconcile_aliases(guild_id: int, members, scope,
                     "guild_id": int(guild_id),
                     "discord_id": row["discord_id"],
                     "alias_name": row["alias_name"],
+                    "managed_by": "auto",
                 }
                 for row in rows
             ],
@@ -1283,13 +1665,40 @@ def auto_reconcile_aliases(guild_id: int, members, scope,
             result["disabled"] = f"alias remove failed: {e}"
             result["added"] = add_now
             return result
-    if add_after_remove:
+    if renames:
+        # apply_alias_renames logs and skips individual failures; it never
+        # raises, so a bad rename must not abort the adds and removals above or
+        # the freed-name adds below.
         try:
-            _write_adds(add_after_remove)
+            result["renamed"] = apply_alias_renames(
+                guild_id, renames) or []
         except Exception as e:
-            print(f"Auto alias add failed for guild {guild_id}: {e}")
-            result["disabled"] = f"alias write failed: {e}"
-            result["added"] = add_now
-            return result
+            print(f"Auto alias rename failed for guild {guild_id}: {e}")
+            result["renamed"] = []
+    if add_after_remove:
+        # A failed removal or rename leaves its name occupied. Do not report an
+        # add that the ignore_duplicates upsert would silently skip.
+        try:
+            current = supabase.table("aliases").select("alias_name").eq(
+                "guild_id", guild_id).execute()
+            occupied = {
+                normalise_alias_name(row.get("alias_name"))
+                for row in current.data or []
+            }
+            add_after_remove = [
+                row for row in add_after_remove
+                if normalise_alias_name(row.get("alias_name")) not in occupied
+            ]
+        except Exception as e:
+            print(f"Auto alias add lookup failed for guild {guild_id}: {e}")
+            add_after_remove = []
+        if add_after_remove:
+            try:
+                _write_adds(add_after_remove)
+            except Exception as e:
+                print(f"Auto alias add failed for guild {guild_id}: {e}")
+                result["disabled"] = f"alias write failed: {e}"
+                result["added"] = add_now
+                return result
     result["added"] = add_now + add_after_remove
     return result

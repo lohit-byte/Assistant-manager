@@ -82,7 +82,7 @@ def test_plan_union_keeps_other_teams_role_roster_and_captain_players():
     plan = plan_alias_reconcile(existing, members, players)
 
     assert players == {1, 2, 3, 4}
-    assert plan == {"add": [], "remove": [], "conflicts": []}
+    assert plan == {"add": [], "remove": [], "rename": [], "conflicts": []}
 
 
 def test_plan_role_plus_roster_overlap_is_one_player_not_a_duplicate():
@@ -92,7 +92,7 @@ def test_plan_role_plus_roster_overlap_is_one_player_not_a_duplicate():
         [{"alias_name": "sam", "discord_id": 1}], members, players)
 
     assert players == {1}
-    assert plan == {"add": [], "remove": [], "conflicts": []}
+    assert plan == {"add": [], "remove": [], "rename": [], "conflicts": []}
 
 
 def test_plan_adds_roster_only_and_captain_only_players():

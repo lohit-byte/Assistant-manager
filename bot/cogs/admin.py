@@ -5,8 +5,9 @@ import approvals
 from discord.ext import commands
 from database import (supabase, is_staff_member, has_feature, feature_denied,
                       ensure_user, prune_departed_aliases,
-                      rename_alias, sync_member_aliases, get_team_member_scope)
-from alias_logic import player_member_ids
+                      rename_alias, sync_member_aliases, get_team_member_scope,
+                      apply_alias_renames)
+from alias_logic import player_member_ids, plan_alias_renames
 import asyncio
 
 
@@ -174,7 +175,7 @@ class Admin(commands.Cog):
     @commands.command(name="alias")
     @commands.guild_only()
     async def alias_group(self, ctx, action: str = None, *, args: str = None):
-        """Manage player aliases. Usage: !alias add @user Sam | !alias sync [@role|@user|all] | !alias remove Sam | !alias rename <old> <new> | !alias list | !alias prune [@role|@user]"""
+        """Manage player aliases. Usage: !alias add @user Sam | !alias sync [@role|@user|all] | !alias remove Sam | !alias rename <old> <new> | !alias auto @user|<alias>|all | !alias list | !alias prune [@role|@user]"""
         if not await has_feature(ctx.author, "aliases"):
             return await ctx.send(feature_denied("aliases"))
 
@@ -189,7 +190,7 @@ class Admin(commands.Cog):
             try:
                 res = await asyncio.to_thread(
                     lambda: supabase.table("aliases")
-                    .select("alias_name, discord_id")
+                    .select("alias_name, discord_id, managed_by")
                     .eq("guild_id", ctx.guild.id)
                     .order("alias_name")
                     .execute()
@@ -211,7 +212,9 @@ class Admin(commands.Cog):
                     who = "⚠️ left the server"
                 else:
                     who = member.display_name
-                lines.append(f"• `{row['alias_name']}` → {who}")
+                managed = str(row.get("managed_by") or "auto").strip().lower()
+                marker = " · staff-managed" if managed == "staff" else ""
+                lines.append(f"• `{row['alias_name']}` → {who}{marker}")
             text = "\n".join(lines)
             if departed:
                 text += f"\n\n⚠️ {departed} alias(es) belong to members who left — `!alias prune` cleans them."
@@ -491,7 +494,7 @@ class Admin(commands.Cog):
                 ctx, "alias_bulk", payload, summary, _prune_now)
         if not action or not args:
             return await ctx.send(
-                "Usage: `!alias add @user <alias>`, `!alias sync [@role|@user|all]`, `!alias remove <alias>`, `!alias rename <old> <new>`, `!alias list` or `!alias prune [@role|@user]`"
+                "Usage: `!alias add @user <alias>`, `!alias sync [@role|@user|all]`, `!alias remove <alias>`, `!alias rename <old> <new>`, `!alias auto @user|<alias>|all`, `!alias list` or `!alias prune [@role|@user]`"
             )
 
         if action == "add":
@@ -538,7 +541,8 @@ class Admin(commands.Cog):
                         {
                             "guild_id": ctx.guild.id,
                             "discord_id": member.id,
-                            "alias_name": alias_name
+                            "alias_name": alias_name,
+                            "managed_by": "staff",
                         },
                         on_conflict="guild_id,alias_name"
                     ).execute()
@@ -561,6 +565,128 @@ class Admin(commands.Cog):
                 await ctx.send(f"✅ Removed alias `{alias_name}`.")
             except Exception as e:
                 await ctx.send(f"❌ Database error: {e}")
+
+        elif action == "auto":
+            selector = _alias_words(args)
+            mention_ids = {
+                int(member.id) for member in getattr(ctx.message, "mentions", []) or []
+            }
+            if not mention_ids and not selector:
+                return await ctx.send(
+                    "Usage: `!alias auto @user|<alias>|all` — hand aliases back "
+                    "to automatic renaming."
+                )
+
+            try:
+                res = await asyncio.to_thread(
+                    lambda: supabase.table("aliases")
+                    .select("alias_name, discord_id, managed_by")
+                    .eq("guild_id", ctx.guild.id)
+                    .order("alias_name")
+                    .execute()
+                )
+            except Exception as e:
+                return await ctx.send(f"❌ Database error: {e}")
+
+            rows = res.data or []
+            if not rows:
+                return await ctx.send("ℹ️ No aliases configured for this server yet.")
+
+            if mention_ids:
+                targets = [
+                    row for row in rows
+                    if row.get("discord_id") is not None
+                    and int(row["discord_id"]) in mention_ids
+                ]
+                if not targets:
+                    return await ctx.send("❌ No aliases are mapped to that member.")
+            elif selector == "all":
+                targets = list(rows)
+            else:
+                targets = [
+                    row for row in rows
+                    if (row.get("alias_name") or "").strip().lower() == selector
+                ]
+                if not targets:
+                    return await ctx.send(
+                        f"❌ No alias named `{selector}` in this server.")
+
+            # Renaming uses the member's current Discord name, so the cache must
+            # be complete before planning (same guard as the sync import).
+            if not getattr(ctx.guild, "chunked", False):
+                try:
+                    await ctx.guild.chunk()
+                except Exception as e:
+                    return await ctx.send(
+                        f"❌ Could not load this server's members: {e}")
+
+            target_names = [row["alias_name"] for row in targets]
+            try:
+                await asyncio.to_thread(
+                    lambda: supabase.table("aliases")
+                    .update({"managed_by": "auto"})
+                    .eq("guild_id", ctx.guild.id)
+                    .in_("alias_name", target_names)
+                    .execute()
+                )
+            except Exception as e:
+                return await ctx.send(f"❌ Database error: {e}")
+
+            # Only the selected rows are handed to the planner as live rows; every
+            # other alias is passed name-only so its current name stays occupied.
+            target_set = set(target_names)
+            target_ids = {
+                int(row["discord_id"]) for row in targets
+                if row.get("discord_id") is not None
+            }
+            existing = []
+            for row in rows:
+                if row["alias_name"] in target_set:
+                    existing.append({
+                        "alias_name": row["alias_name"],
+                        "discord_id": row.get("discord_id"),
+                        "managed_by": "auto",
+                    })
+                else:
+                    existing.append({"alias_name": row["alias_name"]})
+            plan = plan_alias_renames(
+                existing, _guild_member_rows(ctx.guild), target_ids)
+            renames = plan.get("rename") or []
+            conflicts = plan.get("conflicts") or []
+
+            applied = []
+            if renames:
+                try:
+                    applied = await asyncio.to_thread(
+                        apply_alias_renames, ctx.guild.id, renames) or []
+                except Exception as e:
+                    return await ctx.send(f"❌ Database error: {e}")
+
+            lines = [
+                f"♻️ Returned {len(targets)} alias(es) to automatic management."
+            ]
+            if applied:
+                shown = ", ".join(
+                    f"`{entry['old']}` → `{entry['new']}`"
+                    for entry in applied[:10]
+                )
+                if len(applied) > 10:
+                    shown += " …"
+                lines.append(f"Renamed {len(applied)} alias(es): {shown}.")
+            elif renames:
+                lines.append(
+                    f"Renamed 0 alias(es) — {len(renames)} planned rename(s) "
+                    "could not be saved; check the bot log and try again.")
+            else:
+                lines.append("Renamed 0 alias(es) — names already match Discord.")
+            if conflicts:
+                lines.append(
+                    f"⚠️ {len(conflicts)} conflict(s): the Discord name is already "
+                    "taken, so those kept their old alias. Use `!alias rename` "
+                    "to settle them.")
+            else:
+                lines.append("0 conflicts.")
+            await ctx.send("\n".join(lines))
 
         elif action == "rename":
             # shlex keeps quoted aliases with spaces working; the plain
@@ -588,7 +714,7 @@ class Admin(commands.Cog):
             )
         else:
             await ctx.send(
-                "Usage: `!alias add @user <alias>`, `!alias sync [@role|@user|all]`, `!alias remove <alias>`, `!alias rename <old> <new>`, `!alias list` or `!alias prune [@role|@user]`"
+                "Usage: `!alias add @user <alias>`, `!alias sync [@role|@user|all]`, `!alias remove <alias>`, `!alias rename <old> <new>`, `!alias auto @user|<alias>|all`, `!alias list` or `!alias prune [@role|@user]`"
             )
 
     @commands.command(name="ids")
