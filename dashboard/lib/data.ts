@@ -292,8 +292,8 @@ export async function cancelMazeEvent(supabase: SupabaseClient, id: Id): Promise
 }
 
 /**
- * Confirm (or correct) the shared maze from the in-game countdown. Any server's
- * staff does this from the dashboard; the bot re-arms every server afterwards.
+ * Confirm (or correct) the shared maze from the in-game countdown. Platform
+ * operators do this from the dashboard; the bot re-arms every server afterwards.
  */
 export async function confirmMazeEvent(
   supabase: SupabaseClient,
@@ -449,7 +449,7 @@ export async function deleteMazeSchedule(
 /**
  * True when this Discord user has an alias row for the guild. Staff create those rows
  * with `!alias add`, so the dashboard uses this as the membership proof that lets a
- * regular member view a premium server read-only.
+ * regular member view an active server read-only.
  */
 export async function isAliasMember(
   supabase: SupabaseClient,

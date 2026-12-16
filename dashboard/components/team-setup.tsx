@@ -222,7 +222,7 @@ export function TeamSetup({
 
     setBusy('server')
     try {
-      // Non-owner staff queue the channel change for the owner; only the owner's own
+      // Non-owner/creator staff queue the channel change for the owner; only the owner's or creator's own
       // click writes the guild row directly (Phase 2 approval queue).
       if (needsOwnerApproval(access)) {
         await requestApproval({

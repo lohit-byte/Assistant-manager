@@ -31,6 +31,7 @@ from fakes import (
 from cogs.admin import Admin
 from cogs.billing import BillingManager
 from cogs.help import Help
+import cogs.maze as maze_module
 from cogs.maze import MazeTracker
 from cogs.team import Teams
 from cogs.war import (
@@ -764,12 +765,13 @@ def test_help_works_when_trial_expired(clean_db):
     assert any("Upgrade" in text and f"/dashboard/{GUILD}/billing" in text for text in ctx.texts)
 
 
-def test_maze_start_schedules_and_signature(clean_db):
+def test_maze_start_schedules_and_signature(clean_db, monkeypatch):
     db = clean_db
     bot, _guild, channel = _maze_bot()
     tracker = MazeTracker(bot)
     ctx = make_ctx(channel_id=CHANNEL)
     ctx.channel = channel
+    monkeypatch.setattr(maze_module, "PLATFORM_ADMIN_IDS", {ctx.author.id})
 
     run(call(MazeTracker.maze_group, tracker, ctx, "start", "7d", arg2="6d12h"))
 
@@ -782,6 +784,20 @@ def test_maze_start_schedules_and_signature(clean_db):
         tracker._cancel(GUILD)
 
     run(cleanup())
+
+
+def test_maze_start_refuses_a_non_operator(clean_db, monkeypatch):
+    db = clean_db
+    bot, _guild, channel = _maze_bot()
+    tracker = MazeTracker(bot)
+    ctx = make_ctx(channel_id=CHANNEL)
+    ctx.channel = channel
+    monkeypatch.setattr(maze_module, "PLATFORM_ADMIN_IDS", set())
+
+    run(call(MazeTracker.maze_group, tracker, ctx, "start", "7d", arg2="6d12h"))
+
+    assert db.one("maze_events", status="confirmed") is None
+    assert any("Only platform operators" in text for text in ctx.texts)
 
 
 def test_maze_status_is_public(clean_db):
@@ -857,12 +873,13 @@ def test_premium_gate_defers_dm_to_guild_only_check(clean_db):
     assert run(botmain.premium_gate(ctx)) is True
 
 
-def test_maze_old_date_rolls_into_the_future(clean_db):
+def test_maze_old_date_rolls_into_the_future(clean_db, monkeypatch):
     db = clean_db
     bot, _guild, channel = _maze_bot()
     tracker = MazeTracker(bot)
     ctx = make_ctx(channel_id=CHANNEL)
     ctx.channel = channel
+    monkeypatch.setattr(maze_module, "PLATFORM_ADMIN_IDS", {ctx.author.id})
 
     run(call(MazeTracker.maze_group, tracker, ctx, "start", "7d", arg2="01/01/2020"))
 

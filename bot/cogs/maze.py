@@ -1,8 +1,8 @@
 """Maze Island alerts.
 
 One shared maze event (`maze_events`) drives the discount pings of every
-server: the in-game monthly calendar predicts it, the first staff member who
-sees the maze countdown corrects it, and the bot fans the alerts out to every
+server: the in-game monthly calendar predicts it, a platform operator
+corrects the countdown, and the bot fans the alerts out to every
 server that subscribed on the Maze dashboard page.  `maze_schedules` is now
 only the per-server subscription (channel, mention mode, on/off, dedupe).
 
@@ -56,7 +56,7 @@ PLATFORM_ADMIN_IDS = _id_set("MAZE_ADMIN_IDS", "DEVELOPER_IDS", "DEVELOPER_ID")
 
 USAGE = (
     "Usage: `!maze help`, `!maze status`, `!maze alerts`, "
-    "`!maze start 7d 6d12h`, `!maze ping 20%`"
+    "`!maze ping 20%` · Platform operator: `!maze start 7d 6d12h`"
 )
 
 STATUS_LABEL = {
@@ -741,7 +741,7 @@ class MazeTracker(commands.Cog):
             )
             embed.set_footer(
                 text=(
-                    "Edited schedule — staff can change it again with !maze windows set ..."
+                    "Edited schedule — platform operators can change it again with !maze windows set ..."
                     if stored
                     else "Built-in schedule (from the 5–12 Nov 2026 maze)"
                 )
@@ -814,8 +814,8 @@ class MazeTracker(commands.Cog):
         else:
             embed.description = (
                 "No maze on the shared calendar yet.\n"
-                "Staff: when the maze appears in game, run `!maze start 7d 6d21h47m` "
-                "with the countdown you see."
+                "Platform operator: when the maze appears in game, run "
+                "`!maze start 7d 6d21h47m` with the countdown you see."
             )
 
         try:
@@ -857,7 +857,7 @@ class MazeTracker(commands.Cog):
                 value="Alerts are off. Turn them on from the Maze page in the dashboard.",
                 inline=False,
             )
-        embed.set_footer(text="Players: !maze alerts here|dm|off · Staff: !maze start 7d <time left>")
+        embed.set_footer(text="Players: !maze alerts here|dm|off · Operator: !maze start 7d <time left>")
         await ctx.send(embed=embed)
 
     async def alerts_command(self, ctx, mode):
@@ -931,14 +931,17 @@ class MazeTracker(commands.Cog):
         # `!maze start 7d 6d12h` and `!maze start 6d12h` both work.
         first = (duration or "").strip().lower()
         if first == "3d":
-            return await ctx.send("❌ Maze Island is a 7-day event. Use `!maze start 7d <time left>`.")
+            return await ctx.send(
+                "❌ The `!maze start` command sets a 7-day maze. Use the operator dashboard for a "
+                "3-day event, or `!maze start 7d <time left>` for a 7-day one."
+            )
         if first == "7d":
             time_input = (time_input or "").strip()
         else:
             time_input = f"{duration or ''} {time_input or ''}".strip()
         if not time_input:
             return await ctx.send(
-                "❌ Usage: `!maze start 7d <time left>`\n"
+                "❌ Usage: `!maze start 7d <time left>` (platform operator)\n"
                 "*Time left as shown in game (`6d21h47m`) or a start date (`05/11`).*"
             )
 
@@ -993,8 +996,8 @@ class MazeTracker(commands.Cog):
         self._cancel(ctx.guild.id)
         self.signatures.pop(ctx.guild.id, None)
         await ctx.send(
-            "🔕 Maze alerts are off for this server. Run `!maze start 7d <time left>` or use the "
-            "dashboard to turn them back on."
+            "🔕 Maze alerts are off for this server. Use the Maze page in the dashboard to turn "
+            "them back on."
         )
 
     async def calendar_command(self, ctx, action, arg):
@@ -1159,8 +1162,14 @@ class MazeTracker(commands.Cog):
             return await self.windows_command(ctx, arg1, arg2)
 
         if action == "start":
-            if not await has_feature(ctx.author, "maze"):
-                return await ctx.send(feature_denied("maze"))
+            # The calendar is shared by every server, so only platform operators may
+            # move it. Server staff still have `!maze status`, `!maze ping` and the
+            # other per-server controls.
+            if ctx.author.id not in PLATFORM_ADMIN_IDS:
+                return await ctx.send(
+                    "❌ Only platform operators can change the shared maze start. "
+                    "Ask the operator, or use `!maze status`."
+                )
             return await self.start_event(ctx, arg1, arg2)
 
         if not await has_feature(ctx.author, "maze"):

@@ -138,7 +138,7 @@ def is_trial_row(row: dict) -> bool:
 def link_message() -> str:
     return (
         "👋 First time here? Link your Discord on the dashboard — signing in with "
-        "this same Discord account starts your 14-day free trial:\n"
+        "this same Discord account lets you start your 14-day free trial (press Start my free trial):\n"
         f"{player_url('/player')}"
     )
 

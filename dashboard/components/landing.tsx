@@ -62,6 +62,10 @@ const ICON_BUTTON =
 const indianRupee = (amount: number) => formatPrice(amount, 'INR')
 const usDollar = (amount: number) => formatPrice(amount, 'USD')
 
+function yearlySavePct(monthly: number, yearly: number): number {
+  return Math.round((1 - yearly / (monthly * 12)) * 100)
+}
+
 type PricingCard = {
   id: string
   name: string
@@ -71,16 +75,14 @@ type PricingCard = {
   cadence: 'month' | 'year'
   capacity: string
   tag?: string
-  save?: string
   cta: string
   mode: SignInMode
   primary?: boolean
 }
 
 /**
- * Three plans on both billing toggles; only the figures and savings tags change.
- * Paid plans unlock every feature — Server tiers differ only by the number of
- * teams/channels the bot can track per server.
+ * Three plans on both billing toggles. Server plans unlock every server feature and
+ * differ only in the number of teams (and team war channels) they can track.
  */
 const PRICING_CARDS: Record<'month' | 'year', PricingCard[]> = {
   month: [
@@ -98,22 +100,22 @@ const PRICING_CARDS: Record<'month' | 'year', PricingCard[]> = {
     {
       id: 'team-monthly',
       name: 'Team',
-      detail: 'All features unlocked for 1 team',
+      detail: 'All server features for 1 team',
       usd: 3.99,
       inr: 299,
       cadence: 'month',
-      capacity: '1 team (up to 30 players) • Full War Board, Race Tracker & Maze Schedule',
+      capacity: '1 team • Full War Board, Race Tracker & Maze Schedule',
       cta: 'Start 14-day free trial',
       mode: 'server',
     },
     {
       id: 'alliance-monthly',
       name: 'Alliance',
-      detail: 'All features unlocked for multi-team servers',
+      detail: 'All server features for unlimited teams',
       usd: 5.99,
       inr: 449,
       cadence: 'month',
-      capacity: 'Unlimited teams & alert channels per server • Full War Board, Race Tracker & Maze Schedule',
+      capacity: 'Unlimited teams • Full War Board, Race Tracker & Maze Schedule',
       tag: 'Best Value',
       cta: 'Start 14-day free trial',
       mode: 'server',
@@ -129,32 +131,29 @@ const PRICING_CARDS: Record<'month' | 'year', PricingCard[]> = {
       inr: 699,
       cadence: 'year',
       capacity: '1 player • Personal DM alerts for maze discounts, island skip timers & reminders',
-      tag: 'Save 37%',
       cta: 'Start 14-day free trial',
       mode: 'player',
     },
     {
       id: 'team-yearly',
       name: 'Team',
-      detail: 'All features unlocked for 1 team',
+      detail: 'All server features for 1 team',
       usd: 34,
       inr: 2499,
       cadence: 'year',
-      capacity: '1 team (up to 30 players) • Full War Board, Race Tracker & Maze Schedule',
-      tag: 'Save 29%',
+      capacity: '1 team • Full War Board, Race Tracker & Maze Schedule',
       cta: 'Start 14-day free trial',
       mode: 'server',
     },
     {
       id: 'alliance-yearly',
       name: 'Alliance',
-      detail: 'All features unlocked for multi-team servers',
+      detail: 'All server features for unlimited teams',
       usd: 49,
       inr: 3499,
       cadence: 'year',
-      capacity: 'Unlimited teams & alert channels per server • Full War Board, Race Tracker & Maze Schedule',
+      capacity: 'Unlimited teams • Full War Board, Race Tracker & Maze Schedule',
       tag: 'Best Value',
-      save: 'Save 32%',
       cta: 'Start 14-day free trial',
       mode: 'server',
       primary: true,
@@ -170,16 +169,16 @@ function PreviewPanel({ kind }: { kind: 'race' | 'maze' }) {
       ? [
           { label: 'Node 3 — DYP', value: '4 / 6 done', accent: true },
           { label: 'Node 4 — OFA', value: 'waiting', accent: false },
-          { label: 'Wake ping', value: 'every 60s', accent: false },
+          { label: 'Ping schedule', value: 'every 60 min', accent: false },
         ]
       : [
           { label: 'Emperor island', value: '50% · 5h left', accent: true },
-          { label: 'Progressive skip', value: 'DM when ready', accent: false },
+          { label: 'Progressive skip', value: 'DM 2 min after', accent: false },
           { label: 'Next maze', value: 'in 7 days', accent: false },
         ]
   return (
     <div className="surface flex flex-col gap-2 p-5">
-      <p className="mono-label text-slate-400">{tab?.label ?? 'Preview'}</p>
+      <p className="mono-label text-slate-400">{tab?.label ?? 'Preview'} · sample</p>
       <p className="text-[13px] leading-5 text-slate-300">{tab?.description}</p>
       <ul className="mt-1 divide-y divide-white/[0.08] border-t border-white/[0.08]">
         {rows.map((row) => (
@@ -493,7 +492,7 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
                 className="pointer-events-none absolute -inset-5 bg-[radial-gradient(closest-side,var(--glow-gold),transparent)]"
               />
               <div className="frost relative flex flex-col gap-4 p-4 sm:p-5">
-                <div role="tablist" aria-label="Live preview" className="flex flex-wrap gap-2">
+                <div role="tablist" aria-label="Sample preview" className="flex flex-wrap gap-2">
                   {heroPreview.tabs.map((tab) => {
                     const active = previewTab === tab.id
                     return (
@@ -551,7 +550,7 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
             <div>
               <h2 className="display text-[clamp(2rem,4vw,3.2rem)] text-slate-50">Pricing</h2>
               <p className="mt-3 max-w-[52ch] text-[15px] leading-6 text-slate-300">
-                Every plan starts with a {TRIAL_DAYS}-day free trial. No card required.
+                New servers and new Player Pass accounts start with a {TRIAL_DAYS}-day free trial. No card required.
               </p>
             </div>
             <p className="mono-label text-slate-400">USD and INR</p>
@@ -579,11 +578,18 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
                 </button>
               ))}
             </div>
-            <p className="mono-label text-slate-400">Yearly saves up to 37%</p>
           </div>
 
           <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {PRICING_CARDS[cadence].map((card) => (
+            {PRICING_CARDS[cadence].map((card) => {
+              const monthly =
+                card.cadence === 'year'
+                  ? PRICING_CARDS.month.find((item) => item.name === card.name)
+                  : undefined
+              const save = monthly
+                ? `Save ${yearlySavePct(monthly.usd, card.usd)}% USD · ${yearlySavePct(monthly.inr, card.inr)}% INR`
+                : null
+              return (
               <div key={card.id} className="surface flex h-full flex-col p-5">
                 <div className="flex items-baseline justify-between gap-2">
                   <p className="text-[13px] font-medium text-slate-100">{card.name}</p>
@@ -604,8 +610,8 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
                   {indianRupee(card.inr)}/{card.cadence === 'month' ? 'mo' : 'yr'}
                 </p>
                 <p className="mt-2 text-[12.5px] leading-5 text-slate-300">{card.capacity}</p>
-                {card.save ? (
-                  <p className="mt-1 text-[11.5px] leading-4 text-slate-400">{card.save}</p>
+                {save ? (
+                  <p className="mt-1 text-[11.5px] leading-4 text-slate-400">{save}</p>
                 ) : null}
                 <div className="mt-auto pt-5">
                   {card.usd === 0 ? (
@@ -629,7 +635,8 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
                   )}
                 </div>
               </div>
-            ))}
+              )
+            })}
           </div>
 
           <p className="mt-6 max-w-[78ch] border-t border-white/[0.08] pt-4 text-[12.5px] leading-6 text-slate-300">

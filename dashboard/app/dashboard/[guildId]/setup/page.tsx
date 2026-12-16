@@ -34,7 +34,7 @@ import type { Alias, TeamCaptain } from '@/lib/types'
  * Server setup page (Server setup OR Teams feature; owner/creator always hold both): progress
  * at a glance, then a numbered checklist that points at the forms which own every write.
  * TeamSetup owns team creation, channel linking, captains, the maze channel and the absence
- * channel; StaffAppointments owns the owner-only staff list. This page only loads what it
+ * channel; StaffAppointments owns the owner/creator-only staff list. This page only loads what it
  * needs and keeps it fresh.
  */
 export default function SetupPage() {

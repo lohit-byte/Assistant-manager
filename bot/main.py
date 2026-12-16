@@ -614,6 +614,7 @@ async def on_guild_remove(guild):
     # The bot no longer mirrors this guild, so drop its dashboard membership rows.
     # A stale staff row would otherwise keep RLS write access for a server that
     # removed the bot.
+    _clear_alias_guild_state(guild.id)
     try:
         await asyncio.to_thread(replace_guild_members, guild.id, [])
         _member_sigs.pop(guild.id, None)
@@ -695,12 +696,6 @@ async def on_guild_join(guild):
         print(f"❌ Could not initialise guild {guild.id}: {e}")
     await sync_guild_members(guild, force=True)
     _schedule_alias_sync(guild)
-
-
-@bot.event
-async def on_guild_remove(guild):
-    # Never let a queued alias pass write for a server the bot has left.
-    _clear_alias_guild_state(guild.id)
 
 
 @bot.event

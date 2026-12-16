@@ -11,31 +11,31 @@ export const site = {
   name: 'Legends Assistant',
   url: 'https://drlohithealth.com',
   description:
-    'Discord bot for Monster Legends teams: war boards, race tracking, maze alerts and player aliases — all automated.',
+    'Discord bot for Monster Legends teams: Team War boards, race tracking, maze alerts, player aliases and Player Pass DMs. 14-day free trial.',
   supportEmail: 'warbot.support@gmail.com',
 } as const
 
 export const hero = {
-  stamp: 'Alliance operations, automated',
+  stamp: 'Team War operations, tracked',
   title: 'Run your team wars and mazes without spreadsheets.',
   // Rendered in the accent colour inside the headline.
   titleAccent: 'without spreadsheets.',
   lede:
-    'War board with live timers, race node tracking, maze discount alerts and player aliases — all in Discord. The bot keeps score so your staff can focus on strategy.',
+    'War board with live timers, race node tracking, maze discount alerts and player aliases. Players report attacks in Discord; the bot keeps the board, timers and warnings in sync so staff can focus on strategy.',
   primaryCta: 'Start 14-day free trial',
   loginCta: 'Sign in',
   loginNote:
     'Already tracking a server? Sign in with Discord to open your dashboard — same account, same server, trial unchanged.',
   secondaryCta: 'See features',
   trustStrip:
-    '14-day free trial • All features unlocked on paid plans • Setup in under 60 seconds.',
+    '14-day free trial • No card required • Team War, race and maze tracking in Discord.',
 } as const
 
 export const heroPreview = {
-  stamp: 'Live preview',
+  stamp: 'Sample preview',
   tabs: [
     { id: 'war', label: 'War Board', description: 'Live war clock, missing attacks and defence/attack phases.' },
-    { id: 'race', label: 'Race Tracker', description: 'DYP node counter with per-minute wake pings.' },
+    { id: 'race', label: 'Race Tracker', description: 'DYP node counter with scheduled pings during each player\'s awake window.' },
     { id: 'maze', label: 'Maze Alerts', description: 'Island discount windows and skip timers.' },
   ],
 } as const
@@ -45,18 +45,18 @@ export const howitworks = {
   title: 'From invite to live tracking',
   steps: [
     { number: '1', title: 'Add bot to Discord', description: 'Invite Legends Assistant to your server in one click.' },
-    { number: '2', title: 'Start your 14-day trial', description: 'All features unlock immediately. No card required.' },
-    { number: '3', title: 'Automate war, race, and maze tracking', description: 'Pick teams and channels once; the bot keeps them current.' },
+    { number: '2', title: 'Sign in and pick your team', description: 'Choose your team, war channel and role in the dashboard. No card required.' },
+    { number: '3', title: 'Run war, race and maze from Discord', description: 'Players report attacks; the bot tracks timers, reminders and warnings.' },
   ],
 } as const
 
 export const pricingNote =
-  'Every paid plan unlocks 100% of features—Server tiers only scale by tracked teams/channels.'
+  'Team and Alliance unlock every server feature and differ only in how many teams—and team war channels—a server can track. Player Pass is the individual plan for maze and island alerts.'
 
 export const FAQ = [
   {
     q: 'How does the 14-day free trial work?',
-    a: 'Sign in with Discord to unlock every feature for 14 days. No upfront payment or card is required. When the trial ends, the server keeps its board and history but the bot is locked until an active Team or Alliance plan is paid for.',
+    a: 'A new server gets a 14-day trial with every server feature, and no card is required. A Player Pass has its own 14-day trial, once per Discord account. When a trial ends, the dashboard and saved data stay available, but the bot pauses scheduled activity and commands until a Team or Alliance plan (for a server) or a Player Pass (for a player) is paid for.',
   },
   {
     q: 'Can I pause my plan?',
@@ -64,11 +64,11 @@ export const FAQ = [
   },
   {
     q: 'What is the difference between Team and Alliance?',
-    a: 'Both unlock 100% of features. Team covers 1 team (up to 30 players). Alliance covers unlimited teams and alert channels per server, for multi-team alliances and large guilds.',
+    a: 'Team and Alliance both unlock every server feature. Team tracks one team; Alliance tracks unlimited teams. Each team gets its own war channel, while the maze and absence channels are one per server. Player Pass is separate: it covers individual maze and island alerts, not the server dashboard.',
   },
   {
     q: 'How fast is setup?',
-    a: 'Under 60 seconds. Invite the bot, pick your team and channel — the dashboard links Discord sign-in, the bot and the board in one pass.',
+    a: 'Invite the bot, sign in with Discord, then choose your team role and war channel in Server setup. You can add the maze and absence channels there too. You need Manage Server or Administrator to invite it.',
   },
   {
     q: 'Does the bot need my game account login?',
@@ -85,7 +85,7 @@ export const clock = {
     { value: '48h', label: 'war clock, start to end' },
     { value: '24h', label: 'defence holds the first half' },
     { value: '24h', label: 'attack takes the last half' },
-    { value: '6', label: 'attacks required per player' },
+    { value: '6', label: 'attacks per player by default' },
   ],
   localTimeLabel: 'Your local time, used for maze discounts',
   rail: {
@@ -115,14 +115,14 @@ export const features = {
       name: 'Missing attacks',
       tag: 'War / attendance',
       description:
-        'The missing and excused lists, player by player, with warnings while there is still time to fix them.',
+        'The missing and excused lists, player by player, with reminders while there is still time to fix them.',
     },
     {
       id: '03',
       name: 'Attack log',
       tag: 'War / log',
       description:
-        'Players log attacks in Discord. Staff approve, undo or correct a count without losing the record.',
+        'Players report attacks in Discord. Staff can undo or correct a count without losing the record.',
     },
     {
       id: '04',
@@ -157,7 +157,7 @@ export const start: { stamp: string; title: string; steps: StartStep[] } = {
       id: '01',
       title: 'Put the bot in the server',
       body:
-        'You need Manage Server or Administrator. The bot only needs the channel you use for war calls.',
+        'You need Manage Server or Administrator. After inviting it, choose your team role and war channel in Server setup so the board knows where to work.',
     },
     {
       id: '02',
@@ -182,15 +182,15 @@ export const faq = {
   items: [
     {
       q: 'Is it free?',
-      a: 'Every server starts with a 14-day trial and every feature unlocked. No card is required to start it. After the trial, the server keeps its board and history and needs an active plan to run the bot.',
+      a: 'Every new server starts with a 14-day trial and every server feature, at Team capacity. No card is required. After the trial, the server keeps its board and history and needs an active Team or Alliance plan to run the bot.',
     },
     {
       q: 'Which permissions does it ask for?',
-      a: 'Discord identify and guilds, so sign-in can list the servers you manage. The dashboard does not read messages or member data. The bot reads only the channel it is configured to track.',
+      a: 'The dashboard uses Discord identify and guilds so sign-in can list the servers you manage. The bot asks for message-content and server-member access: it processes commands and reports, and mirrors member lists for roles and aliases. It acts only on the channels you configure and does not read game accounts. See the Privacy Policy for what is stored.',
     },
     {
       q: 'Which parts of the game does it track?',
-      a: 'Alliance wars, maze island discounts and player aliases.',
+      a: 'Team Wars, race nodes, maze discounts, Progressive Islands skips (Player Pass) and player aliases.',
     },
     {
       q: 'Does the bot play the game for us?',
@@ -198,7 +198,7 @@ export const faq = {
     },
     {
       q: 'Can a player see the whole server?',
-      a: 'Only members with Manage Server or Administrator can open a server dashboard. Players do not need a dashboard login to post attack calls in Discord.',
+      a: 'Members with an alias on an active server (trial or paid) can open its dashboard read-only after signing in. Players can post attack calls in Discord without opening the dashboard.',
     },
   ],
 } as const

@@ -1,18 +1,23 @@
-# ⚔️ Monster Legends Assistant — team war dashboard + Player Pass
+# ⚔️ Legends Assistant — Team War dashboard + Player Pass
 
 A Discord bot and web dashboard for Monster Legends. Two products, one codebase:
 
-- **Team War** — a server dashboard for alliance staff: 48-hour war phases, missing/attack
-  lists, warnings, aliases, teams and captains. Billed per server (14-day trial).
+- **Team War** — a server dashboard for alliance staff: a 48-hour war board (24h defence, then
+  24h attack), missing/attack lists, warnings, aliases, teams and captains. Billed per server
+  (14-day trial).
 - **Player Pass** — an individual plan for any player: maze discount DMs and Progressive
-  Islands skip-time DMs, in their local timezone. **14 days free with full access**, then
+  Islands skip-time DMs, in their local timezone. **14 days free with full player access**, then
   $1.99/mo or $14.99/yr (₹99/₹699) to keep it. No server admin needed.
 
-The landing page has **two front doors** (Player login and Server login). After Discord login,
-the server owner and appointed staff choose between the server dashboard and their Player Hub;
-everyone else lands in the Player Hub. The individual trial starts from the **Start my free trial** button on
-the player page: one click, no card, one trial per Discord id, full access for 14 days,
-then locked until a pass is paid for.
+The landing page has two sign-in paths. The Individual Pass card's trial button signs in for
+the player page (`/player`), where the trial starts; **Sign in** and the Team/Alliance trial
+buttons sign in for a server and open the chooser (`/choose`). The server owner and appointed
+staff choose Server dashboard or Player Hub; everyone else goes to the Player Hub. A Player
+Pass trial starts from the **Start my free trial** button on `/player`, automatically on the
+first Player Hub visit with no pass history, or from an island-plan action. It needs no card,
+is one per Discord account, gives full player access for 14 days, then locks until a pass is
+paid for. A server trial starts when the bot joins and gives Team capacity (one team) for
+14 days.
 
 **The bot also works in DMs.** Anyone can message it: first-time players are pointed at the
 dashboard to link their Discord (signing in with the same account lets you start the trial),
@@ -24,7 +29,7 @@ the pass on every command).
 # ✨ Features
 
 ### ⚔️ War Tracker
-* **Dynamic Timers:** 48-hour phase timers (Defense & Attack) managed via Discord commands.
+* **Dynamic Timers:** 48-hour war clock (24h defence, then 24h attack) managed via Discord commands.
 * **Compulsory self-reporting (last 12h):** the bot cannot see in-game attacks. The missing list is
   deliberately **silent through defence and the first 12h of attack** — a fresh war no longer starts
   with the whole roster on it. Reporting counts **from the start of the attack phase**: a bare
@@ -50,7 +55,9 @@ the pass on every command).
   membership source: deleting an alias (from the dashboard, `!alias prune`, or the Supabase table
   editor) drops that player from the live war lists instead of chasing them, and an alias renamed
   outside the dashboard is relabelled with its attack counts folded onto the new name, so pings and
-  the war-end warning list always match the current team.
+  the war-end warning list always match the current team. If the player is still a team player,
+  the automatic alias pass recreates the alias from their nickname (see Alias Management); remove
+  them from the team/roster first for a lasting removal.
 * **Absence channel (excused):** link an **Absence channel ID** in Server setup. Members (or staff)
   post one absence per line as `alias 19 Nov - 21 Nov` — times are optional
   (`sam 19 Nov 18:00 to 21 Nov 22:00`), aliases may contain spaces, several aliases can share a
@@ -139,10 +146,10 @@ the pass on every command).
 
 ### 📊 Web Dashboard
 * **One-stop Overview:** Server settings, teams, captains and the live per-team snapshot on one page. Overview, Billing, plan information and Help & Support are open to every member, so any member can start a payment for the owner; paying activates premium only and never grants staff or owner rights.
-* **Owner & staff permissions:** the Discord server owner has every feature on that server, and ownership transfers are picked up automatically. Everyone else gets only the features the owner ticks when appointing staff (Admin defaults to all; Helper to War, Race, Maze and Aliases; Staff to War and Race); Discord Administrator/Manage Server holders keep full access. The creator tier (`CREATOR_DISCORD_IDS`, set on the bot host and Forkrail) is owner-level where present and never appears in Server setup or a staff list. Captains are team-scoped; members with an alias are read-only.
+* **Owner & staff permissions:** the Discord server owner has every feature on that server, and ownership transfers are picked up automatically. Everyone else gets only the features the owner or creator ticks when appointing staff (Admin defaults to all; Helper to War, Race, Maze and Aliases; Staff to War and Race). Discord Administrator/Manage Server holders get every feature unless they are appointed; once appointed, the ticked features are the grant and take precedence. The creator tier (`CREATOR_DISCORD_IDS`, set on the bot host and Forkrail) is owner-level where present and never appears in Server setup or a staff list. Captains are team-scoped; members with an alias are read-only on an active server (trial or paid).
 * **Owner approvals:** sensitive non-owner actions are queued instead of applied — delete team, wipe or rename roster, bulk alias rename/remove, reset war attacks, change or cancel the plan, change server/team channels, and mass roster edits. The bot DMs the Discord server owner Accept / Reject (48-hour window; reject or expiry changes nothing) and applies the change only after Accept. The server owner and creator bypass the queue; Discord Administrator/Manage Server does not. Pending requests and the settled audit trail live in **Server setup → Approvals** for the owner and creator.
-* **Server setup page:** **Manage → Server setup** is the single place to link each subteam’s war channel, name the team, assign its captains, set the **Maze channel** and **Absence channel**, and appoint server staff. Only the owner appoints staff, and only from the server’s alias list (run `!alias sync` in Discord first when it is empty): pick a tier — **Admin**, **Helper** or **Staff** — and tick the features that person may use. Defaults: Admin = War, Race, Maze, Aliases, Teams and Server setup; Helper = War, Race, Maze and Aliases; Staff = War and Race. Appointees are listed with their features; editing and removal are owner-only. The old Leader / Helper / Staff role-ID fields are gone. For the owner and creator the page also shows **Approvals**, the sensitive-action queue and its audit history. The Overview and Settings pages link straight to it.
-* **Teams & Captains:** Link a war channel, name the team, and assign up to **5 captain slots per team** — 1 **Lead**, 3 **Co-leads** and 1 **Helper** (matching the game; every slot is optional). They act on that team only — war board, attacks, missing/absent, race board and roster, in the bot and on the dashboard — and never on server settings, billing, aliases, maze or another team. The owner assigns them on the team editor, and the war-end notice names that team's Lead and Co-leads.
+* **Server setup page:** **Manage → Server setup** is the single place to link each subteam’s war channel, name the team, assign its captains, set the **Maze channel** and **Absence channel**, and appoint server staff. Only the owner and creator appoint staff, and only from the server’s alias list (run `!alias sync` in Discord first when it is empty): pick a tier — **Admin**, **Helper** or **Staff** — and tick the features that person may use. Defaults: Admin = War, Race, Maze, Aliases, Teams and Server setup; Helper = War, Race, Maze and Aliases; Staff = War and Race. Appointees are listed with their features; editing and removal are owner/creator-only. The old Leader / Helper / Staff role-ID fields are gone. For the owner and creator the page also shows **Approvals**, the sensitive-action queue and its audit history. The Overview and Settings pages link straight to it.
+* **Teams & Captains:** Link a war channel, name the team, and assign up to **5 captain slots per team** — 1 **Lead**, 3 **Co-leads** and 1 **Helper** (matching the game; every slot is optional). They act on that team only — war board, attacks, missing/absent, race board and roster, in the bot and on the dashboard — and never on server settings, billing, aliases, maze or another team. The owner, creator, or staff with the Teams or Server setup feature assign them on the team editor; the war-end notice names that team's Lead and Co-leads.
 * **Current-war attendance:** every rostered alias with attacks reported vs required —
   Done / Partial / Not reported / Excused — visible to members so the team can chase itself;
   staff can still add or remove missing entries, but never add a player who already reported.
@@ -150,14 +157,15 @@ the pass on every command).
   already-issued warnings, with an **Issue warning** action per pending row that queues the bot's
   channel ping (works for a finished war too).
 * **Activity Rating:** One war score and grade (A+ … D) per player, visible to members; the raw attack log and undo trail stay staff/captain-only.
-* **Two-door Discord OAuth2 login:** **Player login** goes straight to the Player Hub;
-  **Server login** checks the visitor's access — the server owner and appointed staff get a chooser
-  (server dashboard or Player Hub), everyone else is led to the Player Hub instead of a dead end.
-  Server selection still lists every server you administer.
+* **Two sign-in paths:** the Individual Pass card's trial button signs in for the player page
+  (`/player`), where the trial starts; **Sign in** and the Team/Alliance trial buttons sign in for a
+  server and open the chooser (`/choose`). The server owner and appointed staff choose Server
+  dashboard or Player Hub; everyone else goes to the Player Hub. Server selection still lists
+  every server you administer.
 * **Light & Dark appearance:** a per-browser Light / Dark / Match device switch under **Settings**, applied before first paint (no flash) and remembered on that device.
 * **In-context help and confirmations:** every staff control explains what it changes, and every successful save, edit or delete shows a success notification so staff can see it worked.
 * **Paywall & Trials:** 14-Day Free Trial system integrated with Cashfree and Paddle subscriptions.
-* **Alias Management:** Player self-service alias creation, inline rename (live war lists move with the name), Staff override tables, and member import — `!alias list` flags members who left, `!alias sync` imports team players only (visitors with no team role or roster are skipped, and it refuses rather than importing everyone when no team scope is configured), `!alias sync @role @user` imports exactly the mentioned members, `!alias sync all` imports everyone deliberately, and `!alias prune @role` removes exactly that role's aliases, and `!alias prune` removes aliases of departed members and non-players from the alias list and active war lists. Every sync is two-step: the bot first lists the aliases it would add in alphabetical order and writes nothing until staff press ✅ Confirm.
+* **Alias Management:** Player self-service alias creation, inline rename (live war lists move with the name), Staff override tables, and member import — `!alias list` flags members who left, `!alias sync` imports team players only (visitors with no team role or roster are skipped, and it refuses rather than importing everyone when no team scope is configured), `!alias sync @role @user` imports exactly the mentioned members, `!alias sync all` imports everyone deliberately, and `!alias prune @role` removes exactly that role's aliases, and `!alias prune` removes aliases of departed members and non-players from the alias list and active war lists. A manual `!alias sync` is two-step: the bot first lists the aliases it would add in alphabetical order and writes nothing until staff press ✅ Confirm. Separately, an automatic pass runs on member/role events and every ~2 minutes: it adds aliases for team players who have none and removes aliases of members who left or are no longer players. Because of that pass, deleting an active player's alias does not stick while they remain a team player.
 * **Local Timezones:** Automatic conversion of Maze discount times to the user's local time.
 
 ## 🛠️ Tech Stack
@@ -170,10 +178,10 @@ the pass on every command).
 
 ## 💼 Subscription & Support
 * **Server plans** (Team, Alliance) are billed per server. The first 14 days are free (Trial).
-  - Team: $3.99/mo · ₹299/mo · $34/yr · ₹2,499/yr — 1 team (up to 30 players)
-  - Alliance: $5.99/mo · ₹449/mo · $49/yr · ₹3,499/yr — unlimited teams and alert channels
-  - Both unlock every feature; they differ only in tracked teams/channels per server.
-* **Individual Pass** is personal: 14 days free with full access, then $1.99/mo or $14.99/yr
+  - Team: $3.99/mo · ₹299/mo · $34/yr · ₹2,499/yr — 1 team
+  - Alliance: $5.99/mo · ₹449/mo · $49/yr · ₹3,499/yr — unlimited teams
+  - Both unlock every server feature; they differ only in how many teams (and their war channels) the server can track. Maze and absence channels are one per server.
+* **Individual Pass** is personal: 14 days free with full player access, then $1.99/mo or $14.99/yr
   (₹99/₹699). The trial needs no card and does not auto-charge; the pass unlocks when paid.
 * If you have any billing issues or need to claim a subscription manually, please email
   warbot.support@gmail.com
@@ -196,7 +204,7 @@ Set these as process environment variables (Fly secrets / Wispbyte env) or in a
 | `DISCORD_TOKEN` | yes | Bot login token |
 | `SUPABASE_URL` | yes | Supabase project URL |
 | `SUPABASE_SECRET_KEY` | yes | Service-role key (server-side only, bypasses RLS) |
-| `DASHBOARD_URL` | optional | Links shown in billing notices and in the DM player surfaces (falls back to `https://drlohithealth.com`) |
+| `DASHBOARD_URL` | optional | Base URL for dashboard links in bot DMs and billing/upgrade notices. Player DM surfaces fall back to `https://drlohithealth.com`; billing and upgrade messages omit the link when it is unset, so set it explicitly in production. |
 | `CREATOR_DISCORD_IDS` | optional | Comma-separated Discord ids with owner-level access on every server where they are members. Never shown in Server setup or a staff list; the bot falls back to `DEVELOPER_IDS` when unset. Set it on the bot host **and** on Forkrail (server-side only). |
 
 ## 🔐 Bot intents and permissions
@@ -206,7 +214,7 @@ Gateway Intents) before inviting the bot:
 
 | Intent | Why the bot needs it |
 | --- | --- |
-| **Message Content** | `!commands` and `attacks done` messages |
+| **Message Content** | all `!` prefix commands (for example `!help`) and bare in-channel text such as `attacks done` |
 | **Server Members** | member lists, staff/captain role checks, `!ids members`, `!roles` |
 
 The invite URL is built by `botInviteUrl()` in `dashboard/lib/constants.ts` and requests
@@ -228,7 +236,8 @@ war/maze pings fail silently; re-invite with that URL after granting the two int
    `shared/apply-migrations.sh` — it applies every file not yet recorded in the
    `schema_migrations` ledger, in filename order, and refuses to continue past the first error.
    `--dry-run` lists pending files and `--bootstrap` marks an existing hand-migrated database as
-   current once. Files are idempotent and safe to re-run, so the SQL editor still works as a
+   current once. The script needs `psql` and `DATABASE_URL` (environment or the repo `.env`); a
+   direct `db.<ref>.supabase.co` URL is rewritten to the pooler. Files are idempotent and safe to re-run, so the SQL editor still works as a
    fallback. The schema file creates
    the base tables (`guilds`, `teams`, `team_captains`, `war_logs`, …) and the idempotent
    column/RLS blocks. The migrations then add, in filename order: guild roles/channels, the
@@ -291,8 +300,10 @@ API calls — including update/delete by a bare row id. Within that guild, write
 require the identity to be guild staff (the Discord server owner, the creator ids, Discord
 Administrator/Manage Server, or an appointed `guild_staff` row) **and** the server's plan to be
 active; per-feature checks then gate individual pages and actions, and reads also cover captains.
-The shared maze calendar and discount ladder are writable only by platform operators
-(`player_admins`), so staff of one server can no longer change every server's schedule.
+The shared maze calendar and discount ladder are writable only by platform operators: the
+dashboard uses `player_admins`, and the bot uses `MAZE_ADMIN_IDS` (falling back to
+`DEVELOPER_IDS`). Server staff cannot move the shared start; they keep the per-server stop,
+ping and alert-setting controls. This keeps one server from changing every server's schedule.
 Subscription columns (`premium_status`, `plan`, `max_teams`, `premium_ends_at`, `trial_ends_at`,
 `last_order_id`, `last_renewal_ping`, `is_blacklisted`) are writable only by the service role;
 signed-in users keep UPDATE on the server-config columns and cannot INSERT/DELETE guild rows.
@@ -300,7 +311,7 @@ Player tables are keyed by the immutable Discord identity
 (`auth.identities.identity_data->>'sub'`), and Player Pass rows are written only by the service
 role (Paddle/Cashfree webhooks + trial bootstrap); `processed_orders` makes the payment webhooks
 replay-safe and the Cashfree handler also enforces a timestamp window and a plan-price match.
-Per-team *captain* write scope and the premium read-only UI are still enforced by the UI and the
+Per-team *captain* write scope and the read-only UI are still enforced by the UI and the
 bot's service-role code.
 
 **Known follow-ups:** the owner-approval queue (phase 2) and the per-team war-end pings (phase 3)

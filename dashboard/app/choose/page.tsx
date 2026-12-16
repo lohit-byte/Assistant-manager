@@ -35,7 +35,7 @@ const DOORS = [
 ] as const
 
 /**
- * The two-door chooser after the Server login.
+ * The chooser after a server sign-in.
  *
  * The staff check runs here, in the browser, against `guild_members` (via
  * `/api/guild/mine`) — the same rows RLS authorizes against — so it needs no Discord

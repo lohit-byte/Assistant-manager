@@ -146,13 +146,13 @@ export function AudienceAndWalkthrough() {
             </p>
             <ul className={styles.checks}>
               <li>Maze discount DM at every window</li>
-              <li>Island skip ping 2 minutes before</li>
+              <li>Island step ping 2 minutes after the window opens</li>
               <li>Pick your islands once, change them any time</li>
             </ul>
             <div className={styles.dmMini}>
               <p className="mono-label">Sample DM</p>
-              <p className={styles.dmTitle}>Maze discount opens in 15 minutes</p>
-              <p className={styles.dmText}>40% off resources from 23:00 to 01:00 your time.</p>
+              <p className={styles.dmTitle}>Maze 50% discount — live now</p>
+              <p className={styles.dmText}>The discount is live now. Spend your Maze Coins before it ends.</p>
             </div>
           </article>
 
@@ -168,8 +168,8 @@ export function AudienceAndWalkthrough() {
             <p className="mono-label">Team pass</p>
             <h3 className={`display text-slate-50 ${styles.audienceTitle}`}>For server</h3>
             <p className={styles.audienceLede}>
-              War, race and the whole maze schedule for your server&apos;s staff and captains — on
-              one board, in one channel.
+              War, race and the whole maze schedule for your server&apos;s staff and captains — in
+              one dashboard, with alerts in your channels.
             </p>
             <ul className={styles.checks}>
               <li>48-hour war board with attack log</li>
@@ -281,8 +281,8 @@ export function AudienceAndWalkthrough() {
                       <div>
                         <p className={styles.stepTitle}>Log attacks as they land</p>
                         <p className={styles.stepBody}>
-                          Staff log attacks; players see who is missing without opening a
-                          spreadsheet.
+                          Players report attacks in two taps; staff can correct or undo a count.
+                          Everyone sees who is missing without opening a spreadsheet.
                         </p>
                       </div>
                     </li>
@@ -332,7 +332,7 @@ export function AudienceAndWalkthrough() {
                       </div>
                     ))}
                     <p className={`mono-label mt-4 text-slate-500`}>
-                      Every attack is one tap for staff, and the player&apos;s row updates on the
+                      Every attack report is one tap for the player, and the row updates on the
                       board.
                     </p>
                   </div>
@@ -382,7 +382,8 @@ export function AudienceAndWalkthrough() {
                       <div>
                         <p className={styles.stepTitle}>Ping until the target</p>
                         <p className={styles.stepBody}>
-                          Every minute the bot pings awake, not-ignored players. Quiet hours and{' '}
+                          The bot pings awake, not-ignored players on a schedule you set (60
+                          minutes by default). Quiet hours and{' '}
                           <code className={styles.inlineCmd}>!ignore 2h</code> keep it human.
                         </p>
                       </div>
@@ -491,9 +492,9 @@ export function AudienceAndWalkthrough() {
                     The maze schedule, published once
                   </h3>
                   <p className={styles.slideLede}>
-                    A maze event runs seven days. The discount windows are the same every event, so
-                    the operator publishes the start date once and the bot pings the DMs players
-                    asked for.
+                    A 7-day maze has six default discount windows, and the same offsets apply every
+                    event. The platform operator publishes the start date once; the server's maze
+                    channel and Player Pass holders get the alerts they asked for.
                   </p>
                   <ol className={styles.steps}>
                     <li className={styles.step}>
@@ -501,7 +502,8 @@ export function AudienceAndWalkthrough() {
                       <div>
                         <p className={styles.stepTitle}>Set the maze start</p>
                         <p className={styles.stepBody}>
-                          The dashboard tracks the event clock; no per-window schedule editing.
+                          The platform operator publishes the shared start; server staff follow the
+                          same event clock.
                         </p>
                       </div>
                     </li>
@@ -510,8 +512,8 @@ export function AudienceAndWalkthrough() {
                       <div>
                         <p className={styles.stepTitle}>Every window is covered</p>
                         <p className={styles.stepBody}>
-                          Players get a DM at each discount window, in the timezone their account
-                          already uses.
+                          The server's maze channel gets a ping at each window. Player Pass holders
+                          also get a DM in their own timezone.
                         </p>
                       </div>
                     </li>
@@ -534,8 +536,8 @@ export function AudienceAndWalkthrough() {
                       ))}
                     </div>
                     <p className="mono-label mt-3 text-slate-500">
-                      These six windows are the same every event. The operator publishes only the
-                      start date.
+                      A 7-day maze uses these six default windows. Short 3-day mazes use the windows
+                      inside the event. The platform operator can override the ladder.
                     </p>
                   </div>
                 </div>

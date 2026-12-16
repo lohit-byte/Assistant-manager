@@ -8,6 +8,5 @@ export default function sitemap(): MetadataRoute.Sitemap {
 
   return [...pages, ...guides].map((path) => ({
     url: `${site.url}${path}`,
-    lastModified: new Date('2026-12-04'),
   }))
 }

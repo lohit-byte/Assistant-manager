@@ -77,10 +77,10 @@ interface GuildContextValue {
   access: GuildAccess | null
   /** True when the viewer has any staff capability: owner, creator, appointed or Discord Manage. */
   isStaff: boolean
-  /** Feature check for pages and controls (owner, creator and Discord Manage hold every feature). */
+  /** Feature check for pages and controls (owner/creator, unappointed Discord Manage, or ticked features). */
   canUseFeature(feature: Feature): boolean
   /**
-   * True when the viewer can edit nothing (no staff, no captain teams): a premium server's
+   * True when the viewer can edit nothing (no staff, no captain teams): an active server's
    * alias member, or a captain of nothing. Captains get write on their own team channels only,
    * so they are not read-only; `canManageChannel` decides each control.
    */
@@ -327,9 +327,10 @@ export default function GuildShell({
         setReadOnly(readOnlyAccess)
       }
 
-      // A premium server's alias members may view its dashboard read-only.
+      // Alias members of an active server (trial or paid) may view its dashboard
+      // read-only. Paid-only here would hide the trial's attendance from the team.
       const allowReadOnly = async (): Promise<boolean> => {
-        if (row.premium_status !== 'premium' || !discordId) return false
+        if (!isGuildActive(row) || !discordId) return false
         return isAliasMember(supabase, guildId, discordId)
       }
 

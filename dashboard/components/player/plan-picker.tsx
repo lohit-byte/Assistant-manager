@@ -49,6 +49,7 @@ function PlanOption({
   const yearly = plan.cadence === 'year'
   const monthlyTwelve = PLAYER_PLANS.player_monthly.prices[currency] * 12
   const saving = playerYearlySavingsPercent(currency)
+  const badge = yearly && saving > 0 ? `Save ${saving}%` : plan.badge
 
   return (
     <label
@@ -75,9 +76,9 @@ function PlanOption({
           </span>
         </span>
         <span className="flex shrink-0 items-center gap-2 pt-0.5">
-          {plan.badge ? (
+          {badge ? (
             <span className="border border-sheet-line/30 px-1.5 py-0.5 text-[10.5px] leading-4 text-sheet-ink">
-              {plan.badge}
+              {badge}
             </span>
           ) : null}
           <span aria-hidden className="h-3 w-3 border border-sheet-line/40 p-[2px]">
@@ -262,17 +263,20 @@ export default function PlanPicker({
             <p className="mt-2 text-[11.5px] leading-4 text-sheet-muted">
               For a pass that already ended, or if you would rather skip the trial.{' '}
               {currency === 'INR'
-                ? 'Cashfree handles the UPI/card payment and receipt'
-                : 'Paddle handles the card payment and receipt'}
-              ; cancel before the next renewal date.
+                ? 'Cashfree handles the UPI/card payment and receipt; this is a one-time payment and does not auto-renew.'
+                : 'Paddle handles the card payment and receipt; cancel before the next renewal date.'}
             </p>
             {compact ? (
               <Reassurance
                 tone="sheet"
                 className="mt-2"
                 items={[
-                  currency === 'INR' ? 'Cashfree sends the receipt' : 'Paddle sends the receipt',
-                  trialEndsAt ? `Current pass runs to ${formatDate(trialEndsAt)}` : 'Cancel any time',
+                  currency === 'INR' ? 'One-time payment · no auto-renew' : 'Paddle sends the receipt',
+                  currency === 'INR'
+                    ? 'Cashfree sends the receipt'
+                    : trialEndsAt
+                      ? `Current pass runs to ${formatDate(trialEndsAt)}`
+                      : 'Cancel any time',
                 ]}
               />
             ) : null}

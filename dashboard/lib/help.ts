@@ -33,7 +33,7 @@ export const HELP_CATEGORIES: HelpCategory[] = [
   { id: 'war', label: 'War', blurb: 'War clock, attack reports, missing lists, attendance and warnings.' },
   { id: 'race', label: 'Race', blurb: 'Race nodes, DYP / OFA targets and pending-player pings.' },
   { id: 'maze', label: 'Maze Island', blurb: 'Discount windows, scheduled pings and alert preferences.' },
-  { id: 'player-pass', label: 'Player Pass', blurb: 'Trial, subscription, island plans and DM alerts.' },
+  { id: 'player-pass', label: 'Player Pass', blurb: 'Trial, pass, island plans and DM alerts.' },
   { id: 'dashboard', label: 'Dashboard', blurb: 'Every page in the server dashboard and what it does.' },
   { id: 'billing', label: 'Billing & plans', blurb: 'Trial days, prices, payment methods and expired plans.' },
   {
@@ -60,7 +60,7 @@ export interface HelpCommand {
   syntax: string
   description: string
   /** Who can run it; omitted means everyone. */
-  audience?: 'everyone' | 'staff' | 'captain'
+  audience?: 'everyone' | 'staff' | 'captain' | 'operator'
 }
 
 export interface HelpSection {

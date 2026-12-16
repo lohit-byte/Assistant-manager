@@ -15,7 +15,7 @@ const sections = [
     tag: '01 / Terms',
     title: 'Terms of Service',
     body: [
-      'By inviting the "Assistant Manager for Monster Legends" bot to your Discord server or using this dashboard, you agree to these terms.',
+      'By inviting the Legends Assistant bot to your Discord server or using this dashboard, you agree to these terms.',
       '1. Non-affiliation: this is a third-party community tool. We are not affiliated, associated, authorized, endorsed by, or in any way officially connected with Socialpoint or Monster Legends.',
       '2. Acceptable use: you may not use this bot to spam, abuse Discord APIs, or attempt to exploit the dashboard. We reserve the right to blacklist any user or server that violates these terms without prior notice.',
       '3. Service availability: while we aim for high uptime, the bot and dashboard are provided "as is". We are not liable for missed war timers, maze deadlines, or game consequences resulting from downtime.',
@@ -26,11 +26,10 @@ const sections = [
     tag: '02 / Refunds',
     title: 'Refund and Cancellation Policy',
     body: [
-      'All sales are final and non-refundable.',
-      'We offer a 14-day free trial so you can test every premium feature before paying. By subscribing to a premium plan, you acknowledge that you have tested the service and agree to this no-refund policy.',
-      '1. No refunds: we do not provide refunds or credits for partial subscription periods, unused time, accidental purchases, or if you forget to cancel.',
-      '2. Cancellations: you may cancel at any time. If you cancel, you keep premium features until the end of the current billing cycle and will not be charged again.',
-      '3. Disputes: if you open a chargeback or payment dispute, the server is permanently blacklisted from using the bot.',
+      '1. Trial: the 14-day free trial lets you use the plan\'s paid features before paying and needs no card.',
+      '2. Renewals and cancellations: USD plans are subscriptions through Paddle and renew automatically until you cancel; cancelling keeps your paid features until the end of the current billing period and stops future charges. INR plans are one-time payments through Cashfree and do not auto-renew; you can buy again when the term ends.',
+      '3. Refunds: paid terms are non-refundable once activated, except where required by law or the payment provider\'s rules. If a charge looks wrong, email support before opening a dispute.',
+      '4. Reversals: a refund or chargeback reverses the paid access for that order and may revoke Player Pass time and coupons funded by it.',
     ],
   },
   {
@@ -38,9 +37,11 @@ const sections = [
     tag: '03 / Privacy',
     title: 'Privacy Policy',
     body: [
-      '1. Data we collect: we store your Discord server ID, Discord user IDs for attack and alias tracking, and the data you enter (war timers, attack counts, maze schedules).',
-      '2. Payments: INR checkout is handled by Cashfree and USD checkout by Paddle. We do not store card, bank or UPI details on our servers.',
-      '3. Data sharing: we do not sell your data. It is stored in our Supabase database.',
+      '1. What we store: Discord server, channel, role and member IDs; server names and icons; owner and staff IDs; display names or usernames when they are used to create aliases; and the aliases, attack reports, absences, warnings, team/race/maze settings, ping choices, island plans and approval records you create in the bot or dashboard. Race logging also keeps a short excerpt of the command (up to 200 characters) and the bot reply (up to 400 characters), plus message and channel IDs attached to reports and alerts. We also store trial, plan, coupon and payment records (provider order IDs, external customer IDs, amount, currency, status and timestamps; coupon buyer ID, code hash, uses, attempts, audit and debt entries).',
+      '2. Messages and member data: the bot requests Discord\'s message-content and server-member access so it can read commands and reports, check roles and mirror member lists. It does not keep a general archive of server messages; we store the data those commands and reports create. The dashboard uses Discord identify and guilds scopes only; Discord sign-in also gives us your Discord identity and server list, and Supabase Auth keeps the session that keeps you signed in.',
+      '3. Payments: USD checkout is handled by Paddle and INR checkout by Cashfree. We do not store card, bank or UPI details on our servers; we keep provider order and customer IDs, amount, currency, status and timestamps.',
+      '4. Where it lives: the database and sign-in run on Supabase; the dashboard is hosted on Forkrail and the bot on Wispbyte. Discord, Paddle and Cashfree process the data needed for login, bot actions and payments. We do not sell your data.',
+      '5. Retention and choices: when the bot is removed from a server, its member rows are removed and the server data is deleted, except that a currently paid server\'s row and history may be kept so access can be restored if the bot is re-added. Payment and coupon records are kept while needed for billing and refunds. Sign-in uses Supabase session cookies; theme and sidebar preferences stay in your browser. Email us to ask for access, correction or deletion; we may need to keep billing records.',
     ],
   },
 ]
@@ -71,7 +72,7 @@ export default function LegalPage() {
         </div>
 
         <header className="mt-8 border-b border-white/[0.14] pb-8">
-          <p className="mono-label text-slate-500">Legal / November 2026</p>
+          <p className="mono-label text-slate-500">Legal / December 2026</p>
           <h1 className="display display-tight mt-3 text-[clamp(2.1rem,5vw,3.4rem)] text-slate-50">
             Legal and policies
           </h1>

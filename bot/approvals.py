@@ -494,7 +494,7 @@ def expire_pending(now=None):
 
 
 async def decide_change(change_id, decider, decision, guild=None, now=None):
-    """Accept/reject one request under the owner-only, 48 h state machine.
+    """Accept/reject one request under the owner/creator, 48 h state machine.
 
     Returns {"ok", "status", "message", "row"}; status is one of
     "decided", "missing", "already", "expired", "denied".

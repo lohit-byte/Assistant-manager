@@ -319,8 +319,8 @@ export function RedeemCouponCard() {
         </form>
         {message ? <Alert tone={message.tone}>{message.text}</Alert> : null}
         <p className="text-[11.5px] leading-4 text-slate-500">
-          One use per Discord user, and never more than 3 gifted months in a year. A coupon cannot be
-          added on top of an active paid pass.
+          One use per Discord user per coupon, and never more than 3 gifted months in any rolling
+          365 days. A coupon cannot be added on top of an active paid pass.
         </p>
       </CardBody>
     </Card>

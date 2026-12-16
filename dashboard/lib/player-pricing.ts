@@ -26,7 +26,6 @@ export const PLAYER_PLANS: Record<PlayerPlanKey, PlayerPlan> = {
     cadence: 'year',
     description: 'The same personal alerts for a full year at the best rate.',
     prices: { USD: 14.99, INR: 699 },
-    badge: 'Save 37%',
   },
 }
 

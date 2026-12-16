@@ -22,7 +22,7 @@ import { SessionExpiredError, type MyGuild } from '@/lib/guild-access'
 import { BOT_INVITE_URL, DISCORD_GUILD_ICON, PLAN_META, SUPPORT_EMAIL, botInviteUrl } from '@/lib/constants'
 import { Wordmark } from '@/components/brand'
 import { getGuildsByIds, isAliasMember, listCaptainTeams } from '@/lib/data'
-import { toDate } from '@/lib/format'
+import { isGuildActive, toDate } from '@/lib/format'
 import { useTheme } from '@/lib/theme'
 import type { Guild } from '@/lib/types'
 import { DataToolbar } from '@/components/data-table'
@@ -40,7 +40,7 @@ import {
 interface GuildCard {
   guild: MyGuild
   row: Guild | null
-  /** Alias member of a premium server: dashboard opens in read-only mode. */
+  /** Alias member of an active server (trial or paid): dashboard opens in read-only mode. */
   readOnly: boolean
   /** The viewer captains at least one team here: dashboard opens with team-scoped write. */
   captain: boolean
@@ -130,8 +130,8 @@ export default function ServerPicker() {
       // servers must show up even when the viewer cannot manage the server.
       const captainGuildIds = new Set(captainTeams.map((team) => String(team.guild_id)))
 
-      // Managers see their servers. A premium server's alias members also see it,
-      // read-only — same rule as the guild dashboard itself.
+      // Managers see their servers. Alias members of an active server (trial or
+      // paid) also see it, read-only — same rule as the guild dashboard itself.
       const visible: GuildCard[] = []
       for (const card of resolved) {
         if (card.guild.is_staff) {
@@ -142,7 +142,7 @@ export default function ServerPicker() {
           visible.push({ ...card, readOnly: false, captain: true })
           continue
         }
-        if (!discordId || card.row?.premium_status !== 'premium') continue
+        if (!discordId || !card.row || !isGuildActive(card.row)) continue
         if (await isAliasMember(supabase, card.guild.id, discordId)) {
           visible.push({ ...card, readOnly: true, captain: false })
         }

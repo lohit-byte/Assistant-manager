@@ -90,10 +90,10 @@ TOPICS = (
 
 def build_overview(is_staff):
     e = _embed(
-        "📖 Assistant Manager",
+        "📖 Legends Assistant",
         discord.Color.blurple(),
         "One page per command group. Open one with `!help <topic>`.\n"
-        "Staff = the server owner plus anyone the owner appoints on the dashboard "
+        "Staff = the server owner plus anyone the owner or creator appoints on the dashboard "
         "(Server setup → Staff, tier + features). Captains act on their own team only.",
     )
     e.add_field(
@@ -159,7 +159,7 @@ def build_topic(topic, is_staff):
             "🛡️ War",
             discord.Color.blue(),
             "Report in your own team's war channel.\n"
-            "War clock: 48h defence → 24h attack → 0h.",
+            "A war runs 48 hours: 24 hours of defence, then 24 hours of attack.",
         )
         e.add_field(
             name="Report attacks",
@@ -194,7 +194,7 @@ def build_topic(topic, is_staff):
             e.add_field(
                 name="Staff",
                 value=(
-                    "`!war defence ends <time>` · `!war attack ends <time>`\n"
+                    "`!war defence ends <time>` · `!war attack ends <time>` (time left in the phase, max 24h)\n"
                     "`!war missing add|remove <name>`\n"
                     "`!war absent list|add|remove`\n"
                     "`!war set attacks <1-6>` · `!war set exempt on|off`\n"
@@ -226,13 +226,19 @@ def build_topic(topic, is_staff):
             e.add_field(
                 name="Staff",
                 value=(
+                    "`!maze stop` — alerts off for this server\n"
+                    "`!maze ping 20%` — manual discount ping\n"
+                    "`!maze set ping here|everyone|role @role|none`"
+                ),
+                inline=False,
+            )
+            e.add_field(
+                name="Platform operator only",
+                value=(
                     "`!maze start 7d 6d12h` — paste the in-game countdown\n"
                     "`!maze start 7d 05/11` — set the start date\n"
-                    "`!maze stop` — alerts off\n"
-                    "`!maze ping 20%` — manual discount ping\n"
-                    "`!maze set ping here|everyone|role @role|none`\n"
                     "`!maze windows set 0-5:50 5-13:20` · `!maze windows reset`\n"
-                    "`!maze cal list|add|rm` — shared calendar (owner)"
+                    "`!maze cal list|add|rm` — shared calendar"
                 ),
                 inline=False,
             )
@@ -321,7 +327,7 @@ def build_topic(topic, is_staff):
                     "`!alias sync` — import team players; refuses if no team role/roster is set\n"
                     "`!alias sync @TeamRole` — import every member with that role; "
                     "add several roles or users to import more than one team at once "
-                    "(e.g. `!alias sync @FBW @LC`). Every sync first lists the new "
+                    "(e.g. `!alias sync @FBW @LC`). A manual sync first lists the new "
                     "aliases and saves nothing until you press ✅ Confirm\n"
                     "`!alias sync all` — deliberately import every member\n"
                     "`!alias prune` — remove departed and non-player aliases\n"
@@ -362,7 +368,7 @@ def build_topic(topic, is_staff):
         else:
             e.description += (
                 "\nStaff with the Aliases feature manage aliases; bulk removal "
-                "waits for the owner's approval. The owner appoints staff on the "
+                "waits for the owner's approval. The owner or creator appoints staff on the "
                 "dashboard: Server setup → Staff."
             )
         return e
@@ -389,7 +395,7 @@ def build_topic(topic, is_staff):
         e = _embed(
             "🪪 IDs & Roles",
             discord.Color.teal(),
-            "Staff only: the server owner and staff appointed by the owner on the dashboard.",
+            "Staff only: the server owner and staff appointed by the owner or creator on the dashboard.",
         )
         if is_staff:
             e.add_field(

@@ -10,7 +10,7 @@
  *   creator  - Discord ids in CREATOR_DISCORD_IDS (server-side env). Owner-level
  *              everywhere, never listed in any staff UI.
  *   owner    - the Discord server owner (guilds.owner_discord_id, truth Discord).
- *   staff    - appointed by the owner with a tier and feature checkboxes.
+ *   staff    - appointed by the owner or creator with a tier and feature checkboxes.
  *   captain  - a team captain slot; that team only (unchanged, team-scoped).
  *   member   - has an alias; read-only dashboard.
  *
@@ -171,7 +171,7 @@ export function buildGuildAccess(input: GuildAccessInput): GuildAccess {
   const granted = normalizeFeatureList(input.staffFeatures ?? [])
   // Owner and creator always hold every feature. The Discord Administrator /
   // Manage Server safety net also grants every feature to anyone who is NOT
-  // appointed: once the owner appoints a person, the ticked features are the
+  // appointed: once the owner or creator appoints a person, the ticked features are the
   // deliberate grant and they take precedence (the UI seeds the approved
   // per-tier defaults, but the owner may untick one). guild_members.is_staff
   // mirrors appointees too, so it MUST NOT be treated as Discord-manage on its

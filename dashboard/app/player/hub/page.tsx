@@ -660,7 +660,9 @@ export default function PlayerHubPage() {
                     items={[
                       'No card needed',
                       activePass
-                        ? `Cancel any time before ${formatDate(activePass.expires_at)}`
+                        ? activePass.source === 'paddle'
+                          ? `Cancel any time before ${formatDate(activePass.expires_at)}`
+                          : `Runs until ${formatDate(activePass.expires_at)}`
                         : `Cancel any time before your ${TRIAL_DAYS}-day trial ends`,
                       'Plans are kept when a pass pauses',
                     ]}
@@ -880,15 +882,23 @@ export default function PlayerHubPage() {
                     <p className="mt-1 text-[12.5px] leading-5 text-slate-400">
                       {isTrialPass(activePass)
                         ? `Free until ${formatDate(activePass.expires_at)} · ${trialLeft ?? 0} days left — no card, no automatic charge.`
-                        : `Active until ${formatDate(activePass.expires_at)} · ${
-                            activePass.kind === 'player_yearly' ? 'yearly' : 'monthly'
-                          } renewal`}
+                        : activePass.source === 'cashfree'
+                          ? `Active until ${formatDate(activePass.expires_at)} · one-time payment`
+                          : activePass.source === 'paddle'
+                            ? `Active until ${formatDate(activePass.expires_at)} · ${
+                                activePass.kind === 'player_yearly' ? 'yearly' : 'monthly'
+                              } subscription, renews automatically`
+                            : `Active until ${formatDate(activePass.expires_at)}`}
                     </p>
                   </div>
                   <p className="max-w-[36ch] text-[11.5px] leading-4 text-slate-500">
                     {isTrialPass(activePass)
                       ? 'Keep it after the trial with a paid Player Pass.'
-                      : 'Manage or cancel from the Paddle receipt email. Access lasts to the end of the paid period.'}
+                      : activePass.source === 'cashfree'
+                        ? 'Paid once through Cashfree. It does not auto-renew; buy a new pass here when it ends.'
+                        : activePass.source === 'paddle'
+                          ? 'Manage or cancel from the Paddle receipt email. Access lasts to the end of the paid period.'
+                          : 'Access lasts to the end of the paid period.'}
                   </p>
                 </div>
               ) : (

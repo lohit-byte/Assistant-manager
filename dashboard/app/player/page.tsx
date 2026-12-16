@@ -250,7 +250,7 @@ export default async function PlayerLandingPage() {
                 },
                 {
                   label: 'One channel',
-                  detail: 'One DM channel and one renewal date for both products',
+                  detail: 'One DM channel and one end date for both alert streams',
                 },
               ]}
             />

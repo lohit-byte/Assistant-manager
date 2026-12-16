@@ -169,8 +169,9 @@ def set_guild_display(guild_id: int, name: str | None, icon: str | None,
 #   * creator  - Discord ids in CREATOR_DISCORD_IDS (falls back to DEVELOPER_IDS /
 #                DEVELOPER_ID). Owner-level everywhere they are a member.
 #   * owner    - the Discord server owner (guild.owner_id).
-#   * staff    - a guild_staff row appointed by the owner, with feature checkboxes.
-#   * safety net - Discord Administrator / Manage Server always count as staff.
+#   * staff    - a guild_staff row appointed by the owner or creator, with feature checkboxes.
+#   * safety net - Discord Administrator / Manage Server count as staff unless appointed
+#                  (then the ticked features win).
 # The old leader/co-lead/staff role-id model is gone: role ids are never read.
 # ---------------------------------------------------------------------------
 

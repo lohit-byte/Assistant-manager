@@ -87,7 +87,7 @@ export function WarTimerPreview() {
         <p className="mono-label">Team war · sample</p>
         <span className={styles.status}>
           <span className="live-dot" aria-hidden />
-          Live
+          Sample
         </span>
       </div>
 

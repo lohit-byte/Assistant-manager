@@ -1555,7 +1555,7 @@ function WarContent() {
 
   const tabs = [
     { id: 'attendance', label: 'Attendance', count: attendance.rows.length },
-    ...(canManage ? [{ id: 'ratings', label: 'Ratings', count: rankedRatings.length }] : []),
+    { id: 'ratings', label: 'Ratings', count: rankedRatings.length },
     { id: 'warnings', label: 'Warnings', count: warnings.length },
     ...(canManage ? [{ id: 'log', label: 'Log', count: warLogs.length }] : []),
   ]
@@ -2071,7 +2071,7 @@ function WarContent() {
                     </div>
                   ) : null}
 
-                  {activeTab === 'ratings' && canManage ? (
+                  {activeTab === 'ratings' ? (
                     <div role="tabpanel" aria-label="Ratings">
                       <Card>
                         <CardHeader

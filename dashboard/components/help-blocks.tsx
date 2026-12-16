@@ -40,6 +40,7 @@ const AUDIENCE_COPY = {
   everyone: 'everyone',
   staff: 'server staff',
   captain: 'team staff',
+  operator: 'platform operator',
 } as const
 
 export function HelpBlockView({ block }: { block: HelpBlock }) {

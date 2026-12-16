@@ -50,7 +50,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'Sign in with Discord. The landing page has two doors. `Server login` checks your access and opens the server dashboard if you are the owner or appointed staff; otherwise it takes you to the Player Hub. `Player login` goes straight to the Player Hub.',
+            text: 'Sign in with Discord. The landing page has two sign-in paths: the Individual Pass card\'s trial button opens `/player`, where the trial starts; **Sign in** and the Team/Alliance trial buttons open the server chooser (`/choose`). The server owner and appointed staff choose Server dashboard or Player Hub; everyone else goes to the Player Hub.',
           },
         ],
       },
@@ -65,7 +65,7 @@ export const HELP_GUIDES: HelpGuide[] = [
               'Add the Maze channel and the Absence channel.',
               'Create an alias for each player, then add players to a team.',
               'Appoint server staff under `Server setup` → `Staff`: pick an alias, a tier and the features. Run `!alias sync` in Discord first if the alias list is empty.',
-              'Post `!war defence ends 48h` in the team war channel when a war starts.',
+              'Post `!war defence ends 24h` in the team war channel when a war starts.',
             ],
           },
           {
@@ -141,7 +141,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'In the Discord Developer Portal, enable both privileged intents. `Message Content` is needed to read `!commands` and `attacks done`. `Server Members` is needed for staff and captain role checks, `!ids members` and `!roles`. These are set once on the bot application, not per server.',
+            text: 'In the Discord Developer Portal, enable both privileged intents. `Message Content` is needed to read all `!` commands (for example `!help`) and bare text such as `attacks done`. `Server Members` is needed for staff and captain role checks, `!ids members` and `!roles`. These are set once on the bot application, not per server.',
           },
         ],
       },
@@ -236,11 +236,11 @@ export const HELP_GUIDES: HelpGuide[] = [
         ],
       },
       {
-        heading: '3. Mention Everyone only matters for @everyone and @here',
+        heading: '3. Mention Everyone lets @everyone, @here and role mentions notify',
         blocks: [
           {
             kind: 'text',
-            text: '`Mention Everyone` matters only for `@everyone` and `@here`. Without it the message still posts; only the mass mention is not delivered. Role pings and alias lists do not need it.',
+            text: '`Mention Everyone` is what lets `@everyone`, `@here` and role mentions actually notify. Without it the message still posts, but those mentions do not deliver; user mentions and alias lists still work. Keep it enabled.',
           },
         ],
       },
@@ -392,7 +392,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'A war runs 48 hours: 24 defence, then 24 attack. Staff start with `!war defence ends 48h`. If tracking starts mid-war, pass the time left, for example `!war defence ends 30h`. Write time as `48h` or `1h30m`.',
+            text: 'A war runs 48 hours: 24 defence, then 24 attack. Staff start with `!war defence ends 24h` (or the time left, e.g. `!war defence ends 12h`). If tracking starts mid-war, pass the time left in the current phase, e.g. `!war attack ends 20h`. A phase cannot exceed 24 hours; write time as `24h` or `1h30m`.',
           },
         ],
       },
@@ -660,7 +660,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'The Maze page is the main control. Enter the in-game countdown once and the page builds the schedule. Staff can also set it from Discord with `!maze start 7d 6d21h47m` or a date such as `!maze start 7d 05/11`. `!maze status` shows the live event and the next windows, and `!maze stop` turns the server alerts off.',
+            text: 'The shared calendar and discount ladder are platform-operator owned. The Maze page shows the live event and builds each server\'s schedule; platform operators set or correct the shared start from its shared-calendar controls or with `!maze start 7d 6d21h47m` or a date such as `!maze start 7d 05/11`. Server staff still use `!maze status`, `!maze ping` and `!maze set ping` for their own server, and `!maze stop` turns its alerts off.',
           },
         ],
       },
@@ -693,7 +693,7 @@ export const HELP_GUIDES: HelpGuide[] = [
             kind: 'commands',
             items: [
               { syntax: '!maze status', description: 'Live event, next windows and your alert setting.' },
-              { syntax: '!maze start 7d <countdown|date>', description: 'Set the shared maze start.', audience: 'staff' },
+              { syntax: '!maze start 7d <countdown|date>', description: 'Platform operators only: set the shared maze start.', audience: 'operator' },
               { syntax: '!maze stop', description: 'Turn server maze alerts off.', audience: 'staff' },
               { syntax: '!maze ping [percent]', description: 'Send a discount ping now.', audience: 'staff' },
               { syntax: '!maze alerts here|dm|off', description: 'Set your own server alert mode.' },
@@ -712,7 +712,7 @@ export const HELP_GUIDES: HelpGuide[] = [
     title: 'Player Pass: trial, price and DM commands',
     category: 'player-pass',
     summary:
-      'The Player Pass is a personal subscription for maze and island alerts. It works in DMs, needs no server and starts with a 14-day free trial.',
+      'The Player Pass is a personal pass for maze and island alerts. It works in DMs, needs no server and starts with a 14-day free trial.',
     keywords: ['player pass', 'trial', 'subscription', 'dm', 'alerts', 'price'],
     sections: [
       {
@@ -720,7 +720,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'The Player Pass is a personal subscription. It does not need a server or an admin. It sends two kinds of DM: maze discount windows and Progressive Islands claim and collect pings. Both arrive in your local time.',
+            text: 'The Player Pass is a personal pass. It does not need a server or an admin. It sends two kinds of DM: maze discount windows and Progressive Islands claim and collect pings. Both arrive in your local time.',
           },
         ],
       },
@@ -729,7 +729,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'The trial lasts 14 days and gives full access. It needs no card and does not auto-charge. Start it once from `/player`. Each Discord account gets one trial.',
+            text: 'The trial lasts 14 days and gives full access. It needs no card and does not auto-charge. Start it with **Start my free trial** on `/player`; it also starts automatically on your first Player Hub visit. Each Discord account gets one trial.',
           },
           {
             kind: 'text',
@@ -863,7 +863,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'The `Aliases` page is the main editor. Add an alias, rename one, claim an unclaimed alias for a Discord user, or remove aliases. A rename moves live war counts and lists to the new name. `!alias sync` imports server members who are war players — anyone holding a team role, on a team roster or a captain; visitors and staff-only accounts are skipped. If no team role, roster or captain is configured it refuses instead of importing everyone; use `!alias sync @role` / `@user` for an exact pick, or `!alias sync all` to deliberately import every member. `!alias list` flags aliases whose Discord member has left the server, `!alias prune` removes aliases of departed members and non-players, and `!alias prune @role` removes exactly the aliases of that role (the quick way to drop visitor aliases from an older import). Bulk removal (`!alias prune`) by staff or team leads is sent to the server owner for approval; the owner and creator apply it directly.',
+            text: 'The `Aliases` page is the main editor. Add an alias, rename one, claim an unclaimed alias for a Discord user, or remove aliases. A rename moves live war counts and lists to the new name. `!alias sync` imports server members who are war players — anyone holding a team role, on a team roster or a captain; visitors and staff-only accounts are skipped. If no team role, roster or captain is configured it refuses instead of importing everyone; use `!alias sync @role` / `@user` for an exact pick, or `!alias sync all` to deliberately import every member. `!alias list` flags aliases whose Discord member has left the server, `!alias prune` removes aliases of departed members and non-players, and `!alias prune @role` removes exactly the aliases of that role (the quick way to drop visitor aliases from an older import). Bulk removal (`!alias prune`) by staff or team leads is sent to the server owner for approval; the owner and creator apply it directly. A manual `!alias sync` is two-step: it lists the aliases it would add and writes nothing until staff press Confirm. Separately, an automatic pass runs on member/role events and every ~2 minutes: it adds aliases for team players who have none and removes aliases of members who left or are no longer players. Manually deleting an active team player\'s alias is undone by that pass; remove them from the team/roster first.',
           },
           {
             kind: 'text',
@@ -937,7 +937,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'The Discord server owner has every feature on that server, and so do members with Discord `Administrator` or `Manage Server` and the creator ids in `CREATOR_DISCORD_IDS` — nothing to configure for them. For everyone else, the owner appoints server staff here: pick a member from the alias list, choose a tier and tick the features that person may use. Defaults: Admin = every feature; Helper = War, Race, Maze and Aliases; Staff = War and Race. The owner can tick or untick any feature per person. Appointees are listed with their features, and editing or removing an appointment is owner-only. The creator tier never appears here or anywhere in Server setup.',
+            text: 'The Discord server owner has every feature on that server, and so do the creator ids in `CREATOR_DISCORD_IDS`. Members with Discord `Administrator` or `Manage Server` get every feature unless they are appointed; once the owner or creator appoints someone, the ticked features are the grant and take precedence over Discord permissions. For everyone else, the owner or creator appoints server staff here: pick a member from the alias list, choose a tier and tick the features that person may use. Defaults: Admin = every feature; Helper = War, Race, Maze and Aliases; Staff = War and Race. The owner or creator can tick or untick any feature per person. Appointees are listed with their features, and editing or removing an appointment is owner/creator-only. The creator tier never appears here or anywhere in Server setup.',
           },
           {
             kind: 'list',
@@ -984,7 +984,7 @@ export const HELP_GUIDES: HelpGuide[] = [
               'Change or cancel the server plan.',
               'Change server or team channels.',
               'A mass team action (bulk roster add or remove).',
-              'Remove a server staff appointment — owner-only, so it is never queued.',
+              'Remove a server staff appointment — owner/creator-only, so it is never queued.',
             ],
           },
         ],
@@ -1035,7 +1035,7 @@ export const HELP_GUIDES: HelpGuide[] = [
     title: 'Staff appointments and feature checkboxes',
     category: 'permissions',
     summary:
-      'How the owner appoints server staff from the alias list, what each tier ticks by default, and what the creator and owner layers can do.',
+      'How the owner or creator appoints server staff from the alias list, what each tier ticks by default, and what the creator and owner layers can do.',
     keywords: ['staff', 'appointments', 'permissions', 'feature checkboxes', 'owner', 'creator'],
     sections: [
       {
@@ -1046,9 +1046,9 @@ export const HELP_GUIDES: HelpGuide[] = [
             items: [
               'Creator: Discord ids in `CREATOR_DISCORD_IDS` on the bot host and on Forkrail. Owner-level on every server where they are a member, and never shown in Server setup or any staff list.',
               'Owner: the Discord server owner, mirrored to the database automatically, including after an ownership transfer. Every feature on that server: billing, teams, appointments, channels.',
-              'Discord Administrator / Manage Server: every feature, because Discord already grants management rights.',
-              'Server staff: appointed by the owner with a tier and feature checkboxes. Only the ticked features work.',
-              'Team lead / co-lead / helper: the 5 captain slots per team are labelled Lead / Co-lead / Helper (1 / 3 / 1), assigned by the owner on the team editor. Team only: war board, attacks, missing and absent, race board, roster.',
+              'Discord Administrator / Manage Server: every feature unless they are an appointed staff member; an appointment\'s ticked features then win.',
+              'Server staff: appointed by the owner or creator with a tier and feature checkboxes. Only the ticked features work.',
+              'Team lead / co-lead / helper: the 5 captain slots per team are labelled Lead / Co-lead / Helper (1 / 3 / 1), assigned on the team editor by the owner, creator, or staff with the Teams/Server setup feature. Team only: war board, attacks, missing and absent, race board, roster.',
               'Member: anyone with an alias. Read-only dashboard.',
             ],
           },
@@ -1066,7 +1066,7 @@ export const HELP_GUIDES: HelpGuide[] = [
             ordered: true,
             items: [
               'Run `!alias sync` in Discord if the server has no aliases yet: appointments are picked from the alias list.',
-              'Open `Manage` then `Server setup` and find the `Staff` block. Only the owner can change it.',
+              'Open `Manage` then `Server setup` and find the `Staff` block. Only the owner or creator can change it.',
               'Pick the member by alias, choose `Admin`, `Helper` or `Staff`, and tick the features. Defaults: Admin = all; Helper = War, Race, Maze and Aliases; Staff = War and Race.',
               'Save. The appointee is listed with their features and can use those features on the dashboard and in the bot.',
             ],
@@ -1075,7 +1075,7 @@ export const HELP_GUIDES: HelpGuide[] = [
             kind: 'note',
             tone: 'info',
             title: 'Editing and removing',
-            text: 'The owner can change a tier or feature ticks at any time, or remove the appointment. Staff cannot appoint themselves or each other.',
+            text: 'The owner or creator can change a tier or feature ticks at any time, or remove the appointment. Staff cannot appoint themselves or each other.',
           },
         ],
       },
@@ -1117,7 +1117,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'The Discord server owner and the creator ids in `CREATOR_DISCORD_IDS` apply sensitive actions directly. Everyone else — appointed staff and team leads — is queued. Discord `Administrator` / `Manage Server` is **not** a bypass: it grants full feature access, but sensitive actions still wait for the owner.',
+            text: 'The Discord server owner and the creator ids in `CREATOR_DISCORD_IDS` apply sensitive actions directly. Everyone else — appointed staff and team leads — is queued. Discord `Administrator` / `Manage Server` is **not** a bypass: it grants full feature access unless the holder is appointed (then the ticked features win), but sensitive actions still wait for the owner.',
           },
         ],
       },
@@ -1138,7 +1138,7 @@ export const HELP_GUIDES: HelpGuide[] = [
           },
           {
             kind: 'text',
-            text: 'Removing a server staff appointment is owner-only, so it never enters the queue.',
+            text: 'Removing a server staff appointment is owner/creator-only, so it never enters the queue.',
           },
         ],
       },
@@ -1206,7 +1206,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'The War page has the current war clock and live board. The tabs are Attendance, Ratings, Warnings and Log. Attendance is visible to members. Ratings and Log need the `War` feature. Warnings holds the persistent warning list and the `Issue warning` action. `Reset attacks` on an attendance row is a sensitive action: staff and team leads queue it for the owner first.',
+            text: 'The War page has the current war clock and live board. The tabs are Attendance, Ratings, Warnings and Log. Attendance and Ratings are visible to members; the raw Log needs the `War` feature. Warnings holds the persistent warning list and the `Issue warning` action. `Reset attacks` on an attendance row is a sensitive action: staff and team leads queue it for the owner first.',
           },
         ],
       },
@@ -1215,7 +1215,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'The Race page shows the node, the DYP target, OFA and JE state, and the player list with ping actions. The Maze page holds the shared maze schedule, the start countdown, the discount ladder, the calendar and the ping controls.',
+            text: 'The Race page shows the node, the DYP target, OFA and JE state, and the player list with ping actions. The Maze page holds the shared maze schedule, start countdown, discount ladder and calendar (platform-operator controls), plus each server\'s ping controls.',
           },
         ],
       },
@@ -1271,7 +1271,7 @@ export const HELP_GUIDES: HelpGuide[] = [
             items: [
               'Team: USD $3.99 per month or $34 per year. INR ₹299 per month or ₹2,499 per year. One tracked team.',
               'Alliance: USD $5.99 per month or $49 per year. INR ₹449 per month or ₹3,499 per year. Unlimited teams.',
-              'Both plans unlock every feature. They differ only in how many teams and channels the server can track.',
+              'Both plans unlock every server feature. They differ only in how many teams the server can track (Team = 1, Alliance = unlimited); each team has its own war channel, while the maze and absence channels are one per server.',
             ],
           },
         ],
@@ -1325,7 +1325,7 @@ export const HELP_GUIDES: HelpGuide[] = [
     title: 'Signing in, access and read-only mode',
     category: 'dashboard',
     summary:
-      'Sign in with Discord, and the dashboard works out what you can change. This guide covers the two login doors, the read-only and view-only banners, and session recovery.',
+      'Sign in with Discord, and the dashboard works out what you can change. This guide covers the two sign-in paths, the read-only and view-only banners, and session recovery.',
     keywords: ['login', 'sign in', 'access', 'read only', 'view only', 'account'],
     sections: [
       {
@@ -1333,7 +1333,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'Sign in with Discord. The landing page has two doors. `Player login` goes straight to the Player Hub. `Server login` checks your access: the owner and appointed staff see a chooser for the server dashboard or the Player Hub, and everyone else is taken to the Player Hub.',
+            text: 'Sign in with Discord. On the landing page, the Individual Pass card\'s trial button opens `/player`, where the trial starts. **Sign in** and the Team/Alliance trial buttons sign in for a server and open the chooser: the owner and appointed staff can choose Server dashboard or Player Hub; everyone else goes to the Player Hub.',
           },
         ],
       },
@@ -1342,7 +1342,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'Access adds up in layers. The creator (Discord ids in `CREATOR_DISCORD_IDS`) is owner-level on every server where they are a member and is never listed in Server setup. The Discord server owner has every feature on that server, and ownership transfers are picked up automatically. Members with Discord `Administrator` or `Manage Server` also get every feature, because Discord already grants them management rights. The owner appoints server staff under `Server setup` → `Staff` with a tier and feature checkboxes; each appointee gets only the ticked features. Team leads, co-leads and helpers are captain slots the owner assigns on the team editor; they act on their own team only. A player whose alias is on the server but who is in none of those layers gets a read-only dashboard: data is visible, changes are not. Paying for a plan is separate: it activates premium and never grants staff rights.',
+            text: 'Access adds up in layers. The creator (Discord ids in `CREATOR_DISCORD_IDS`) is owner-level on every server where they are a member and is never listed in Server setup. The Discord server owner has every feature on that server, and ownership transfers are picked up automatically. Members with Discord `Administrator` or `Manage Server` get every feature unless they are appointed; once appointed, the ticked features are the grant. The owner or creator appoints server staff under `Server setup` → `Staff` with a tier and feature checkboxes; each appointee gets only the ticked features. Team leads, co-leads and helpers are captain slots the owner assigns on the team editor; they act on their own team only. A player whose alias is on an active server (trial or paid) and who is in none of those layers gets a read-only dashboard: data is visible, changes are not. Paying for a plan is separate: it activates premium and never grants staff rights.',
           },
           {
             kind: 'text',
@@ -1355,15 +1355,15 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'Discord permissions and bot permissions are separate on purpose. A Discord `Administrator` can delete channels, rename the server and move members around — far more than running the bot needs. So do not hand out Discord `Administrator` just so someone can run wars: appoint that person as server staff in `Server setup` instead. They stay a normal Discord member and get only the features the owner ticks — war controls, aliases, maze, teams or server setup, as needed.',
+            text: 'Discord permissions and bot permissions are separate on purpose. A Discord `Administrator` can delete channels, rename the server and move members around — far more than running the bot needs. So do not hand out Discord `Administrator` just so someone can run wars: appoint that person as server staff in `Server setup` instead. They stay a normal Discord member and get only the features the owner or creator ticks — war controls, aliases, maze, teams or server setup, as needed.',
           },
           {
             kind: 'text',
-            text: 'The three tiers are starting points, not ranks: Admin has every feature, Helper has War, Race, Maze and Aliases, Staff has War and Race, and the owner can change any tick afterwards. A new appointment reaches the dashboard on the next request; the bot follows the same owner mirror and staff table, so allow about a minute before the appointee can run the matching bot commands.',
+            text: 'The three tiers are starting points, not ranks: Admin has every feature, Helper has War, Race, Maze and Aliases, Staff has War and Race, and the owner or creator can change any tick afterwards. A new appointment reaches the dashboard on the next request; the bot follows the same owner mirror and staff table, so allow about a minute before the appointee can run the matching bot commands.',
           },
           {
             kind: 'text',
-            text: 'Captains are the team-scoped layer: five slots per team labelled Lead / Co-lead / Helper (1 / 3 / 1 — fill only what you use). A captain can start and stop the war board, set attack counts, edit the missing and excused lists and open their team\'s race board, from the bot and the dashboard. A captain cannot open `Server setup`, manage aliases or maze, change billing, or act in another team\'s channel. The owner assigns captains on the team editor.',
+            text: 'Captains are the team-scoped layer: five slots per team labelled Lead / Co-lead / Helper (1 / 3 / 1 — fill only what you use). A captain can start and stop the war board, set attack counts, edit the missing and excused lists and open their team\'s race board, from the bot and the dashboard. A captain cannot open `Server setup`, manage aliases or maze, change billing, or act in another team\'s channel. The owner, creator, or staff with the Teams or Server setup feature assign captains on the team editor.',
           },
         ],
       },
@@ -1474,7 +1474,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'Support can fix dashboard and bot problems, review a payment and claim a subscription manually, and grant or revoke a Player Pass for support or a competition. Support cannot see in-game attacks; the bot only records what players report, so an attack problem is a report problem, not a missing database row.',
+            text: 'Support can fix dashboard and bot problems, review a payment and activate a paid plan manually, and grant or revoke a Player Pass for support or a competition. Support cannot see in-game attacks; the bot only records what players report, so an attack problem is a report problem, not a missing database row.',
           },
         ],
       },

@@ -7,7 +7,7 @@ import './globals.css'
 export const metadata: Metadata = {
   metadataBase: new URL(site.url),
   title: {
-    default: 'Legends Assistant | War and maze tracking for Monster Legends teams',
+    default: 'Legends Assistant | Monster Legends Team War tracker',
     template: '%s | Legends Assistant',
   },
   description: site.description,
@@ -15,14 +15,14 @@ export const metadata: Metadata = {
   openGraph: {
     type: 'website',
     siteName: site.name,
-    title: 'Legends Assistant | Wars and mazes without spreadsheets',
+    title: 'Legends Assistant | Team War tracking without spreadsheets',
     description: site.description,
     url: '/',
-    images: [{ url: '/og.png', width: 1200, height: 630, alt: 'Legends Assistant war board' }],
+    images: [{ url: '/og.png', width: 1200, height: 630, alt: 'Legends Assistant Team War board' }],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Legends Assistant | Wars and mazes without spreadsheets',
+    title: 'Legends Assistant | Team War tracking without spreadsheets',
     description: site.description,
     images: ['/og.png'],
   },
@@ -48,14 +48,16 @@ const jsonLd = {
   '@type': 'WebApplication',
   name: site.name,
   url: site.url,
-  applicationCategory: 'GameApplication',
-  operatingSystem: 'Web',
+  applicationCategory: 'UtilitiesApplication',
+  operatingSystem: 'Web, Discord',
   description: site.description,
   offers: {
-    '@type': 'Offer',
-    price: '0',
+    '@type': 'AggregateOffer',
+    lowPrice: '1.99',
+    highPrice: '49',
     priceCurrency: 'USD',
-    description: '14-day free trial, no card required.',
+    description:
+      'Player Pass starts at $1.99/month; server plans start at $3.99/month. 14-day free trial, no card required.',
   },
 }
 

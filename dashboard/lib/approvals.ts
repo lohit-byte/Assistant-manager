@@ -192,7 +192,7 @@ function teamIdOf(value: unknown): number | null {
 /**
  * Which harmful actions a NON-owner may request. The route enforces this on
  * insert; the bot re-checks the payload before applying it. Owner/creator never
- * request (their UI applies directly) and `remove_staff` is owner-only.
+ * request (their UI applies directly) and `remove_staff` is owner/creator-only.
  *
  * Team scope: delete_team / roster_wipe / team_mass need the Teams feature OR a
  * captaincy of that team; reset_war_attacks needs the War feature OR a
