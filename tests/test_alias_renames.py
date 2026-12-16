@@ -241,3 +241,30 @@ def test_reconcile_reports_rename_conflicts_with_add_conflicts():
     )
     assert plan["rename"] == []
     assert plan["conflicts"] == [{"discord_id": 1, "display_name": "bob"}]
+
+
+def test_staff_managed_alias_of_a_departed_member_is_kept_and_reserves_its_name():
+    plan = plan_alias_reconcile(
+        [_row(9, "alice", managed_by="staff")],
+        [_member(1, "Alice")],
+        {1},
+    )
+
+    assert plan["remove"] == []
+    assert plan["rename"] == []
+    # The pinned name still belongs to member 9, so the newcomer cannot take it.
+    assert plan["add"] == []
+    assert plan["conflicts"] == [{"discord_id": 1, "display_name": "alice"}]
+
+
+def test_staff_managed_alias_of_a_non_player_member_is_not_removed():
+    plan = plan_alias_reconcile(
+        [_row(4, "visitor", managed_by="staff")],
+        [_member(1, "Sam"), _member(4, "Visitor", role_ids=())],
+        {1},
+    )
+
+    assert plan["remove"] == []
+    assert plan["rename"] == []
+    assert plan["add"] == [{"discord_id": 1, "alias_name": "sam"}]
+    assert plan["conflicts"] == []

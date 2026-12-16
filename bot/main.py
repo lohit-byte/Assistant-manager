@@ -498,19 +498,46 @@ async def _run_alias_sync(guild, notices=None) -> None:
         if renamed:
             print(f"🏷️ Auto alias sync {guild.id}: renamed "
                   f"{len(renamed)} alias(es)")
+        removed_entries = result.get("removed_entries")
+        if removed_entries is None:
+            # Older result shape (or a stubbed call): all planned removals count.
+            removed_entries = removed if result.get("removed_count") else []
+
+        def _member_ids(entries):
+            ids = set()
+            for entry in entries or []:
+                try:
+                    ids.add(int(entry.get("discord_id")))
+                except (AttributeError, TypeError, ValueError):
+                    continue
+            return ids
+
+        planned_ids = _member_ids(removed)
+        applied_ids = _member_ids(removed_entries)
+        failed_ids = planned_ids - applied_ids
         if notices is None:
             queued = _alias_notices.get(guild.id, [])
-            del queued[:len(pending)]
+            # Keep only notices whose removal was planned but did not apply; the
+            # next sweep retries them. Applied removals are announced now, and a
+            # stale notice with no matching removal is dropped.
+            kept_pending = []
+            for notice in pending:
+                try:
+                    notice_id = int(notice["discord_id"])
+                except (KeyError, TypeError, ValueError):
+                    notice_id = None
+                if notice_id in failed_ids:
+                    kept_pending.append(notice)
+            queued[:len(pending)] = kept_pending
             if not queued:
                 _alias_notices.pop(guild.id, None)
-        removed_applied = removed if result.get("removed_count") else []
-        if not removed_applied and not renamed:
+        if not removed_entries and not renamed:
             return
-        if removed_applied:
+        if removed_entries:
             print(f"🏷️ Auto alias sync {guild.id}: "
-                  f"removed {len(removed)} alias(es)")
+                  f"removed {len(removed_entries)} alias(es)")
         for channel_id, lines in _alias_notice_lines(
-                guild, removed_applied, pending, scope, renamed).items():
+                guild, removed_entries, pending, scope, renamed).items():
             channel = bot.get_channel(channel_id)
             if channel is None:
                 print(f"⚠️ Alias notice channel {channel_id} is not cached; skipped")
@@ -535,16 +562,20 @@ def _schedule_alias_sync(guild, notice=None, delay=ALIAS_EVENT_DELAY) -> None:
         return
 
     async def _runner():
+        before = []
         try:
             await asyncio.sleep(delay)
+            before = list(_alias_notices.get(guild.id, []))
             await _run_alias_sync(guild)
         except Exception as e:
             print(f"❌ Auto alias task failed for {guild.id}: {e}")
         finally:
             _alias_tasks.pop(guild.id, None)
             # A notice queued while this pass was running must not wait for the
-            # next member event or sweep.
-            if _alias_notices.get(guild.id):
+            # next member event or sweep. Notices kept after a failed removal
+            # were already queued before the pass; the 120s sweep retries them.
+            queued = _alias_notices.get(guild.id) or []
+            if any(notice not in before for notice in queued):
                 _schedule_alias_sync(guild, delay=1.0)
 
     try:

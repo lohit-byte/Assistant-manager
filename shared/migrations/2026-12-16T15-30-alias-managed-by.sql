@@ -9,7 +9,7 @@
 --                 username and may rename it during an automatic pass;
 --       'staff' - a staff/admin change (!alias rename, !alias add, or the
 --                 dashboard alias editor) owns it; automatic passes leave it
---                 alone until staff run !alias auto for it.
+--                 alone (no rename, no removal) until staff run !alias auto.
 --     NOT NULL DEFAULT 'auto', so every existing row keeps being auto-managed.
 --
 -- RLS

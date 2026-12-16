@@ -185,15 +185,21 @@ def plan_alias_renames(existing, members, player_ids):
         discord_id = row.get("discord_id")
         value = _safe_int(discord_id) if discord_id is not None else None
         member = member_by_id.get(value) if value is not None else None
+        managed = row.get("managed_by")
+        managed = "auto" if managed is None else str(managed).strip().lower()
+        if managed != "auto":
+            # Staff-managed rows are pinned: automatic passes neither rename nor
+            # remove them, so their name stays reserved even if the member left.
+            if name:
+                static_names.add(name)
+            continue
         if member is None or value not in players:
             # A name-only row, or a row this pass removes: a name-only row keeps
             # its name reserved; a removed row frees its name for other players.
             if value is None and name:
                 static_names.add(name)
             continue
-        managed = row.get("managed_by")
-        managed = "auto" if managed is None else str(managed).strip().lower()
-        if managed != "auto" or member.get("bot"):
+        if member.get("bot"):
             if name:
                 static_names.add(name)
             continue
@@ -366,7 +372,9 @@ def plan_alias_reconcile(existing, members, player_ids):
       in any team of this guild;
     * leave name-only rows alone: they cannot be verified against Discord;
     * rename an auto-managed linked alias when the member's Discord name
-      changed, leaving staff-managed rows untouched.
+      changed;
+    * leave staff-managed rows completely alone: they are neither renamed nor
+      removed, and their name stays reserved, until staff run !alias auto.
 
     Returns {"add": [...], "remove": [...], "rename": [...], "conflicts": [...]}.
     The caller applies the rows; nothing is written here.
@@ -388,6 +396,12 @@ def plan_alias_reconcile(existing, members, player_ids):
             continue
         value = _safe_int(discord_id)
         if value is None:
+            kept.append(row)
+            continue
+        managed = row.get("managed_by")
+        managed = "auto" if managed is None else str(managed).strip().lower()
+        if managed != "auto":
+            # Staff pinned this alias; only staff can remove or hand it back.
             kept.append(row)
             continue
         if value not in present or value not in players:

@@ -891,14 +891,18 @@ def _clean_war_entries(guild_id: int, gone_ids, gone_names) -> None:
             print(f"War cleanup write failed for channel {war.get('channel_id')}: {e}")
 
 
-def delete_aliases(guild_id: int, entries) -> int:
+def delete_aliases(guild_id: int, entries, return_entries: bool = False):
     """Delete exactly these alias rows and clear them from active war lists.
 
     Used by the alias_bulk approval applier: it performs the same maintenance as
     the bot's prune path (alias rows plus active war missing/absent lists), one
     entry at a time so a bad row does not block the rest.
+
+    Returns the number of rows deleted, or with 'return_entries' the rows that
+    actually were deleted (so callers can tell a partial failure apart).
     """
     removed_ids, removed_names, removed = set(), set(), 0
+    removed_entries = []
     for entry in entries or []:
         if not isinstance(entry, dict):
             continue
@@ -923,15 +927,24 @@ def delete_aliases(guild_id: int, entries) -> int:
         rows = res.data or []
         removed += len(rows)
         for row in rows:
-            if row.get("discord_id") is not None:
-                try:
-                    removed_ids.add(int(row["discord_id"]))
-                except (TypeError, ValueError):
-                    pass
-            if row.get("alias_name"):
-                removed_names.add(str(row["alias_name"]).strip().lower())
+            resolved_id = row.get("discord_id")
+            try:
+                resolved_id = int(resolved_id) if resolved_id is not None else None
+            except (TypeError, ValueError):
+                pass
+            if resolved_id is not None:
+                removed_ids.add(resolved_id)
+            alias_name = str(row.get("alias_name") or "").strip().lower()
+            if alias_name:
+                removed_names.add(alias_name)
+                removed_entries.append({
+                    "discord_id": resolved_id,
+                    "alias_name": alias_name,
+                })
     if removed:
         _clean_war_entries(guild_id, removed_ids, removed_names)
+    if return_entries:
+        return removed_entries
     return removed
 
 
@@ -1542,13 +1555,15 @@ def auto_reconcile_aliases(guild_id: int, members, scope,
     deletions are skipped so members of the unreadable signal are not mistaken
     for non-players.
 
-    Returns {"disabled": str|None, "added": [...], "removed": [...],
-    "removed_count": int, "renamed": [...], "conflicts": [...],
-    "players": int}.
+    "removed" is the planned removal list; "removed_entries" holds the rows
+    that were actually deleted (a failed delete leaves its row, and its name,
+    in place). Returns {"disabled": str|None, "added": [...], "removed": [...],
+    "removed_entries": [...], "removed_count": int, "renamed": [...],
+    "conflicts": [...], "players": int}.
     """
     result = {"disabled": None, "added": [], "removed": [],
-              "removed_count": 0, "renamed": [], "conflicts": [],
-              "players": 0}
+              "removed_entries": [], "removed_count": 0, "renamed": [],
+              "conflicts": [], "players": 0}
     if not isinstance(scope, dict):
         result["disabled"] = "team scope lookup failed"
         return result
@@ -1659,7 +1674,10 @@ def auto_reconcile_aliases(guild_id: int, members, scope,
             return result
     if removed:
         try:
-            result["removed_count"] = delete_aliases(guild_id, removed)
+            removed_entries = delete_aliases(
+                guild_id, removed, return_entries=True) or []
+            result["removed_entries"] = removed_entries
+            result["removed_count"] = len(removed_entries)
         except Exception as e:
             print(f"Auto alias remove failed for guild {guild_id}: {e}")
             result["disabled"] = f"alias remove failed: {e}"

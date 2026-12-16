@@ -346,7 +346,7 @@ def build_topic(topic, is_staff):
                     "Discord nickname/username renames an automatic alias and moves "
                     "its war counts and lists too. Changes made with !alias add, "
                     "!alias rename or the dashboard are staff-managed and left alone "
-                    "until you run !alias auto. Team setup saved on the dashboard "
+                    "(not renamed or removed) until you run !alias auto. Team setup saved on the dashboard "
                     "applies within two minutes."
                 ),
                 inline=False,

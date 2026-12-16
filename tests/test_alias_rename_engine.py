@@ -436,3 +436,47 @@ def test_roster_only_multi_team_rename_notice_goes_to_the_team_channel(
 
     assert alpha.texts() == []
     assert bravo.texts() == ["old renamed to new; war lists updated."]
+
+
+def test_partial_removal_keeps_the_failed_notice_queued_and_posts_only_removed(
+        clean_db, monkeypatch):
+    db = clean_db
+    role = FakeRole(10, "Alpha")
+    _team(db, role_id=10, channel_id=500)
+    present = _fake_member(2, "Sam", [role])
+    guild = _guild(members=[present], roles=[role])
+    db.seed("users", {"discord_id": 2})
+    db.seed("aliases",
+            {"guild_id": 100, "discord_id": 2, "alias_name": "sam",
+             "managed_by": "auto"},
+            {"guild_id": 100, "discord_id": 8, "alias_name": "gone-ok",
+             "managed_by": "auto"},
+            {"guild_id": 100, "discord_id": 9, "alias_name": "gone-fail",
+             "managed_by": "auto"})
+    botmain._alias_notices[guild.id] = [
+        {"discord_id": 8, "name": "Gone Ok", "kind": "left", "role_ids": []},
+        {"discord_id": 9, "name": "Gone Fail", "kind": "left", "role_ids": []},
+    ]
+    channel = FakeChannel(500, guild=guild)
+    guild.add_channel(channel)
+    _channel_bot(monkeypatch, channel)
+    original_execute = fakes_mod._Query.execute
+
+    def flaky_execute(query):
+        if (query.name == "aliases" and query.op == "delete"
+                and dict(query.filters).get("alias_name") == "gone-fail"):
+            raise RuntimeError("delete failed")
+        return original_execute(query)
+
+    monkeypatch.setattr(fakes_mod._Query, "execute", flaky_execute)
+
+    run(botmain._run_alias_sync(guild))
+
+    assert db.one("aliases", guild_id=100, discord_id=8) is None
+    assert db.one("aliases", guild_id=100, discord_id=9) is not None
+    texts = channel.texts()
+    assert len(texts) == 1
+    assert "Gone Ok" in texts[0] and "gone-ok" in texts[0]
+    assert "gone-fail" not in texts[0]
+    queued = botmain._alias_notices.get(guild.id) or []
+    assert [notice["discord_id"] for notice in queued] == [9]
