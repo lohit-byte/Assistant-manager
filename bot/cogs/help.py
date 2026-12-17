@@ -449,7 +449,30 @@ def build_topic(topic, is_staff):
         e = _embed(
             "🌍 Absence",
             discord.Color.gold(),
-            "Absence dates are read in this server's time zone.",
+            "Post in the server's absence channel. Dates are read in this "
+            "server's time zone (UTC unless staff set one).",
+        )
+        e.add_field(
+            name="Posting an absence",
+            value=(
+                "• One absence per line, e.g. `Requesting a leave from 18th to 21st` "
+                "— the bot uses your own alias automatically.\n"
+                "• To post for someone else or cover several players, name the "
+                "alias(es) before the dates: `sam 18th to 21st`, "
+                "`sam, bob 19 Nov - 21 Nov`, or a bare `@mention`.\n"
+                "• The reply confirms the alias and the number of days. A future "
+                "period is saved and says when it starts; a period that already "
+                "ended is not saved.\n"
+                "• A running absence excuses you from the missing list and attack "
+                "reminders. Between wars it is saved and carried into your team's "
+                "next war.\n"
+                "• Editing the post replaces the period and replies; deleting it "
+                "revokes it.\n"
+                "• On startup the bot backfills posts from the last 30 days "
+                "(bots/webhooks and ended posts skipped), so you don't need to "
+                "repost."
+            ),
+            inline=False,
         )
         if is_staff:
             e.add_field(

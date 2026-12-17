@@ -305,6 +305,21 @@ def drop_foreign_entries(entries, roster_ids):
                     and str(entry.get("id")) not in roster)]
 
 
+def _carried_absences(entries, now=None):
+    """Dated, not-yet-ended absences carried into a fresh war.
+
+    The absence channel stores a player's period on the team's war row even
+    between wars, so a leave that spans a war boundary survives the reset.
+    Manual (undated) entries are not carried: they excuse only the war they
+    were added to.
+    """
+    carried = []
+    for entry in prune_ended(_normalise_entries(entries), now):
+        if isinstance(entry, dict) and entry.get("start") and entry.get("end"):
+            carried.append(entry)
+    return carried
+
+
 def join_names(items, limit=1000):
     """Sorted, de-duplicated, comma-separated display list (clipped to ``limit``)."""
     text = ", ".join(_entry_label(i) for i in _sort_entries(items))
@@ -1521,7 +1536,11 @@ class WarTracker(commands.Cog):
                     # that window, the sync below fills it straight away.
                     war_data["missing_list"] = []
                     war_data["missing_excluded"] = []
-                    war_data["absent_list"] = []
+                    # Leave periods that outlive the previous war (or were
+                    # posted between wars) carry into this one; manual entries
+                    # do not.
+                    war_data["absent_list"] = _carried_absences(
+                        existing_war.get("absent_list")) if existing_war else []
                     war_data["attack_counts"] = {}
                     war_data["status_message_id"] = None
                     # A team's channel keeps its role across wars: the staff member

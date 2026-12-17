@@ -7,10 +7,16 @@ as one absence per line::
     sam 19 Nov - 21 Nov
     sam, bob 2026-11-19 18:00 to 2026-11-21 22:00
 
-Each parsed entry is stored in every active war's ``absent_list`` (dated, with
-the source message id) and the player is removed from ``missing_list`` so the
-attack reminders stop chasing them. Deleting the post revokes the absence, and
-editing it replaces the stored period.
+Each parsed entry is stored in every war row of the player's team, active or
+not (dated, with the source message id). A running absence is removed from an
+active war's ``missing_list`` so the attack reminders stop chasing them; an
+inactive row keeps the entry pending, and ``war.start_timer`` carries it into the
+next war. Deleting the post revokes the absence from every row, and editing it
+replaces the stored period.
+
+On startup the cog backfills recent absence-channel posts from the last 30
+days (oldest first, bots/webhooks skipped) so requests posted while the bot was
+offline are tracked too.
 
 Parsing and the entry shape live in :mod:`absence_logic`; this cog only does the
 Discord and database plumbing.
@@ -21,18 +27,21 @@ from __future__ import annotations
 import asyncio
 import time
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 import discord
 from discord.ext import commands
 
 from absence_logic import (
+    entry_identity,
     format_period,
     is_active,
     merge_absence,
     parse_absence_message,
+    period_days,
     prune_ended,
     resolve_timezone,
+    to_datetime,
 )
 from database import (
     check_premium_status,
@@ -49,6 +58,11 @@ CHANNEL_CACHE_TTL = 60
 # The server time zone is read once per absence post and cached like the
 # channel id, so a staff change reaches the next post almost immediately.
 TIMEZONE_CACHE_TTL = 60
+# Startup backfill window: how far back to scan, how many messages to fetch,
+# and how recent a post must be to get a reply on startup.
+BACKFILL_DAYS = 30
+BACKFILL_LIMIT = 200
+BACKFILL_REPLY_HOURS = 24
 
 
 def _entry_dict(entry):
@@ -80,6 +94,69 @@ def _same_player(entry, absence):
     return bool(name) and str(entry.get("name") or "").strip().lower() == name
 
 
+def _message_order(value):
+    """The numeric Discord snowflake of a stored message id, or None.
+
+    Snowflakes grow with time, so a larger id is a newer post. An entry without
+    a numeric id (manual `!war absent add`, legacy data) cannot be ordered; it
+    does not block a channel post from replacing it.
+    """
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def _ordered_merge(absent, entry):
+    """Merge one entry unless the player's stored one came from a newer post.
+
+    Returns ``(entries, merged)``. An older message (smaller snowflake) is
+    ignored when the same player already has an entry from a newer message, so
+    a startup backfill cannot roll back a leave posted after it.
+    """
+    identity = entry_identity(entry)
+    for existing in absent:
+        if entry_identity(existing) != identity:
+            continue
+        old_order = _message_order(existing.get("message_id"))
+        new_order = _message_order(entry.get("message_id"))
+        if (old_order is not None and new_order is not None
+                and new_order < old_order):
+            return absent, False
+        break
+    return merge_absence(absent, entry), True
+
+
+def _entry_status(entry, now):
+    """'active', 'future' or 'ended' for a dated entry; 'undated' for manual."""
+    if not isinstance(entry, dict):
+        return "ended"
+    start, end = entry.get("start"), entry.get("end")
+    if not start or not end:
+        return "undated"
+    try:
+        start_dt, end_dt = to_datetime(start), to_datetime(end)
+    except (TypeError, ValueError):
+        return "undated"
+    if end_dt < now:
+        return "ended"
+    if start_dt > now:
+        return "future"
+    return "active"
+
+
+def _start_label(entry, tz=None):
+    """The day an entry begins, rendered in the server's zone (e.g. 18 Dec)."""
+    try:
+        start = to_datetime(entry.get("start"))
+    except (TypeError, ValueError):
+        return ""
+    zone = tz if tz is not None else timezone.utc
+    return start.astimezone(zone).strftime("%-d %b")
+
+
 class AbsenceWatcher(commands.Cog):
     """Watch the configured absence channel and excuse the players who post."""
 
@@ -90,6 +167,41 @@ class AbsenceWatcher(commands.Cog):
         # guild_id -> (monotonic fetch time, stored timezone name or None)
         self._timezone_cache = {}
         self.locks = defaultdict(asyncio.Lock)
+        # One-shot startup backfill (see cog_load).
+        self._backfill_started = False
+        self._backfill_task = None
+
+    # ------------------------------------------------------------ lifecycle
+    async def cog_load(self):
+        """Start the one-shot startup backfill without blocking startup."""
+        if self._backfill_started:
+            return
+        self._backfill_started = True
+        try:
+            self._backfill_task = asyncio.create_task(self._run_backfill())
+        except Exception as e:
+            print(f"Absence backfill could not start: {e}")
+
+    async def cog_unload(self):
+        task = self._backfill_task
+        self._backfill_task = None
+        if task is not None and not task.done():
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+            except Exception:
+                pass
+
+    async def _run_backfill(self):
+        try:
+            await self.bot.wait_until_ready()
+            await self.backfill()
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            print(f"Absence backfill stopped: {e}")
 
     # ------------------------------------------------------------ config
     async def absence_channel_id(self, guild_id):
@@ -254,37 +366,104 @@ class AbsenceWatcher(commands.Cog):
         channel_id = await self.absence_channel_id(payload.guild_id)
         if channel_id is None or str(payload.channel_id) != str(channel_id):
             return
+        content = data.get("content")
+        if not isinstance(content, str):
+            return
+        message = await self._edited_message(payload)
+        if getattr(getattr(message, "author", None), "bot", False):
+            return
+        author_id = author.get("id") if isinstance(author, dict) else None
+        if author_id is None and message is not None:
+            author_id = getattr(getattr(message, "author", None), "id", None)
+        guild = self.bot.get_guild(payload.guild_id)
+        if not content.strip():
+            # Clearing the post retracts the absence.
+            async with self.locks[payload.guild_id]:
+                await self._remove_message_entries(
+                    payload.guild_id, payload.message_id)
+            return
         async with self.locks[payload.guild_id]:
-            await self._remove_message_entries(payload.guild_id, payload.message_id)
-            content = data.get("content")
-            if isinstance(content, str) and content.strip():
-                await self._apply_post(
-                    payload.guild_id, content, payload.message_id,
-                    guild=self.bot.get_guild(payload.guild_id))
+            # Validate the new text before touching the old entry: a non-blank
+            # edit that cannot be parsed must not erase a tracked absence.
+            entries, _errors, _tz = await self._parse_post(
+                payload.guild_id, content, payload.message_id,
+                author_id=author_id)
+            if entries:
+                await self._remove_message_entries(
+                    payload.guild_id, payload.message_id)
+            result = await self._apply_post(
+                payload.guild_id, content, payload.message_id,
+                guild=guild, author_id=author_id)
+        if message is not None:
+            await self._reply(message, result)
+
+    async def _edited_message(self, payload):
+        """The edited message from cache, or a best-effort fetch for reply/author."""
+        cached = getattr(payload, "cached_message", None)
+        if cached is not None:
+            return cached
+        try:
+            guild = self.bot.get_guild(payload.guild_id)
+            channel = (guild.get_channel(payload.channel_id) if guild
+                       else None) or self.bot.get_channel(payload.channel_id)
+            if channel is None:
+                print(f"Absence edit fetch failed for message "
+                      f"{payload.message_id}: channel not found")
+                return None
+            return await channel.fetch_message(payload.message_id)
+        except Exception as e:
+            print(f"Absence edit fetch failed for message "
+                  f"{payload.message_id}: {e}")
+            return None
 
     # ------------------------------------------------------------ parsing
     async def handle_post(self, message):
-        """Parse one absence post, save it to the active wars, reply once."""
+        """Parse one absence post, save it to the team's wars, reply once."""
         async with self.locks[message.guild.id]:
             result = await self._apply_post(
                 message.guild.id, message.content, message.id,
-                guild=message.guild)
-        await self._reply(message, result)
+                guild=message.guild,
+                author_id=getattr(message.author, "id", None),
+                # A backfilled/live race must not apply or answer twice.
+                skip_tracked=True)
+        if result is not None:
+            await self._reply(message, result)
 
-    async def _apply_post(self, guild_id, content, message_id, guild=None):
+    async def _parse_post(self, guild_id, content, message_id,
+                          author_id=None, now=None):
+        """Parse one post and stamp its message id; no database writes."""
         aliases = await self._aliases(guild_id)
         tz = await self.guild_timezone(guild_id)
-        entries, errors = parse_absence_message(content, aliases, tz=tz)
+        entries, errors = parse_absence_message(
+            content, aliases, now=now, tz=tz, author_id=author_id)
         for entry in entries:
             entry["message_id"] = message_id
-        wars, failed = 0, False
+        return entries, errors, tz
+
+    async def _apply_post(self, guild_id, content, message_id, guild=None,
+                          author_id=None, now=None, skip_tracked=False):
+        entries, errors, tz = await self._parse_post(
+            guild_id, content, message_id, author_id=author_id, now=now)
+        active_written = pending_written = 0
+        failed = False
+        outcomes = []
+        saved = 0
         if entries:
-            wars, failed = await self._write_entries(guild_id, entries, guild=guild)
+            wars = await self._all_wars(guild_id)
+            if skip_tracked and str(message_id) in self._tracked_ids(wars):
+                return None
+            (active_written, pending_written, failed,
+             outcomes) = await self._write_entries(
+                guild_id, entries, guild=guild, wars=wars)
+            saved = sum(1 for outcome in outcomes if outcome["saved"])
         return {
             "entries": entries,
             "errors": errors,
-            "wars": wars,
+            "wars": active_written,
+            "pending": pending_written,
+            "saved": saved,
             "failed": failed,
+            "outcomes": outcomes,
             "timezone": tz,
         }
 
@@ -300,19 +479,30 @@ class AbsenceWatcher(commands.Cog):
             return []
 
     # ------------------------------------------------------------ database
-    async def _active_wars(self, guild_id):
+    async def _all_wars(self, guild_id):
+        """Every war row of the guild, active or ended (pending storage)."""
         try:
             res = await asyncio.to_thread(
                 lambda: supabase.table("wars")
-                .select("channel_id, absent_list, missing_list")
-                .eq("guild_id", guild_id).eq("is_active", True).execute())
+                .select("channel_id, absent_list, missing_list, is_active")
+                .eq("guild_id", guild_id).execute())
             return res.data or []
         except Exception as e:
-            print(f"Active war lookup failed for guild {guild_id}: {e}")
+            print(f"War lookup failed for guild {guild_id}: {e}")
             return []
 
+    @staticmethod
+    def _tracked_ids(wars):
+        """Message ids already stored in any war row's absent_list."""
+        tracked = set()
+        for war in wars:
+            for entry in _normalise(war.get("absent_list")):
+                if entry.get("message_id") is not None:
+                    tracked.add(str(entry["message_id"]))
+        return tracked
+
     async def _war_scopes(self, guild_id, wars):
-        """Resolve how each active war can be scoped to one team.
+        """Resolve how each war row can be scoped to one team.
 
         Returns ``(scopes, has_teams)`` where each scope is a dict with:
 
@@ -373,7 +563,7 @@ class AbsenceWatcher(commands.Cog):
         return {str(role.id) for role in getattr(member, "roles", []) or []}
 
     def _entry_channels(self, entry, wars, scopes, has_teams, guild):
-        """Which active war channels should receive one player's absence.
+        """Which war channels should receive one player's absence.
 
         Roster membership wins; then the team role (for a team whose roster was
         never configured); then the wars that cannot be scoped at all, so the
@@ -408,48 +598,97 @@ class AbsenceWatcher(commands.Cog):
             return role_hits
         return fallback + role_scoped
 
-    async def _write_entries(self, guild_id, entries, guild=None):
-        """Save the dated entries to the active war of the player's own team."""
-        written, failed = 0, False
-        wars = await self._active_wars(guild_id)
+    async def _write_entries(self, guild_id, entries, guild=None, wars=None):
+        """Save dated entries to every war row of the player's own team.
+
+        An ended period is never stored. Active rows also excuse a running
+        absence from ``missing_list``; inactive rows keep the entry pending so
+        the next war carries it over. A message never replaces a same-player
+        entry that came from a newer message (see ``_ordered_merge``). Returns
+        ``(active_rows, pending_rows, failed, outcomes)`` where each outcome
+        holds that entry's status and how many rows stored it.
+        """
+        if wars is None:
+            wars = await self._all_wars(guild_id)
         scopes, has_teams = await self._war_scopes(guild_id, wars)
         targets = defaultdict(list)
-        for entry in entries:
+        for index, entry in enumerate(entries):
             for channel_id in self._entry_channels(
                     entry, wars, scopes, has_teams, guild):
-                targets[channel_id].append(entry)
+                targets[channel_id].append((index, entry))
+        now = datetime.now(timezone.utc)
+        statuses = [_entry_status(entry, now) for entry in entries]
+        outcomes = [{
+            "status": statuses[index],
+            "active_rows": 0,
+            "pending_rows": 0,
+            "failed": False,
+            "blocked": False,
+            "saved": False,
+        } for index in range(len(entries))]
+        active_written = pending_written = 0
+        failed = False
         for war in wars:
             mine = targets.get(war.get("channel_id"))
             if not mine:
                 continue
+            is_active_war = bool(war.get("is_active"))
             absent = prune_ended(_normalise(war.get("absent_list")))
-            missing = _normalise(war.get("missing_list"))
-            for entry in mine:
-                absent = merge_absence(absent, entry)
-                # Only a period that is running excuses the player right now: a
-                # future-dated post must not clear them from the current list
-                # before it starts (the next sync would just re-add them).
-                if is_active(entry):
-                    missing = [item for item in missing
-                               if not _same_player(item, entry)]
+            merged = []
+            for index, entry in mine:
+                if statuses[index] == "ended":
+                    continue
+                absent, allowed = _ordered_merge(absent, entry)
+                if not allowed:
+                    outcomes[index]["blocked"] = True
+                    continue
+                merged.append((index, entry))
+            if not merged:
+                continue
+            if is_active_war:
+                missing = _normalise(war.get("missing_list"))
+                for _index, entry in merged:
+                    # Only a period that is running excuses the player right
+                    # now: a future-dated post must not clear them from the
+                    # current list before it starts (the next sync would just
+                    # re-add them).
+                    if is_active(entry, now):
+                        missing = [item for item in missing
+                                   if not _same_player(item, entry)]
+                update = {"absent_list": absent, "missing_list": missing}
+            else:
+                # An inactive row is the team's storage slot between wars: keep
+                # the entry in absent_list only (never touch a stale missing
+                # list) so start_timer can carry it into the next war.
+                update = {"absent_list": absent}
             try:
                 await asyncio.to_thread(
-                    supabase.table("wars").update({
-                        "absent_list": absent,
-                        "missing_list": missing,
-                    }).eq("channel_id", war.get("channel_id"))
-                    .eq("guild_id", guild_id).execute)
-                written += 1
+                    lambda: supabase.table("wars").update(update)
+                    .eq("channel_id", war.get("channel_id"))
+                    .eq("guild_id", guild_id).execute())
             except Exception as e:
                 print(f"Absence save failed for war {war.get('channel_id')}: {e}")
                 failed = True
-        return written, failed
+                for index, _entry in merged:
+                    outcomes[index]["failed"] = True
+                continue
+            if is_active_war:
+                active_written += 1
+            else:
+                pending_written += 1
+            for index, _entry in merged:
+                if is_active_war:
+                    outcomes[index]["active_rows"] += 1
+                else:
+                    outcomes[index]["pending_rows"] += 1
+                outcomes[index]["saved"] = True
+        return active_written, pending_written, failed, outcomes
 
     async def _remove_message_entries(self, guild_id, message_id):
-        """Drop entries that came from ``message_id`` from every active war."""
+        """Drop entries from ``message_id`` from every war row (active or not)."""
         wanted = str(message_id)
         removed = 0
-        for war in await self._active_wars(guild_id):
+        for war in await self._all_wars(guild_id):
             absent = _normalise(war.get("absent_list"))
             kept = [entry for entry in absent
                     if str(entry.get("message_id")) != wanted]
@@ -458,32 +697,204 @@ class AbsenceWatcher(commands.Cog):
             removed += len(absent) - len(kept)
             try:
                 await asyncio.to_thread(
-                    supabase.table("wars").update({"absent_list": kept})
+                    lambda: supabase.table("wars").update({"absent_list": kept})
                     .eq("channel_id", war.get("channel_id"))
-                    .eq("guild_id", guild_id).execute)
+                    .eq("guild_id", guild_id).execute())
             except Exception as e:
                 print(f"Absence revoke failed for war {war.get('channel_id')}: {e}")
         return removed
 
+    # ------------------------------------------------------------ backfill
+    async def backfill(self, now=None):
+        """One-shot startup scan of recent absence posts.
+
+        Scans the configured absence channel of every premium guild for the
+        last 30 days, oldest first. Existing posts are saved silently; only
+        newly-applied posts from the last 24 hours get a reply.
+        """
+        now = now or datetime.now(timezone.utc)
+        totals = {"scanned": 0, "saved": 0, "replied": 0}
+        for guild in list(getattr(self.bot, "guilds", None) or []):
+            try:
+                counts = await self._backfill_guild(guild, now)
+            except Exception as e:
+                print(f"Absence backfill guild {guild.id}: stopped: {e}")
+                continue
+            for key in totals:
+                totals[key] += counts.get(key, 0)
+        return totals
+
+    async def _backfill_guild(self, guild, now):
+        empty = {"scanned": 0, "saved": 0, "replied": 0}
+        channel_id = await self.absence_channel_id(guild.id)
+        if channel_id is None:
+            return empty
+        if not await asyncio.to_thread(check_premium_status, guild.id):
+            return empty
+        try:
+            channel = guild.get_channel(int(channel_id))
+        except (TypeError, ValueError):
+            channel = None
+        if channel is None:
+            print(f"Absence backfill guild {guild.id}: absence channel "
+                  f"{channel_id} not found — skipping")
+            return empty
+        return await self.backfill_channel(channel, guild, now=now)
+
+    @staticmethod
+    def _history_allowed(channel, guild):
+        """False only when Discord says the bot cannot read this history."""
+        me = getattr(guild, "me", None)
+        if me is None:
+            return True  # no member to check against; let history() decide
+        try:
+            perms = channel.permissions_for(me)
+        except Exception:
+            return True
+        return bool(getattr(perms, "read_message_history", True))
+
+    async def backfill_channel(self, channel, guild, now=None):
+        """Backfill one absence channel from its recent history."""
+        now = now or datetime.now(timezone.utc)
+        counts = {"scanned": 0, "saved": 0, "replied": 0}
+        skipped = {"bot": 0, "old": 0, "tracked": 0, "ignored": 0, "error": 0}
+        cutoff = now - timedelta(days=BACKFILL_DAYS)
+        reply_cutoff = now - timedelta(hours=BACKFILL_REPLY_HOURS)
+        if not self._history_allowed(channel, guild):
+            print(f"Absence backfill guild {guild.id}: cannot read message "
+                  "history (missing read_message_history permission) — skipping")
+            return counts
+        try:
+            iterator = channel.history(
+                limit=BACKFILL_LIMIT, after=cutoff, oldest_first=True)
+        except Exception as e:
+            print(f"Absence backfill guild {guild.id}: cannot read message "
+                  f"history ({e}) — skipping")
+            return counts
+        messages = []
+        try:
+            async for message in iterator:
+                messages.append(message)
+        except discord.Forbidden:
+            print(f"Absence backfill guild {guild.id}: cannot read message "
+                  "history (missing read_message_history permission) — skipping")
+            return counts
+        except Exception as e:
+            print(f"Absence backfill guild {guild.id}: history scan failed "
+                  f"({e}) — skipping")
+            return counts
+        for message in messages:
+            counts["scanned"] += 1
+            created_at = getattr(message, "created_at", None)
+            if not isinstance(created_at, datetime):
+                skipped["ignored"] += 1
+                continue
+            if created_at < cutoff:
+                skipped["old"] += 1
+                continue
+            author = getattr(message, "author", None)
+            if author is None:
+                skipped["ignored"] += 1
+                continue
+            if getattr(author, "bot", False) or getattr(
+                    message, "webhook_id", None):
+                skipped["bot"] += 1
+                continue
+            content = getattr(message, "content", None) or ""
+            author_id = getattr(author, "id", None)
+            try:
+                async with self.locks[guild.id]:
+                    result = await self._apply_post(
+                        guild.id, content, message.id, guild=guild,
+                        author_id=author_id, now=created_at,
+                        skip_tracked=True)
+            except Exception as e:
+                skipped["error"] += 1
+                if skipped["error"] <= 3:
+                    print(f"Absence backfill guild {guild.id}: message "
+                          f"{getattr(message, 'id', '?')} failed: {e}")
+                continue
+            if result is None:
+                skipped["tracked"] += 1
+                continue
+            if not result["entries"] or not result["saved"]:
+                skipped["ignored"] += 1
+                continue
+            counts["saved"] += 1
+            if created_at >= reply_cutoff:
+                counts["replied"] += 1
+                await self._reply(message, result, only_saved=True)
+        print(
+            f"Absence backfill guild {guild.id}: scanned {counts['scanned']}, "
+            f"saved {counts['saved']}, replied {counts['replied']} "
+            f"(skipped tracked {skipped['tracked']}, bot/webhook {skipped['bot']}, "
+            f"old {skipped['old']}, ignored {skipped['ignored']}, "
+            f"errors {skipped['error']})")
+        return counts
+
     # ------------------------------------------------------------ replies
-    async def _reply(self, message, result):
+    async def _reply(self, message, result, only_saved=False):
+        """Answer one post. Backfill passes ``only_saved=True`` so old/ignored
+        entries stay silent and only entries actually saved are reported."""
         lines = []
+        tz = result.get("timezone")
+        outcomes = result.get("outcomes") or []
         if result["entries"]:
-            if result["wars"]:
-                for entry in result["entries"]:
-                    name = discord.utils.escape_mentions(
-                        str(entry.get("name") or "?"))
+            for index, entry in enumerate(result["entries"]):
+                outcome = (outcomes[index] if index < len(outcomes)
+                           else {"status": None, "active_rows": 0,
+                                 "pending_rows": 0, "failed": False,
+                                 "blocked": False, "saved": False})
+                saved = bool(outcome.get("saved"))
+                if only_saved and not saved:
+                    continue
+                if outcome.get("blocked") and not saved:
+                    continue
+                name = discord.utils.escape_mentions(
+                    str(entry.get("name") or "?"))
+                period = format_period(entry, tz)
+                days = period_days(entry, tz)
+                detail = f"**{name}**"
+                if period:
+                    detail += f" — {period}"
+                if days is not None:
+                    detail += f", {days} {'day' if days == 1 else 'days'}"
+                status = outcome.get("status")
+                active_rows = outcome.get("active_rows", 0)
+                if status == "ended":
                     lines.append(
-                        f"🏖️ Excused **{name}**: "
-                        f"{format_period(entry, result.get('timezone'))}")
-            else:
-                lines.append(
-                    "ℹ️ No active war for your team right now (or you're not on "
-                    "its roster), so this absence wasn't applied yet. It applies "
-                    "once your team's war is active; edit the post to retry.")
-        if result["failed"]:
+                        f"⌛ That period has already ended, so it wasn't "
+                        f"saved: {detail}.")
+                elif saved and status == "future":
+                    starts = _start_label(entry, tz)
+                    line = f"ℹ️ Saved {detail}."
+                    if starts:
+                        line += (f" It starts {starts}; you'll be excused from "
+                                 "then.")
+                    if not active_rows:
+                        line += (" No active war right now; it will apply when "
+                                 "your team's next war starts.")
+                    lines.append(line)
+                elif saved and active_rows:
+                    lines.append(f"🏖️ Excused {detail}.")
+                elif saved:
+                    lines.append(
+                        f"ℹ️ Saved {detail}. No active war right now; it will "
+                        "apply when your team's next war starts.")
+                elif outcome.get("failed"):
+                    lines.append(
+                        f"❌ Couldn't save {detail} — the war update failed. "
+                        "Try again in a moment.")
+                else:
+                    lines.append(
+                        f"❌ Couldn't save {detail} — no war row exists for "
+                        "your team's channel yet. Ask staff to start the war "
+                        "with `!war defence ends <time>` or link the team's "
+                        "war channel.")
+        any_saved = any(outcome.get("saved") for outcome in outcomes)
+        if result["failed"] and (any_saved or not result["entries"]):
             lines.append(
-                "❌ Some active wars couldn't be updated — post again or check "
+                "❌ Some wars couldn't be updated — post again or check "
                 "the war lists in a moment.")
         lines.extend(result["errors"])
         if not lines:

@@ -18,6 +18,7 @@ from absence_logic import (
     is_active,
     merge_absence,
     parse_absence_message,
+    period_days,
     prune_ended,
     remove_absence,
     resolve_timezone,
@@ -431,3 +432,497 @@ def test_format_period_renders_in_the_server_time_zone():
     entries, _ = parse_absence_message("sam 5 Dec", ALIASES, NOW, tz=IST)
 
     assert format_period(entries[0], IST) == "5 Dec → 5 Dec (IST)"
+
+# ------------------------------------------------- natural-language absences
+#
+# Real absence-channel posts are prose, often with no alias in the text and
+# with ordinal day-only dates ("18th to 21st"). The message author's alias is
+# the fallback; explicit known aliases anywhere before the dates still win.
+
+NOW_DEC17 = datetime(2026, 12, 17, 12, 0, tzinfo=timezone.utc)
+NOW_DEC03 = datetime(2026, 12, 3, 12, 0, tzinfo=timezone.utc)
+
+
+def test_screenshot_leave_request_without_alias_falls_back_to_the_author():
+    entries, errors = parse_absence_message(
+        "Requesting a leave from 18th to 21st", ALIASES, NOW_DEC17, author_id=200)
+
+    assert errors == []
+    assert len(entries) == 1
+    entry = entries[0]
+    assert entry["name"] == "sam"
+    assert entry["id"] == 200
+    assert entry["start"] == "2026-12-18T00:00:00+00:00"
+    assert entry["end"] == "2026-12-21T23:59:59+00:00"
+    assert entry["raw"] == "Requesting a leave from 18th to 21st"
+
+
+def test_screenshot_sem_exam_post_has_prose_prefix_and_suffix():
+    text = ("I have sem exams From 9th to 24th So I may not be able to "
+            "participate in this race")
+    entries, errors = parse_absence_message(
+        text, ALIASES, NOW_DEC03, author_id=201)
+
+    assert errors == []
+    assert len(entries) == 1
+    entry = entries[0]
+    assert entry["name"] == "bob"
+    assert entry["id"] == 201
+    assert entry["start"] == "2026-12-09T00:00:00+00:00"
+    assert entry["end"] == "2026-12-24T23:59:59+00:00"
+
+
+def test_bare_numbers_in_prose_are_not_mistaken_for_dates():
+    text = "I have 2 exams and 6 attacks from 9th to 24th"
+    entries, errors = parse_absence_message(
+        text, ALIASES, NOW_DEC03, author_id=200)
+
+    assert errors == []
+    assert entries[0]["start"] == "2026-12-09T00:00:00+00:00"
+    assert entries[0]["end"] == "2026-12-24T23:59:59+00:00"
+
+
+# A bare ordinal followed by a count/rank noun is prose, not a date. These
+# used to become phantom one-day absences ("2nd sem" -> 2 Jan).
+NON_DATE_UNIT_PHRASES = [
+    "I have 2nd sem exams",
+    "I'm in 1st year",
+    "this is my 3rd attempt",
+    "I have a 2nd time slot",
+    "it is the 1st round",
+    "this is the 2nd term",
+    "I have a 2nd paper",
+    "I have a 1st exam",
+    "I am in 1st-2nd year",
+    "I am in 1st and 2nd year",
+]
+
+
+@pytest.mark.parametrize("text", NON_DATE_UNIT_PHRASES)
+def test_ordinal_before_a_non_date_unit_is_not_a_date(text):
+    entries, errors = parse_absence_message(
+        text, ALIASES, NOW_DEC17, author_id=200)
+
+    assert entries == []
+    assert any("date" in error.lower() for error in errors)
+
+
+def test_non_date_unit_phrase_without_an_alias_gets_the_usual_errors():
+    entries, errors = parse_absence_message(
+        "I have 2nd sem exams", ALIASES, NOW_DEC17)
+    assert entries == []
+    assert any("date" in error.lower() for error in errors)
+
+    entries, errors = parse_absence_message(
+        "I have 2nd sem exams", ALIASES, NOW_DEC17, author_id=999)
+    assert entries == []
+    assert any("No alias" in error for error in errors)
+
+
+@pytest.mark.parametrize("text, start, end", [
+    ("I have 2nd sem exams from 9th to 24th",
+     "2026-12-09T00:00:00+00:00", "2026-12-24T23:59:59+00:00"),
+    ("I'm in 1st year, requesting leave from 18th to 21st",
+     "2026-12-18T00:00:00+00:00", "2026-12-21T23:59:59+00:00"),
+])
+def test_real_range_after_a_non_date_ordinal_is_parsed(text, start, end):
+    entries, errors = parse_absence_message(
+        text, ALIASES, NOW_DEC03, author_id=200)
+
+    assert errors == []
+    assert len(entries) == 1
+    assert entries[0]["start"] == start
+    assert entries[0]["end"] == end
+
+
+def test_real_range_beats_an_earlier_stray_ordinal():
+    entries, errors = parse_absence_message(
+        "I have 2nd thoughts from 9th to 24th", ALIASES, NOW_DEC03,
+        author_id=200)
+
+    assert errors == []
+    assert entries[0]["start"] == "2026-12-09T00:00:00+00:00"
+    assert entries[0]["end"] == "2026-12-24T23:59:59+00:00"
+
+
+def test_real_compact_range_beats_an_earlier_stray_ordinal():
+    entries, errors = parse_absence_message(
+        "I have 2nd thoughts about 18-21 Dec", ALIASES, NOW_DEC17,
+        author_id=200)
+
+    assert errors == []
+    assert entries[0]["start"] == "2026-12-18T00:00:00+00:00"
+    assert entries[0]["end"] == "2026-12-21T23:59:59+00:00"
+
+
+def test_lone_ordinal_day_still_works_when_there_is_no_range():
+    entries, errors = parse_absence_message("sam 18th", ALIASES, NOW_DEC17)
+
+    assert errors == []
+    assert entries[0]["start"] == "2026-12-18T00:00:00+00:00"
+    assert entries[0]["end"] == "2026-12-18T23:59:59+00:00"
+
+    entries, errors = parse_absence_message(
+        "I am on the 18th", ALIASES, NOW_DEC17, author_id=200)
+
+    assert errors == []
+    assert [entry["name"] for entry in entries] == ["sam"]
+    assert entries[0]["start"] == "2026-12-18T00:00:00+00:00"
+
+
+def test_alias_buried_after_with_does_not_hijack_the_author():
+    entries, errors = parse_absence_message(
+        "I am out with sam from 18th to 21st", ALIASES, NOW_DEC17,
+        author_id=201)
+
+    assert errors == []
+    assert [entry["name"] for entry in entries] == ["bob"]
+    assert entries[0]["id"] == 201
+
+
+def test_alias_immediately_after_for_wins_over_the_author():
+    entries, errors = parse_absence_message(
+        "requesting leave for sam from 18th to 21st", ALIASES, NOW_DEC17,
+        author_id=201)
+
+    assert errors == []
+    assert [entry["name"] for entry in entries] == ["sam"]
+    assert entries[0]["id"] == 200
+
+
+def test_alias_after_for_the_wins_over_the_author():
+    entries, errors = parse_absence_message(
+        "requesting leave for the bob from 18th to 21st", ALIASES,
+        NOW_DEC17, author_id=200)
+
+    assert errors == []
+    assert [entry["name"] for entry in entries] == ["bob"]
+    assert entries[0]["id"] == 201
+
+
+def test_at_alias_after_for_wins_over_the_author():
+    entries, errors = parse_absence_message(
+        "leave for @sam from 18th to 21st", ALIASES, NOW_DEC17,
+        author_id=201)
+
+    assert errors == []
+    assert [entry["name"] for entry in entries] == ["sam"]
+    assert entries[0]["id"] == 200
+
+
+def test_alias_with_spaces_after_for_matches_whole():
+    aliases = ALIASES + [{"alias_name": "fbw oofer", "discord_id": 203}]
+    entries, errors = parse_absence_message(
+        "requesting leave for fbw oofer from 18th to 21st", aliases,
+        NOW_DEC17, author_id=200)
+
+    assert errors == []
+    assert [entry["name"] for entry in entries] == ["fbw oofer"]
+    assert entries[0]["id"] == 203
+
+
+COMMON_WORD_ALIASES = ALIASES + [
+    {"alias_name": "leave", "discord_id": 900},
+    {"alias_name": "will", "discord_id": 901},
+    {"alias_name": "may", "discord_id": 902},
+]
+
+
+def test_common_word_aliases_in_prose_do_not_hijack_the_author():
+    entries, errors = parse_absence_message(
+        "Requesting a leave from 18th to 21st", COMMON_WORD_ALIASES,
+        NOW_DEC17, author_id=200)
+
+    assert errors == []
+    assert [entry["name"] for entry in entries] == ["sam"]
+
+    entries, errors = parse_absence_message(
+        "I will be away from 18th to 21st", COMMON_WORD_ALIASES,
+        NOW_DEC17, author_id=201)
+
+    assert errors == []
+    assert [entry["name"] for entry in entries] == ["bob"]
+
+    entries, errors = parse_absence_message(
+        "I may not be able to participate from 9th to 24th",
+        COMMON_WORD_ALIASES, NOW_DEC03, author_id=202)
+
+    assert errors == []
+    assert [entry["name"] for entry in entries] == ["big sam"]
+
+
+def test_common_word_alias_before_for_does_not_add_a_target():
+    entries, errors = parse_absence_message(
+        "Leave for sam from 18th to 21st", COMMON_WORD_ALIASES,
+        NOW_DEC17, author_id=201)
+
+    assert errors == []
+    assert [entry["name"] for entry in entries] == ["sam"]
+
+    entries, errors = parse_absence_message(
+        "Leave for <@201> from 18th to 21st", COMMON_WORD_ALIASES,
+        NOW_DEC17, author_id=200)
+
+    assert errors == []
+    assert [entry["name"] for entry in entries] == ["bob"]
+
+
+def test_line_start_alias_wins_over_the_author():
+    entries, errors = parse_absence_message(
+        "sam 18th to 21st", ALIASES, NOW_DEC17, author_id=201)
+
+    assert errors == []
+    assert [entry["name"] for entry in entries] == ["sam"]
+    assert entries[0]["id"] == 200
+
+
+def test_line_start_alias_list_wins_over_the_author():
+    entries, errors = parse_absence_message(
+        "sam, bob 19 Nov - 21 Nov", ALIASES, NOW_DEC17, author_id=202)
+
+    assert errors == []
+    assert {entry["name"] for entry in entries} == {"sam", "bob"}
+
+    entries, errors = parse_absence_message(
+        "sam and bob 19 Nov - 21 Nov", ALIASES, NOW_DEC17, author_id=202)
+
+    assert errors == []
+    assert {entry["name"] for entry in entries} == {"sam", "bob"}
+
+
+def test_alias_before_a_colon_wins_over_the_author():
+    entries, errors = parse_absence_message(
+        "sam: 18th to 21st", ALIASES, NOW_DEC17, author_id=201)
+
+    assert errors == []
+    assert [entry["name"] for entry in entries] == ["sam"]
+    assert entries[0]["id"] == 200
+
+
+def test_mention_anywhere_before_the_dates_wins_over_the_author():
+    entries, errors = parse_absence_message(
+        "I am out with <@200> from 18th to 21st", ALIASES, NOW_DEC17,
+        author_id=201)
+
+    assert errors == []
+    assert [entry["name"] for entry in entries] == ["sam"]
+    assert entries[0]["id"] == 200
+
+
+def test_longest_alias_match_wins_over_a_shorter_alias_inside_it():
+    entries, errors = parse_absence_message(
+        "big sam is away from 18th to 21st", ALIASES, NOW_DEC17,
+        author_id=200)
+
+    assert errors == []
+    assert [entry["name"] for entry in entries] == ["big sam"]
+    assert entries[0]["id"] == 202
+
+
+def test_multiple_named_aliases_in_prose_each_get_an_entry():
+    entries, errors = parse_absence_message(
+        "sam and bob are away from 18th to 21st", ALIASES, NOW_DEC17,
+        author_id=202)
+
+    assert errors == []
+    assert {entry["name"] for entry in entries} == {"sam", "bob"}
+
+
+def test_mention_before_the_dates_wins_over_the_author():
+    entries, errors = parse_absence_message(
+        "leave for <@201> from 18th to 21st", ALIASES, NOW_DEC17,
+        author_id=200)
+
+    assert errors == []
+    assert [entry["name"] for entry in entries] == ["bob"]
+
+
+def test_unknown_words_before_dates_are_prose_when_author_fallback_applies():
+    entries, errors = parse_absence_message(
+        "nobody quite like me 18th to 21st", ALIASES, NOW_DEC17,
+        author_id=200)
+
+    assert errors == []
+    assert [entry["name"] for entry in entries] == ["sam"]
+
+
+def test_author_without_alias_and_no_named_alias_gets_guidance():
+    entries, errors = parse_absence_message(
+        "Requesting a leave from 18th to 21st", ALIASES, NOW_DEC17,
+        author_id=999)
+
+    assert entries == []
+    assert any("No alias" in error and "!alias add" in error
+               for error in errors)
+
+
+def test_date_only_post_from_aliasless_author_gets_guidance():
+    entries, errors = parse_absence_message(
+        "18th to 21st", ALIASES, NOW_DEC17, author_id=999)
+
+    assert entries == []
+    assert any("alias" in error.lower() and "!alias add" in error
+               for error in errors)
+
+
+def test_without_author_id_the_old_strict_alias_rules_still_apply():
+    entries, errors = parse_absence_message("18th to 21st", ALIASES, NOW_DEC17)
+    assert entries == []
+    assert any("name" in error.lower() for error in errors)
+
+    entries, errors = parse_absence_message("nobody 18th to 21st", ALIASES, NOW_DEC17)
+    assert entries == []
+    assert any("nobody" in error for error in errors)
+
+
+def test_without_author_id_a_named_alias_still_works_with_ordinal_dates():
+    entries, errors = parse_absence_message("sam 18th to 21st", ALIASES, NOW_DEC17)
+
+    assert errors == []
+    assert [entry["name"] for entry in entries] == ["sam"]
+    assert entries[0]["start"] == "2026-12-18T00:00:00+00:00"
+    assert entries[0]["end"] == "2026-12-21T23:59:59+00:00"
+
+
+# ------------------------------------------------------- ordinal date forms
+
+
+@pytest.mark.parametrize("text", [
+    "sam 18th to 21st",
+    "sam 18th-21st",
+    "sam 18th until 21st",
+    "sam from 18th to 21st",
+    "sam 18th to 21st Dec",
+    "sam Dec 18th to 21st",
+    "sam 18th Dec to 21st Dec",
+    "sam 18th Dec to 21st",
+    "sam Dec 18-21",
+    "sam 18-21 Dec",
+])
+def test_day_range_forms_resolve_to_the_upcoming_dates(text):
+    entries, errors = parse_absence_message(text, ALIASES, NOW_DEC17)
+
+    assert errors == [], text
+    assert len(entries) == 1, text
+    assert entries[0]["start"] == "2026-12-18T00:00:00+00:00", text
+    assert entries[0]["end"] == "2026-12-21T23:59:59+00:00", text
+
+
+def test_single_ordinal_day_is_the_whole_upcoming_day():
+    entries, errors = parse_absence_message("sam 18th", ALIASES, NOW_DEC17)
+
+    assert errors == []
+    assert entries[0]["start"] == "2026-12-18T00:00:00+00:00"
+    assert entries[0]["end"] == "2026-12-18T23:59:59+00:00"
+
+
+def test_day_only_range_rolls_the_end_into_the_next_month():
+    entries, errors = parse_absence_message("sam 30th to 2nd", ALIASES, NOW_DEC17)
+
+    assert errors == []
+    assert entries[0]["start"] == "2026-12-30T00:00:00+00:00"
+    assert entries[0]["end"] == "2027-01-02T23:59:59+00:00"
+
+
+def test_month_inference_at_new_year_from_the_end_month():
+    entries, errors = parse_absence_message(
+        "sam 30th to 2nd Jan", ALIASES, NOW_DEC17)
+
+    assert errors == []
+    assert entries[0]["start"] == "2026-12-30T00:00:00+00:00"
+    assert entries[0]["end"] == "2027-01-02T23:59:59+00:00"
+
+
+def test_month_inference_at_new_year_from_the_start_month():
+    entries, errors = parse_absence_message(
+        "sam 30th Dec to 2nd", ALIASES, NOW_DEC17)
+
+    assert errors == []
+    assert entries[0]["start"] == "2026-12-30T00:00:00+00:00"
+    assert entries[0]["end"] == "2027-01-02T23:59:59+00:00"
+
+
+def test_day_only_range_already_past_rolls_to_the_next_month():
+    entries, errors = parse_absence_message("sam 1st to 5th", ALIASES, NOW_DEC17)
+
+    assert errors == []
+    assert entries[0]["start"] == "2027-01-01T00:00:00+00:00"
+    assert entries[0]["end"] == "2027-01-05T23:59:59+00:00"
+
+
+def test_day_only_range_that_overlaps_today_stays_in_the_current_month():
+    entries, errors = parse_absence_message("sam 15th to 20th", ALIASES, NOW_DEC17)
+
+    assert errors == []
+    assert entries[0]["start"] == "2026-12-15T00:00:00+00:00"
+    assert entries[0]["end"] == "2026-12-20T23:59:59+00:00"
+
+
+@pytest.mark.parametrize("text", [
+    "sam 32nd to 21st",
+    "sam 32nd",
+    "sam 31st Nov - 2nd Dec",
+])
+def test_impossible_ordinal_dates_are_errors(text):
+    entries, errors = parse_absence_message(text, ALIASES, NOW_DEC17)
+
+    assert entries == []
+    assert errors, text
+
+
+def test_reversed_ordinal_range_with_explicit_months_is_an_error():
+    entries, errors = parse_absence_message(
+        "sam 21st Dec to 18th Dec", ALIASES, NOW_DEC17)
+
+    assert entries == []
+    assert any("before it starts" in error for error in errors)
+
+
+def test_ordinal_day_range_uses_the_server_time_zone_wall_clock():
+    entries, errors = parse_absence_message(
+        "sam 18th to 21st", ALIASES, NOW_DEC17, tz=IST)
+
+    assert errors == []
+    assert entries[0]["start"] == "2026-12-17T18:30:00+00:00"
+    assert entries[0]["end"] == "2026-12-21T18:29:59+00:00"
+
+
+# --------------------------------------------------------------- period_days
+
+
+def test_period_days_counts_inclusive_calendar_days():
+    entries, errors = parse_absence_message("sam 18th to 21st", ALIASES, NOW_DEC17)
+    assert errors == []
+    assert period_days(entries[0]) == 4
+
+    entries, errors = parse_absence_message("sam 9th to 24th", ALIASES, NOW_DEC03)
+    assert errors == []
+    assert period_days(entries[0]) == 16
+
+
+def test_period_days_same_day_is_one():
+    entries, errors = parse_absence_message("sam 18th", ALIASES, NOW_DEC17)
+    assert errors == []
+    assert period_days(entries[0]) == 1
+
+
+def test_period_days_for_a_month_rollover():
+    entries, errors = parse_absence_message("sam 30th to 2nd", ALIASES, NOW_DEC17)
+    assert errors == []
+    assert period_days(entries[0]) == 4
+
+
+def test_period_days_is_none_for_manual_or_broken_entries():
+    assert period_days({"name": "sam"}) is None
+    assert period_days({"name": "sam", "start": "nonsense", "end": "nonsense"}) is None
+    assert period_days({"start": "2026-12-21T00:00:00+00:00",
+                        "end": "2026-12-18T23:59:59+00:00"}) is None
+
+
+def test_period_days_uses_the_server_zone_not_the_utc_storage_dates():
+    entries, errors = parse_absence_message(
+        "sam 18th to 21st", ALIASES, NOW_DEC17, tz=IST)
+    assert errors == []
+    # 18-21 Dec IST is stored as 17-21 Dec UTC; the count follows the zone.
+    assert period_days(entries[0], IST) == 4
+    assert period_days(entries[0]) == 5

@@ -84,7 +84,8 @@ def test_absence_only_applies_to_the_players_own_team(clean_db):
     _active_war(db, CHANNEL, missing_list=[{"name": "sam"}, {"name": "bob"}])
     _active_war(db, CHANNEL + 1, missing_list=[{"name": "bob"}])
 
-    run(AbsenceWatcher(FakeBot())._apply_post(GUILD, "sam 19 Nov - 21 Nov", 1234))
+    run(AbsenceWatcher(FakeBot())._apply_post(
+        GUILD, _current_range("sam"), 1234))
 
     war_a = db.one("wars", channel_id=CHANNEL)
     war_b = db.one("wars", channel_id=CHANNEL + 1)
@@ -132,7 +133,7 @@ def test_absence_uses_the_team_role_when_rosters_are_empty(clean_db):
     guild.members.append(member)
 
     run(AbsenceWatcher(FakeBot())._apply_post(
-        GUILD, "sam 23 Nov - 25 Nov", 1234, guild=guild))
+        GUILD, _current_range("sam"), 1234, guild=guild))
 
     assert [entry.get("id")
             for entry in db.one("wars", channel_id=CHANNEL)["absent_list"]] == [500]
@@ -149,7 +150,8 @@ def test_absence_does_not_touch_a_manual_channel_of_the_same_guild(clean_db):
     _active_war(db, CHANNEL)
     _active_war(db, 999)
 
-    run(AbsenceWatcher(FakeBot())._apply_post(GUILD, "sam 19 Nov - 21 Nov", 1234))
+    run(AbsenceWatcher(FakeBot())._apply_post(
+        GUILD, _current_range("sam"), 1234))
 
     assert db.one("wars", channel_id=CHANNEL)["absent_list"]
     assert db.one("wars", channel_id=999)["absent_list"] == []

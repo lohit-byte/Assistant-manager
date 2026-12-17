@@ -134,3 +134,34 @@ def test_a_failed_finish_reports_the_error_and_leaves_the_stale_row(clean_db):
     assert row["missing_list"] == [{"name": "ghost"}]
     assert row["attack_counts"] == {"ghost": 2}
     assert any("Could not close the previous war" in text for text in ctx.texts)
+
+
+def test_a_fresh_war_carries_forward_unfinished_dated_absences(clean_db):
+    """A leave that spans a war boundary (or was posted between wars) survives."""
+    db = clean_db
+    seed_roster(db)
+    now = datetime.now(timezone.utc)
+    started = (now - timedelta(hours=1)).isoformat()
+    finished = (now - timedelta(days=2)).isoformat()
+    seed_war(
+        db,
+        war_start=(now - timedelta(hours=60)).isoformat(),
+        phase="ended",
+        is_active=False,
+        absent_list=[
+            {"name": "sam", "id": 200, "start": started,
+             "end": (now + timedelta(days=2)).isoformat(), "message_id": 77},
+            {"name": "bob", "id": 201, "start": finished,
+             "end": (now - timedelta(days=1)).isoformat(), "message_id": 78},
+            {"name": "cara", "id": 202},  # manual, undated: not carried
+        ],
+    )
+    ctx = make_ctx(channel_id=CHANNEL)
+
+    start_war(war_cog(), ctx, phase="defence", time_left="24h")
+
+    row = db.one("wars", channel_id=CHANNEL)
+    entries = {entry["name"]: entry for entry in row["absent_list"]}
+    assert set(entries) == {"sam"}, "only the unfinished dated leave is carried"
+    assert entries["sam"]["message_id"] == 77
+    assert entries["sam"]["start"] == started

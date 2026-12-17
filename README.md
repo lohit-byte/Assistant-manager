@@ -58,15 +58,23 @@ the pass on every command).
   the war-end warning list always match the current team. If the player is still a team player,
   the automatic alias pass recreates the alias from their nickname (see Alias Management); remove
   them from the team/roster first for a lasting removal.
-* **Absence channel (excused):** link an **Absence channel ID** in Server setup. Members (or staff)
-  post one absence per line as `alias 19 Nov - 21 Nov` — times are optional
-  (`sam 19 Nov 18:00 to 21 Nov 22:00`), aliases may contain spaces, several aliases can share a
-  period (`sam, bob 19-21 Nov`), and a bare `@mention` works too. The bot excuses the player only
-  while that period is running: they are left out of the last-12h missing list and every attack
-  reminder, the board and `!war absent list` show the period, they are chased again when it ends,
-  and deleting or editing the post revokes/replaces the excuse. `!war absent add|remove` still works
-  for a manual, no-date excuse (the `exempt_absent` team/server rule still controls whether absences
-  are excused at all).
+* **Absence channel (excused):** link an **Absence channel ID** in Server setup. Members post in
+  that channel with a date range in natural language — `Requesting a leave from 18th to 21st`,
+  `I have sem exams From 9th to 24th` — and the bot uses the author's own alias automatically.
+  To post for someone else or cover several players, name the alias(es) before the dates
+  (`sam 18th to 21st`, `sam, bob 19 Nov - 21 Nov`; a bare `@mention` works too), with optional
+  times (`sam 19 Nov 18:00 to 21 Nov 22:00`); aliases may contain spaces. The reply confirms the
+  alias, the period and the number of days. The bot excuses the player only while that period is
+  running: they are left out of the last-12h missing list and every attack reminder, the board and
+  `!war absent list` show the period, and they are chased again when it ends. A future period is
+  saved and says when it starts; a period that has already ended is not saved. An absence posted
+  between wars is saved on the team's war row and carried into the next war; editing the post
+  replaces the period and replies, deleting it revokes the excuse. On startup the bot backfills the
+  last 30 days of the absence channel (oldest first, bots/webhooks and ended posts skipped, old
+  posts get no reply), so requests posted while it was offline are tracked without a repost; an
+  older post never overwrites a newer tracked absence for the same player. `!war absent add|remove`
+  still works for a manual, no-date excuse (the `exempt_absent` team/server rule still controls
+  whether absences are excused at all).
 * **Missing Attack Lists:** Track who missed attacks using an alias mapping system (no accidental
   `@mentions`). Reminder pings list the aliases alphabetically, one per line, so a long list stays
   readable on a phone. Attack reminders mention **only the players who still owe attacks** — the
