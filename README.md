@@ -74,7 +74,9 @@ the pass on every command).
   posts get no reply), so requests posted while it was offline are tracked without a repost; an
   older post never overwrites a newer tracked absence for the same player. `!war absent add|remove`
   still works for a manual, no-date excuse (the `exempt_absent` team/server rule still controls
-  whether absences are excused at all).
+  whether absences are excused at all). On the dashboard, **Absences** (under Workspace) lists
+  current and upcoming leave with team, period and day count; staff with the war feature, and team
+  captains for their own team, can add a dated absence for a player or remove an entry.
 * **Missing Attack Lists:** Track who missed attacks using an alias mapping system (no accidental
   `@mentions`). Reminder pings list the aliases alphabetically, one per line, so a long list stays
   readable on a phone. Attack reminders mention **only the players who still owe attacks** — the

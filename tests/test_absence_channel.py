@@ -1130,6 +1130,35 @@ def test_backfill_applies_an_older_post_when_no_newer_entry_exists(clean_db):
     assert older.replies == []
 
 
+def test_backfill_keeps_a_dashboard_added_absence_without_a_message_id(clean_db):
+    """A historical replay must not replace a current manual/dashboard entry."""
+    db = clean_db
+    seed_alias(db, 200, "sam")
+    configure_absence_channel(db)
+    seed_war(db)
+    now = datetime.now(timezone.utc)
+    today = now.date()
+    original = {
+        "name": "sam", "id": 200,
+        "start": (now - timedelta(hours=1)).isoformat(),
+        "end": (now + timedelta(days=2)).isoformat(),
+        "raw": "Added in dashboard",
+    }
+    set_absence(db, WAR_CHANNEL, dict(original))
+    bot, guild, absence = make_backfill_guild()
+    author = FakeMember(200, "Sam", administrator=False, guild=guild)
+    old_post = timed_message(
+        guild, absence, range_text("sam", today, today + timedelta(days=5)),
+        author, now - timedelta(hours=2), message_id=1000)
+    absence.history_messages = [old_post]
+
+    run(AbsenceWatcher(bot).backfill(now=now))
+
+    war = db.one("wars", channel_id=WAR_CHANNEL)
+    assert war["absent_list"] == [original]
+    assert old_post.replies == []
+
+
 def test_backfill_skips_an_ended_old_post(clean_db):
     db = clean_db
     seed_alias(db, 200, "sam")

@@ -109,12 +109,15 @@ def _message_order(value):
         return None
 
 
-def _ordered_merge(absent, entry):
-    """Merge one entry unless the player's stored one came from a newer post.
+def _ordered_merge(absent, entry, preserve_unordered=False):
+    """Merge one entry unless the player's stored one should win.
 
     Returns ``(entries, merged)``. An older message (smaller snowflake) is
     ignored when the same player already has an entry from a newer message, so
-    a startup backfill cannot roll back a leave posted after it.
+    a startup backfill cannot roll back a leave posted after it. During the
+    backfill (preserve_unordered), an existing manual or dashboard entry without
+    a message id also wins: a historical replay cannot prove it is newer than a
+    current absence that was never posted in Discord.
     """
     identity = entry_identity(entry)
     for existing in absent:
@@ -122,8 +125,10 @@ def _ordered_merge(absent, entry):
             continue
         old_order = _message_order(existing.get("message_id"))
         new_order = _message_order(entry.get("message_id"))
-        if (old_order is not None and new_order is not None
-                and new_order < old_order):
+        if old_order is not None and new_order is not None:
+            if new_order < old_order:
+                return absent, False
+        elif preserve_unordered and old_order is None:
             return absent, False
         break
     return merge_absence(absent, entry), True
@@ -441,7 +446,8 @@ class AbsenceWatcher(commands.Cog):
         return entries, errors, tz
 
     async def _apply_post(self, guild_id, content, message_id, guild=None,
-                          author_id=None, now=None, skip_tracked=False):
+                          author_id=None, now=None, skip_tracked=False,
+                          from_backfill=False):
         entries, errors, tz = await self._parse_post(
             guild_id, content, message_id, author_id=author_id, now=now)
         active_written = pending_written = 0
@@ -454,7 +460,8 @@ class AbsenceWatcher(commands.Cog):
                 return None
             (active_written, pending_written, failed,
              outcomes) = await self._write_entries(
-                guild_id, entries, guild=guild, wars=wars)
+                guild_id, entries, guild=guild, wars=wars,
+                preserve_unordered=from_backfill)
             saved = sum(1 for outcome in outcomes if outcome["saved"])
         return {
             "entries": entries,
@@ -598,7 +605,8 @@ class AbsenceWatcher(commands.Cog):
             return role_hits
         return fallback + role_scoped
 
-    async def _write_entries(self, guild_id, entries, guild=None, wars=None):
+    async def _write_entries(self, guild_id, entries, guild=None, wars=None,
+                             preserve_unordered=False):
         """Save dated entries to every war row of the player's own team.
 
         An ended period is never stored. Active rows also excuse a running
@@ -638,7 +646,8 @@ class AbsenceWatcher(commands.Cog):
             for index, entry in mine:
                 if statuses[index] == "ended":
                     continue
-                absent, allowed = _ordered_merge(absent, entry)
+                absent, allowed = _ordered_merge(
+                    absent, entry, preserve_unordered=preserve_unordered)
                 if not allowed:
                     outcomes[index]["blocked"] = True
                     continue
@@ -807,7 +816,7 @@ class AbsenceWatcher(commands.Cog):
                     result = await self._apply_post(
                         guild.id, content, message.id, guild=guild,
                         author_id=author_id, now=created_at,
-                        skip_tracked=True)
+                        skip_tracked=True, from_backfill=True)
             except Exception as e:
                 skipped["error"] += 1
                 if skipped["error"] <= 3:

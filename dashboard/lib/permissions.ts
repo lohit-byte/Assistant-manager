@@ -228,6 +228,7 @@ export function isAppointedStaff(access: GuildAccess | null | undefined): boolea
 /** Dashboard route segment (after /dashboard/<guildId>) to the feature it needs. */
 export const SEGMENT_FEATURES: Record<string, Feature> = {
   '/war': 'war',
+  '/absences': 'war',
   '/race': 'race',
   '/maze': 'maze',
   '/aliases': 'aliases',
@@ -235,7 +236,7 @@ export const SEGMENT_FEATURES: Record<string, Feature> = {
 }
 
 /** Segments that only a team captain may open on top of the member pages. */
-export const CAPTAIN_SEGMENTS = ['', '/war', '/race', '/settings'] as const
+export const CAPTAIN_SEGMENTS = ['', '/war', '/absences', '/race', '/settings'] as const
 
 /**
  * The shape the server returns from GET /api/guild/permissions. Validated here so

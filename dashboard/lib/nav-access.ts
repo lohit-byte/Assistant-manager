@@ -3,8 +3,8 @@
  *
  * The approved model (docs/design/2026-12-06-owner-staff-permissions.md): Overview,
  * Settings, Billing, premium information and Help & Support are open to every
- * member; every other page needs the matching feature checkbox. Captains keep War
- * and Race for their own team, so those two are reachable without a feature.
+ * member; every other page needs the matching feature checkbox. Captains keep War,
+ * Absences and Race for their own team, so those are reachable without a feature.
  *
  * Pure functions only (no React, no server code) so the node test runner can
  * import this module directly.
@@ -31,14 +31,15 @@ export const MEMBER_SEGMENTS: readonly string[] = ['', '/settings', '/billing', 
  */
 export const FEATURE_SEGMENTS: Record<string, readonly Feature[]> = {
   '/war': ['war'],
+  '/absences': ['war'],
   '/race': ['race'],
   '/maze': ['maze'],
   '/aliases': ['aliases'],
   '/setup': ['server_setup', 'teams'],
 }
 
-/** Pages a captain keeps without an appointment (their own team's war and race). */
-export const CAPTAIN_SEGMENTS: readonly string[] = ['', '/war', '/race', '/settings']
+/** Pages a captain keeps without an appointment (their own team's war, absences and race). */
+export const CAPTAIN_SEGMENTS: readonly string[] = ['', '/war', '/absences', '/race', '/settings']
 
 export interface NavItemLike {
   segment: string

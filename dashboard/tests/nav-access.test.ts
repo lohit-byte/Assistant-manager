@@ -39,7 +39,7 @@ test('a plain member sees only Overview, Settings, Billing and Help', () => {
   for (const segment of ['', '/settings', '/billing', '/help']) {
     assert.equal(canSeeSegment(segment, MEMBER), true, `${segment} should be visible`)
   }
-  for (const segment of ['/war', '/race', '/maze', '/aliases', '/setup']) {
+  for (const segment of ['/war', '/absences', '/race', '/maze', '/aliases', '/setup']) {
     assert.equal(canSeeSegment(segment, MEMBER), false, `${segment} should be hidden`)
   }
 })
@@ -109,10 +109,11 @@ test('Discord Manage Server still reveals every page', () => {
 
 /* --------------------------------------------------------------- captains */
 
-test('a captain keeps War and Race for their own team only', () => {
+test('a captain keeps War, Absences and Race for their own team only', () => {
   const viewer = navViewer(access({}), [7])
   assert.equal(viewer.isCaptain, true)
   assert.equal(canSeeSegment('/war', viewer), true)
+  assert.equal(canSeeSegment('/absences', viewer), true)
   assert.equal(canSeeSegment('/race', viewer), true)
   assert.equal(canSeeSegment('/maze', viewer), false)
   assert.equal(canSeeSegment('/aliases', viewer), false)

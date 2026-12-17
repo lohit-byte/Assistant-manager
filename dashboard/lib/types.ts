@@ -19,6 +19,8 @@ export interface Guild {
   war_channel_id: Id | null
   maze_channel_id: Id | null
   absence_channel_id: Id | null
+  /** IANA zone used to read absence dates; null/unset means UTC. */
+  timezone?: string | null
   /**
    * Legacy role-id columns. Phase 1 of the owner/staff model no longer reads or
    * writes them (staff is now owner + guild_staff appointments); they are kept
@@ -42,6 +44,13 @@ export interface WarSettings {
 export interface WarEntry {
   name: string
   id?: Id
+  /** Dated absence window (UTC ISO); absent on manual `!war absent add` rows. */
+  start?: string | null
+  end?: string | null
+  /** Original absence-channel text, for display only. */
+  raw?: string | null
+  /** Discord message that carries this absence (null for manual/dashboard rows). */
+  message_id?: Id | null
 }
 
 export interface War {

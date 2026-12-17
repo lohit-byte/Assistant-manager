@@ -506,7 +506,11 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'Link an `Absence channel` in `Server setup`. A player posts one absence per line in that channel, for example `sam 19 Nov - 21 Nov`. Times are optional, several aliases can share a period, and a plain `@mention` works too. The bot excuses the player only while the period is running and chases them again when it ends. Editing or deleting the post changes the excuse.',
+            text: 'Link an `Absence channel` in `Server setup`. A player posts a date range in that channel, for example `Requesting a leave from 18th to 21st`; the bot uses the author\'s own alias and replies with the period and day count. To post for someone else, or cover several players, name the alias before the dates (`sam 19 Nov - 21 Nov`, `sam: 18th to 21st`); a plain `@mention` works too. The bot excuses the player only while the period is running and chases them again when it ends. Editing or deleting the post changes the excuse.',
+          },
+          {
+            kind: 'text',
+            text: 'On the dashboard, open **Absences** (under Workspace) to see current and upcoming leave with team, period and day count. Staff with the war feature, and team captains for their own team, can add a dated absence for a player or remove an entry. An absence posted in Discord is revoked by editing or deleting that post; removing it on the dashboard does not delete the message.',
           },
           {
             kind: 'text',

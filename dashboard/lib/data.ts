@@ -185,6 +185,14 @@ export async function getWar(supabase: SupabaseClient, channelId: string): Promi
   return (data as War | null) ?? null
 }
 
+/** Every war row of the server: active and inactive, since between-wars absences live there. */
+export async function listWarRows(supabase: SupabaseClient, guildId: string): Promise<War[]> {
+  const { data, error } = await supabase.from('wars').select('*').eq('guild_id', guildId)
+
+  throwIfError(error, 'Could not load wars')
+  return (data as War[] | null) ?? []
+}
+
 export async function updateWar(
   supabase: SupabaseClient,
   channelId: string,

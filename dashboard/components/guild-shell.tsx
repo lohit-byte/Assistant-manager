@@ -15,6 +15,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import {
   ArrowLeft,
   BookOpen,
+  CalendarDays,
   Check,
   ChevronsUpDown,
   CreditCard,
@@ -118,6 +119,12 @@ const NAV_GROUPS = [
         hint: 'War clock, attendance and setup status',
       },
       { name: 'War', segment: '/war', icon: Swords, hint: 'War clock, attacks, warnings and rating' },
+      {
+        name: 'Absences',
+        segment: '/absences',
+        icon: CalendarDays,
+        hint: 'Leave dates, day counts and who is excused',
+      },
       { name: 'Race', segment: '/race', icon: Flag, hint: 'Race nodes, DYP targets and reminder pings' },
       { name: 'Maze', segment: '/maze', icon: Map, hint: 'Maze schedule and discount alerts' },
     ],
