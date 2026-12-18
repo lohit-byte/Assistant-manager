@@ -32,8 +32,13 @@ PLAN_NAMES = {
 }
 
 DEFENCE = ("defence", "defense")
-PHASE = timedelta(hours=24)
-WAR = timedelta(hours=48)
+PHASE = timedelta(hours=24)        # standard defence phase
+ATTACK = timedelta(hours=24)       # attack is always the last 24h
+MAX_DEFENCE = timedelta(hours=48)  # Legendary League preparation day
+WAR = timedelta(hours=48)          # standard war; fallback for rows without war_end
+# Wars store their real end in wars.war_end. Legendary League runs a 48h
+# preparation (defence) day followed by the usual 24h attack day; rows written
+# before war_end existed keep the original fixed 48h timeline (war_start + WAR).
 # The missing list is silent for defence and the first 12h of attack: it only
 # appears in the last 12h of the war, when chasing players can still help.
 MISSING_WINDOW = timedelta(hours=12)
@@ -70,7 +75,7 @@ def parse_done_report(content):
     count = int(match.group(1) or match.group(2) or 0)
     return True, (count if count > 0 else None)
 
-# Channel reminders for the fixed 48h war timeline, expressed as seconds before
+# Channel reminders for the war timeline, expressed as seconds before
 # the war ends (offset, key, human label). "attack_started" is sent by the phase
 # switch itself; "war_ended" is sent by finish_war to the staff roles.
 PING_SCHEDULE = [
@@ -180,7 +185,7 @@ def _ping_phase_label(offset):
     return "defence" if offset > 24 * 3600 else "attack"
 
 def parse_time(time_str):
-    regex = re.compile(r'((?P<hours>\d+?)h)?((?P<minutes>\d+?)m)?')
+    regex = re.compile(r'((?P<days>\d+?)d)?((?P<hours>\d+?)h)?((?P<minutes>\d+?)m)?')
     parts = regex.fullmatch(time_str.lower().replace(" ", ""))
     if not parts: return None
     time_params = {name: int(param) for name, param in parts.groupdict().items() if param}
@@ -193,39 +198,67 @@ def to_utc(s: str) -> datetime:
     dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
-def phase_at(start: datetime, now: datetime) -> str:
-    """Fixed war timeline: defence for the first 24h, attack for the last 24h."""
+def war_end_at(war):
+    """Real war end; rows created before ``wars.war_end`` keep the 48h clock."""
+    if not war:
+        return None
+    end = to_utc(war.get("war_end"))
+    if end:
+        return end
+    start = to_utc(war.get("war_start"))
+    return start + WAR if start else None
+
+
+def war_length_at(war):
+    """Stored war span; the standard 48h when the row predates ``war_end``."""
+    start = to_utc(war.get("war_start")) if war else None
+    end = war_end_at(war)
+    return end - start if start and end else WAR
+
+
+def phase_at(start: datetime, now: datetime, war_end: datetime | None = None) -> str:
+    """War phase. Attack is always the last 24h; ``war_end`` is the stored real
+    end, falling back to the old fixed 48h timeline when it is absent."""
     if not start: return "unknown"
-    if now >= start + WAR: return "ended"
-    return "attack" if now >= start + PHASE else "defence"
+    end = war_end or start + WAR
+    if now >= end: return "ended"
+    return "attack" if now >= end - ATTACK else "defence"
 
 
-def phase_bounds(start: datetime, phase: str):
+def phase_bounds(start: datetime, phase: str, war_end: datetime | None = None):
     """(start, end) of the phase that is running at ``phase``."""
-    if phase == "defence": return start, start + PHASE
-    return start + PHASE, start + WAR
+    end = war_end or start + WAR
+    if phase == "defence": return start, end - ATTACK
+    return end - ATTACK, end
 
 
-def missing_window_starts(start: datetime) -> datetime | None:
-    """When the missing list opens: the last 12h of the 48h war."""
-    return start + WAR - MISSING_WINDOW if start else None
+def missing_window_starts(start: datetime, war_end: datetime | None = None) -> datetime | None:
+    """When the missing list opens: the last 12h of the war."""
+    if not start and not war_end:
+        return None
+    end = war_end or start + WAR
+    return end - MISSING_WINDOW
 
 
-def missing_window_open(start: datetime, now: datetime | None = None) -> bool:
-    """True only during the last 12h of the war (``start + 36h`` .. ``start + 48h``)."""
-    if not start:
+def missing_window_open(start: datetime, now: datetime | None = None,
+                        war_end: datetime | None = None) -> bool:
+    """True only during the last 12h of the war."""
+    if not start and not war_end:
         return False
+    end = war_end or start + WAR
     now = now or datetime.now(timezone.utc)
-    return missing_window_starts(start) <= now < start + WAR
+    return end - MISSING_WINDOW <= now < end
 
 
-def missing_window_eta(start: datetime, now: datetime | None = None) -> str:
+def missing_window_eta(start: datetime, now: datetime | None = None,
+                       war_end: datetime | None = None) -> str:
     """``"starts in 36h 0m"`` before the window, ``"is live now"`` inside it."""
-    starts = missing_window_starts(start)
-    if not starts:
+    if not start and not war_end:
         return ""
+    end = war_end or start + WAR
+    starts = end - MISSING_WINDOW
     now = now or datetime.now(timezone.utc)
-    if missing_window_open(start, now):
+    if starts <= now < end:
         return "is live now"
     return f"starts in {fmt_td(starts - now)}"
 
@@ -1201,7 +1234,7 @@ class WarTracker(commands.Cog):
                     print(f"Skipping war {channel_id}: guild mismatch")
                     continue
 
-                current = phase_at(start, now)
+                current = phase_at(start, now, war_end_at(war))
                 if current == "ended":
                     # finish_war returns False on a transient failure: keep the
                     # war active and let the updater retry every 60s.
@@ -1416,7 +1449,7 @@ class WarTracker(commands.Cog):
             if persist and absent_changed:
                 await _persist({"absent_list": absent_kept})
             return list(war.get("missing_list") or []), 0, None
-        if not force and not missing_window_open(start, now):
+        if not force and not missing_window_open(start, now, war_end_at(war)):
             changed = bool(_normalise_entries(war.get("missing_list")))
             if persist and (changed or absent_changed):
                 update = {}
@@ -1462,17 +1495,20 @@ class WarTracker(commands.Cog):
         return entries, skipped, team
 
     @staticmethod
-    def _missing_window_note(start, now=None):
+    def _missing_window_note(start, now=None, war_end=None):
         """What the war-start embed says about the (deliberately empty) list."""
-        return (f"The missing list {missing_window_eta(start, now)} — it only "
+        return (f"The missing list {missing_window_eta(start, now, war_end)} — it only "
                 f"shows players in the last {int(MISSING_WINDOW.total_seconds() // 3600)}h "
                 "of the war.")
 
     async def start_timer(self, ctx, phase, time_str):
         async with self.start_locks[ctx.channel.id]:
             td = parse_time(time_str)
-            if not td: return await ctx.send("❌ Invalid time. Use `20h` or `1h30m`.")
-            if td > PHASE: return await ctx.send("❌ Time left in a phase cannot exceed 24 hours.")
+            if not td: return await ctx.send("❌ Invalid time. Use `2d`, `20h` or `1h30m`.")
+            if phase in DEFENCE and td > MAX_DEFENCE:
+                return await ctx.send("❌ Time left in defence cannot exceed 48 hours.")
+            if phase not in DEFENCE and td > ATTACK:
+                return await ctx.send("❌ Time left in attack cannot exceed 24 hours.")
 
             now = datetime.now(timezone.utc)
             existing_war = await get_war(ctx.channel.id, ctx.guild.id)
@@ -1489,12 +1525,13 @@ class WarTracker(commands.Cog):
             except Exception as e:
                 print(f"War owner lookup failed for channel {ctx.channel.id}: {e}")
 
-            # A war row can still be is_active=True when its 48h timeline already
+            # A war row can still be is_active=True when its timeline already
             # ended (the bot was offline at the end). Finish that war first so its
             # final missing list is announced/persisted, then start a fresh war
             # instead of re-basing the finished one's clock and lists.
             if (existing_war and existing_war.get("is_active")
-                    and phase_at(to_utc(existing_war.get("war_start")), now) == "ended"):
+                    and phase_at(to_utc(existing_war.get("war_start")), now,
+                                 war_end_at(existing_war)) == "ended"):
                 if not await self.finish_war(ctx.channel.id, ctx.channel):
                     return await ctx.send(
                         "❌ Could not close the previous war (database error), so no new "
@@ -1509,16 +1546,24 @@ class WarTracker(commands.Cog):
                         f"❌ **Team limit reached!** Your **{plan_name}** plan allows "
                         f"**{max_teams}** active team(s). Upgrade on the dashboard to add more.")
 
-            # The war timeline is fixed: defence 24h -> attack 24h. The command argument
-            # is the time left in the phase the staff member names, so the war start is
-            # back-dated accordingly (works even if tracking begins mid-war).
+            # The command argument is the time left in the phase the staff member
+            # names. Attack is always the last 24h; defence is 24h normally and 48h
+            # in Legendary League, so the real war end is stored (wars.war_end) and
+            # war_start is back-dated for display/identity. Re-basing an active war
+            # keeps its 48h defence.
+            existing_span = war_length_at(existing_war) if (
+                existing_war and existing_war.get("is_active")) else WAR
+            legendary = existing_span > WAR
             if phase in DEFENCE:
-                war_start = now + td - PHASE
+                war_end = now + td + ATTACK
+                defence_len = (MAX_DEFENCE if (td > PHASE or legendary)
+                               else PHASE)
+                war_start = war_end - defence_len - ATTACK
             else:
-                war_start = now + td - WAR
+                war_end = now + td
+                war_start = war_end - (MAX_DEFENCE + ATTACK if legendary else WAR)
 
-            current_phase = phase_at(war_start, now)
-            war_end = war_start + WAR
+            current_phase = phase_at(war_start, now, war_end)
 
             saved = False
             try:
@@ -1526,6 +1571,7 @@ class WarTracker(commands.Cog):
                     "guild_id": ctx.guild.id,
                     "channel_id": ctx.channel.id,
                     "war_start": war_start.isoformat(),
+                    "war_end": war_end.isoformat(),
                     "phase": current_phase,
                     "is_active": True,
                 }
@@ -1573,7 +1619,7 @@ class WarTracker(commands.Cog):
                 saved = True
 
                 war = await get_war(ctx.channel.id, ctx.guild.id)
-                if war and fresh_war and missing_window_open(war_start, now):
+                if war and fresh_war and missing_window_open(war_start, now, war_end):
                     # Tracking started inside the last 12h: the list opens at once.
                     await self._sync_missing(ctx.guild.id, ctx.channel.id, war)
 
@@ -1583,15 +1629,17 @@ class WarTracker(commands.Cog):
                     self.status_updater(ctx.channel.id, ctx.channel)
                 )
 
-                phase_end = war_start + PHASE if current_phase == "defence" else war_end
+                total_hours = int((war_end - war_start).total_seconds() // 3600)
+                attack_hours = int(ATTACK.total_seconds() // 3600)
+                phase_end = war_end - ATTACK if current_phase == "defence" else war_end
                 embed = discord.Embed(title="✅ War tracking started", color=discord.Color.blue())
-                embed.add_field(name="War clock", value=f"{fmt_td(war_end - now)} left (48h → 0h)", inline=True)
+                embed.add_field(name="War clock", value=f"{fmt_td(war_end - now)} left ({total_hours}h → 0h)", inline=True)
                 embed.add_field(name=current_phase.title(), value=f"{fmt_td(phase_end - now)} left", inline=True)
                 embed.add_field(name="Phase ends", value=f"<t:{int(phase_end.timestamp())}:R>", inline=True)
                 embed.add_field(name="War ends", value=f"<t:{int(war_end.timestamp())}:R>", inline=True)
                 if fresh_war:
                     embed.add_field(name="Missing list",
-                                    value=self._missing_window_note(war_start, now),
+                                    value=self._missing_window_note(war_start, now, war_end),
                                     inline=False)
                 else:
                     embed.add_field(
@@ -1600,7 +1648,7 @@ class WarTracker(commands.Cog):
                                "missing entry was kept. To start a brand-new war instead, "
                                "run `!war cancel` first."),
                         inline=False)
-                embed.set_footer(text="Defence = 48h → 24h left · Attack = 24h → 0h left. Live board updates every minute.")
+                embed.set_footer(text=f"Defence = {total_hours}h → {attack_hours}h left · Attack = {attack_hours}h → 0h left. Live board updates every minute.")
                 await ctx.send(embed=embed)
                 war = await get_war(ctx.channel.id, ctx.guild.id)
                 if war:
@@ -1855,9 +1903,14 @@ class WarTracker(commands.Cog):
         if not start:
             print(f"War warning ping skipped: no war start in channel {channel_id}")
             return False, "Missing war start"
-        ended = datetime.now(timezone.utc) >= start + WAR
+        # The queued row names its war; the channel's stored war_end applies only
+        # when it is the same war, otherwise old rows keep the 48h fallback.
+        war_end = (war_end_at(war)
+                   if _war_start_matches(row.get("war_start"), war.get("war_start"))
+                   else None) or start + WAR
+        ended = datetime.now(timezone.utc) >= war_end
 
-        content = warning_ping_content(row, start + WAR, ended=ended, war_start=start)
+        content = warning_ping_content(row, war_end, ended=ended, war_start=start)
         # A warning names one player only: no team-role or @here ping goes out.
         war = {**war, "team_role_id": None}
         ok = await self._send_ping(
@@ -1929,7 +1982,8 @@ class WarTracker(commands.Cog):
                     return
 
                 now = datetime.now(timezone.utc)
-                current = phase_at(start, now)
+                war_end = war_end_at(war) or start + WAR
+                current = phase_at(start, now, war_end)
                 if current == "ended":
                     if await self.finish_war(channel_id, channel):
                         return
@@ -1958,7 +2012,7 @@ class WarTracker(commands.Cog):
                     except Exception as e:
                         print(f"Missing list sync failed in {channel_id}: {e}")
 
-                war_end = start + WAR
+                war_end = war_end_at(war) or start + WAR
                 sent = _sent_keys(war)
                 changed = False
 
@@ -2026,7 +2080,7 @@ class WarTracker(commands.Cog):
         # stale) list here would only confuse the team.
         now = datetime.now(timezone.utc)
         rest = []
-        if missing_window_open(start, now):
+        if missing_window_open(start, now, war_end_at(war)):
             missing = await self._owing_entries(war, cfg["attacks_required"])
             war = {**war, "missing_list": missing}
             # Full roll, then split: see send_reminder. This branch runs when the
@@ -2177,7 +2231,7 @@ class WarTracker(commands.Cog):
         return text, tagged and shown > 0
 
     async def send_reminder(self, channel, war, start, key, label):
-        war_end = start + WAR
+        war_end = war_end_at(war) or start + WAR
         war_ts = int(war_end.timestamp())
         if key in ATTACK_REMINDER_TITLES:
             # Attack-phase reminders point at the aliases that still owe
@@ -2321,8 +2375,8 @@ class WarTracker(commands.Cog):
         if not start:
             return discord.Embed(title="No Active War", color=discord.Color.light_grey())
 
-        current = phase_at(start, now)
-        war_end = start + WAR
+        war_end = war_end_at(war) or start + WAR
+        current = phase_at(start, now, war_end)
         missing = _sort_entries(war.get("missing_list") or [])
         absent = _sort_entries(war.get("absent_list") or [])
         sent = _sent_keys(war)
@@ -2343,8 +2397,9 @@ class WarTracker(commands.Cog):
                 ),
             )
 
-        phase_start, phase_end = phase_bounds(start, current)
-        bar = progress_bar((now - phase_start).total_seconds(), 86400)
+        phase_start, phase_end = phase_bounds(start, current, war_end)
+        bar = progress_bar((now - phase_start).total_seconds(),
+                           (phase_end - phase_start).total_seconds())
         if current == "defence":
             title = f"🛡️ DEFENCE PHASE{team}"
             color = discord.Color.blue()
@@ -2364,11 +2419,11 @@ class WarTracker(commands.Cog):
             ]
         lines.append(f"War ends: <t:{int(war_end.timestamp())}:R>")
         lines.append(f"Last updated: <t:{int(now.timestamp())}:t>")
-        window_open = missing_window_open(start, now)
+        window_open = missing_window_open(start, now, war_end)
         if not window_open:
             # The list is silent for defence and the first 12h of attack: say
             # when it opens instead of showing a misleading "Missing (0)".
-            lines.append(f"⚠️ Missing list {missing_window_eta(start, now)} "
+            lines.append(f"⚠️ Missing list {missing_window_eta(start, now, war_end)} "
                          f"(last {int(MISSING_WINDOW.total_seconds() // 3600)}h of the war).")
         if title_prefix:
             lines.insert(0, title_prefix)
@@ -2747,7 +2802,8 @@ class WarTracker(commands.Cog):
                 "`!war defence ends <time>`.")
         start = to_utc(war.get("war_start"))
         now = datetime.now(timezone.utc)
-        phase = phase_at(start, now)
+        war_end = war_end_at(war) or start + WAR
+        phase = phase_at(start, now, war_end)
         cfg = await get_settings(ctx.guild.id, ctx.channel.id)
         required = cfg["attacks_required"]
         war = await self._attach_roster(war, ctx.guild.id, ctx.channel.id)
@@ -2793,13 +2849,13 @@ class WarTracker(commands.Cog):
         if phase == "ended":
             headline = "🏁 **War ended**"
         elif phase == "defence":
-            headline = (f"🛡️ **Defence** · **{fmt_td(start + PHASE - now)}** left "
+            headline = (f"🛡️ **Defence** · **{fmt_td(war_end - ATTACK - now)}** left "
                         f"in phase")
         else:
-            headline = f"⚔️ **Attack** · **{fmt_td(start + WAR - now)}** left"
+            headline = f"⚔️ **Attack** · **{fmt_td(war_end - now)}** left"
         lines = [
             headline,
-            f"War ends <t:{int((start + WAR).timestamp())}:R>",
+            f"War ends <t:{int(war_end.timestamp())}:R>",
             f"Players **{players}** · Done **{done}** · Still short **{len(short)}** "
             f"· Excused **{excused}**",
             f"Required **{required}/{MAX_REQUIRED_ATTACKS}** · "
@@ -3024,7 +3080,8 @@ class WarTracker(commands.Cog):
             if not war or not war.get("is_active"):
                 return await self._reply_ephemeral(interaction, "ℹ️ No active war here.")
             start = to_utc(war.get("war_start"))
-            if phase_at(start, datetime.now(timezone.utc)) != "attack":
+            if phase_at(start, datetime.now(timezone.utc),
+                        war_end_at(war)) != "attack":
                 return await self._reply_ephemeral(
                     interaction,
                     "🛡️ Attacks can only be reported during the attack phase.")
@@ -3059,7 +3116,7 @@ class WarTracker(commands.Cog):
                     window_open = False  # legacy one-tap: never re-add
                 else:
                     target = min(int(count), required) if required else int(count)
-                    window_open = missing_window_open(to_utc(war.get("war_start")))
+                    window_open = missing_window_open(to_utc(war.get("war_start")), war_end=war_end_at(war))
                 counts, missing, _old = set_player_total(
                     war, my_alias, user.id, names, target, required, window_open)
                 new_total = int(counts.get(key) or 0)
@@ -3160,9 +3217,9 @@ class WarTracker(commands.Cog):
                 return await ctx.send("ℹ️ No war data found.")
             war = await self._attach_roster(war, ctx.guild.id, ctx.channel.id)
             start = to_utc(war.get("war_start"))
-            if war.get("is_active") and not missing_window_open(start):
+            if war.get("is_active") and not missing_window_open(start, war_end=war_end_at(war)):
                 return await ctx.send(
-                    f"⏳ The missing list {missing_window_eta(start)} "
+                    f"⏳ The missing list {missing_window_eta(start, war_end=war_end_at(war))} "
                     "(last 12h of the war) — nothing to change yet.")
             missing = _sort_entries(war.get("missing_list") or [])
             absent = war.get("absent_list") or []
@@ -3336,7 +3393,7 @@ class WarTracker(commands.Cog):
                 ctx.guild.id, discord_id, war, name)
             counts, missing, old_count = set_player_total(
                 war, name, discord_id, names, new_count, required,
-                missing_window_open(to_utc(war.get("war_start"))))
+                missing_window_open(to_utc(war.get("war_start")), war_end=war_end_at(war)))
             await update_war(ctx.channel.id, ctx.guild.id, {
                 "attack_counts": counts,
                 "missing_list": missing,
@@ -3635,7 +3692,8 @@ class WarTracker(commands.Cog):
                            "next war."), None
         start = to_utc(war.get("war_start"))
         now = datetime.now(timezone.utc)
-        phase = phase_at(start, now)
+        war_end = war_end_at(war) or (start + WAR if start else None)
+        phase = phase_at(start, now, war_end)
         if not war.get("is_active") or phase == "ended":
             return False, ("🏁 The war has ended — wait for staff to start a new "
                            "war."), None
@@ -3643,7 +3701,7 @@ class WarTracker(commands.Cog):
             return False, "⏳ Attacks can only be reported once the attack phase starts.", None
         message = getattr(interaction, "message", None)
         carried = reminder_war_end(message) if message is not None else None
-        if carried is not None and carried != int((start + WAR).timestamp()):
+        if carried is not None and carried != int(war_end.timestamp()):
             return False, (
                 "⚠️ That's an old reminder — check the latest message in this "
                 "channel. If the war ended, wait for staff to start a new one."), None
@@ -3781,7 +3839,7 @@ class WarTracker(commands.Cog):
         # puts the player back on the missing list while the list is open.
         counts, missing, old_total = set_player_total(
             war, my_alias, message.author.id, names, done, required,
-            missing_window_open(to_utc(war.get("war_start"))))
+            missing_window_open(to_utc(war.get("war_start")), war_end=war_end_at(war)))
         total = int(counts.get(key) or 0)
 
         await update_war(message.channel.id, message.guild.id, {
@@ -3828,7 +3886,8 @@ class WarTracker(commands.Cog):
             if not war:
                 return
             start = to_utc(war.get("war_start"))
-            phase = phase_at(start, datetime.now(timezone.utc))
+            war_end = war_end_at(war) or (start + WAR if start else None)
+            phase = phase_at(start, datetime.now(timezone.utc), war_end)
             if not war.get("is_active") or phase == "ended":
                 # The row may linger until the updater closes it; reporting is
                 # over either way, so tell the player instead of asking a count.
@@ -3857,7 +3916,7 @@ class WarTracker(commands.Cog):
             return await self._reply_then_delete(
                 message,
                 "⏳ Attacks can only be reported once the attack phase starts "
-                f"(<t:{int((to_utc(war.get('war_start')) + PHASE).timestamp())}:R>).")
+                f"(<t:{int((war_end - ATTACK).timestamp())}:R>).")
         if nudge:
             return await self._ask_for_plain_report(message)
         if plain and reported is None:
@@ -3943,7 +4002,7 @@ class WarTracker(commands.Cog):
                     "missing_excluded": _without_exclusion(war, name),
                 }
                 counts[name] = 0
-                if missing_window_open(to_utc(war.get("war_start"))):
+                if missing_window_open(to_utc(war.get("war_start")), war_end=war_end_at(war)):
                     missing = list(missing) + [dict(entry)]
                     update["missing_list"] = missing
                 await update_war(

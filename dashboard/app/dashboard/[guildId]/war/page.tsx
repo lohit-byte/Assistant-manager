@@ -456,7 +456,10 @@ function WarContent() {
     const start = warWindow.start
     if (!start) return []
     const elapsedHours = Math.max(1, Math.ceil((now.getTime() - start.getTime()) / 3_600_000))
-    const span = Math.min(48, elapsedHours)
+    const totalHours = warWindow.warEnd
+      ? Math.max(1, Math.round((warWindow.warEnd.getTime() - start.getTime()) / 3_600_000))
+      : 48
+    const span = Math.min(totalHours, elapsedHours)
     const buckets = Array.from({ length: span }, (_, index) => ({
       label: `+${index}h`,
       value: 0,
@@ -470,7 +473,7 @@ function WarContent() {
       buckets[offset].value += log.attacks
     }
     return buckets
-  }, [warWindow.start, warLogs, now])
+  }, [warWindow.start, warWindow.warEnd, warLogs, now])
 
   const attackChartTotal = useMemo(
     () => attackChart.reduce((total, bucket) => total + bucket.value, 0),
@@ -1036,7 +1039,7 @@ function WarContent() {
     }
   }
 
-  /* A dashboard label only: the war start, phase and 48 h clock stay Discord's. */
+  /* A dashboard label only: the war start, phase and clock stay Discord's. */
   const startWarNameEdit = () => {
     setNameDraft(warName ?? '')
     setEditingName(true)
@@ -1561,13 +1564,25 @@ function WarContent() {
   ]
   const activeTab = tabs.some((entry) => entry.id === tab) ? tab : 'attendance'
 
+  const warSpanMs =
+    warWindow.start && warWindow.warEnd
+      ? Math.max(1, warWindow.warEnd.getTime() - warWindow.start.getTime())
+      : 48 * 3600_000
   const warProgress =
     warWindow.start && warWindow.warEnd
       ? Math.min(
           100,
-          Math.max(0, ((now.getTime() - warWindow.start.getTime()) / (48 * 3600_000)) * 100),
+          Math.max(0, ((now.getTime() - warWindow.start.getTime()) / warSpanMs) * 100),
         )
       : 0
+  const warTotalHours = Math.round(warSpanMs / 3_600_000)
+  const warDefenceHours =
+    warWindow.start && warWindow.defenceEnd
+      ? Math.max(
+          1,
+          Math.round((warWindow.defenceEnd.getTime() - warWindow.start.getTime()) / 3_600_000),
+        )
+      : 24
 
   if (loading) {
     return (
@@ -1728,7 +1743,7 @@ function WarContent() {
                                 size="sm"
                                 onClick={startWarNameEdit}
                                 aria-label="Edit war name"
-                                title="Name this war. The dates and 48 h clock stay on the Discord war."
+                                title="Name this war. The dates and war clock stay on the Discord war."
                                 className="px-1.5"
                               >
                                 <Pencil className="h-3.5 w-3.5" aria-hidden />
@@ -1777,7 +1792,7 @@ function WarContent() {
                                   : 'text-slate-600'
                               }`}
                             >
-                              Defence / 24h
+                              Defence / {warDefenceHours}h
                             </span>
                             <span
                               className={`mono-label ${
@@ -1786,10 +1801,16 @@ function WarContent() {
                                   : 'text-slate-600'
                               }`}
                             >
-                              Attack / 24h
+                              Attack / {warTotalHours - warDefenceHours}h
                             </span>
                           </div>
-                          <div className="rail" aria-hidden>
+                          <div
+                            className="rail"
+                            style={{
+                              gridTemplateColumns: `${warDefenceHours}fr ${warTotalHours - warDefenceHours}fr`,
+                            }}
+                            aria-hidden
+                          >
                             <span className="rail__seg rail__seg--defence" />
                             <span className="rail__seg rail__seg--attack" />
                             <span
@@ -1798,7 +1819,7 @@ function WarContent() {
                             />
                           </div>
                           <div className="mt-2 flex items-center justify-between">
-                            <span className="mono-label text-slate-600">48h left</span>
+                            <span className="mono-label text-slate-600">{warTotalHours}h left</span>
                             <span className="mono-label text-slate-600">24h left</span>
                             <span className="mono-label text-slate-600">0h</span>
                           </div>

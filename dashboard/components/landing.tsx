@@ -474,7 +474,7 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
               >
                 <div className="mr-5 border-r border-white/[0.08] pr-5 pt-3">
                   <p className="mono-label">War board</p>
-                  <p className="data-mono mt-1 text-[14px] text-slate-100">48 hours</p>
+                  <p className="data-mono mt-1 text-[14px] text-slate-100">48 / 72 hours</p>
                 </div>
                 <div className="mr-5 border-r border-white/[0.08] pr-5 pt-3">
                   <p className="mono-label">Race tracker</p>

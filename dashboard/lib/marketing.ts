@@ -1,7 +1,7 @@
 /**
  * Every public-facing string for the landing page lives here so the copy can be replaced
  * without touching markup. All facts come from the bot and dashboard code in this repo
- * (14-day trial in lib/constants.ts, 48h war in bot/cogs/war.py, 6 attacks per player,
+ * (14-day trial in lib/constants.ts, war clock in bot/cogs/war.py (48h, or 72h in Legendary), 6 attacks per player,
  * Discord identify + guilds scopes in components/landing.tsx).
  *
  * Sample board values are fictional and marked as sample in the UI.
@@ -78,13 +78,13 @@ export const FAQ = [
 
 export const clock = {
   stamp: '02 / War clock',
-  title: 'Defence for 24 hours. Attack for 24. The board switches for you.',
+  title: 'Defence first. Then attack. The board switches for you.',
   body:
-    'The in-game war clock runs 48h to 0h. The bot moves the board from defence to attack on its own, pings the channel at the switch, and keeps the missing list in front of the people who can fix it.',
+    'The in-game war clock runs to 0h: 48h normally, 72h in Legendary League (48h defence, then 24h attack). The bot moves the board from defence to attack on its own, pings the channel at the switch, and keeps the missing list in front of the people who can fix it.',
   facts: [
-    { value: '48h', label: 'war clock, start to end' },
-    { value: '24h', label: 'defence holds the first half' },
-    { value: '24h', label: 'attack takes the last half' },
+    { value: '48h / 72h', label: 'war clock, start to end' },
+    { value: '24h / 48h', label: 'defence holds the first phase' },
+    { value: '24h', label: 'attack takes the last phase' },
     { value: '6', label: 'attacks per player by default' },
   ],
   localTimeLabel: 'Your local time, used for maze discounts',
@@ -108,7 +108,7 @@ export const features = {
       name: 'War phase timers',
       tag: 'War / live',
       description:
-        'Defence and attack countdowns that follow the 48h clock, with automatic phase switches and channel pings.',
+        'Defence and attack countdowns that follow the war clock (48h, or 72h in Legendary), with automatic phase switches and channel pings.',
     },
     {
       id: '02',

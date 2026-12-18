@@ -384,7 +384,7 @@ export const HELP_GUIDES: HelpGuide[] = [
     title: 'War clock, attack reports and the missing list',
     category: 'war',
     summary:
-      'A war runs 48 hours: 24 of defence, then 24 of attack. Players report in their team war channel; the missing list opens in the final 12 hours.',
+      'A war runs 48 hours: 24 of defence, then 24 of attack. Legendary League runs 72 hours (48 defence, 24 attack). Players report in their team war channel; the missing list opens in the final 12 hours.',
     keywords: ['war', 'attacks done', 'missing list', 'attack phase', 'defence', 'report'],
     sections: [
       {
@@ -392,7 +392,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'A war runs 48 hours: 24 defence, then 24 attack. Staff start with `!war defence ends 24h` (or the time left, e.g. `!war defence ends 12h`). If tracking starts mid-war, pass the time left in the current phase, e.g. `!war attack ends 20h`. A phase cannot exceed 24 hours; write time as `24h` or `1h30m`.',
+            text: 'A war runs 48 hours: 24 defence, then 24 attack. Legendary League uses a 48-hour defence day, so it runs 72 hours. Staff start with `!war defence ends 24h` (or the time left, e.g. `!war defence ends 12h`; in Legendary pass the time left, e.g. `!war defence ends 1d23h`). If tracking starts mid-war, pass the time left in the current phase, e.g. `!war attack ends 20h`. Defence can be up to 48 hours and attack up to 24; write time as `2d`, `1d1h`, `24h` or `1h30m`.',
           },
         ],
       },
@@ -466,7 +466,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'At T+48h the bot posts the war-end notice naming the still-missing players. It mentions that team\'s Lead and Co-leads first; when the team has no captains in those slots it falls back to server staff appointed with the `War` feature, then to the team role or `@here`. It never uses a guild-wide role mention. The pending warning rows appear only after this notice has gone out.',
+            text: 'At the war\'s end (T+48h normally; T+72h in Legendary League) the bot posts the war-end notice naming the still-missing players. It mentions that team\'s Lead and Co-leads first; when the team has no captains in those slots it falls back to server staff appointed with the `War` feature, then to the team role or `@here`. It never uses a guild-wide role mention. The pending warning rows appear only after this notice has gone out.',
           },
         ],
       },

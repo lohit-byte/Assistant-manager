@@ -159,7 +159,8 @@ def build_topic(topic, is_staff):
             "🛡️ War",
             discord.Color.blue(),
             "Report in your own team's war channel.\n"
-            "A war runs 48 hours: 24 hours of defence, then 24 hours of attack.",
+            "A war runs 48 hours: 24 hours of defence, then 24 hours of attack.\n"
+            "Legendary League adds a 48-hour defence day (72 hours total).",
         )
         e.add_field(
             name="Report attacks",
@@ -194,7 +195,7 @@ def build_topic(topic, is_staff):
             e.add_field(
                 name="Staff",
                 value=(
-                    "`!war defence ends <time>` · `!war attack ends <time>` (time left in the phase, max 24h)\n"
+                    "`!war defence ends <time>` · `!war attack ends <time>` (time left in the phase; defence max 48h, attack max 24h; `2d`, `1d1h`, `20h`)\n"
                     "`!war missing add|remove <name>`\n"
                     "`!war absent list|add|remove`\n"
                     "`!war set attacks <1-6>` · `!war set exempt on|off`\n"

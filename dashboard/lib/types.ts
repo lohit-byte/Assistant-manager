@@ -57,6 +57,8 @@ export interface War {
   guild_id: Id
   channel_id: Id
   war_start: string | null
+  /** Real war end; absent on old rows, which fall back to war_start + 48h. */
+  war_end?: string | null
   phase: 'defence' | 'defense' | 'attack' | 'ended' | string | null
   missing_list: WarEntry[] | null
   /** Players staff removed by hand; the bot's auto-sync keeps them off the missing list. */

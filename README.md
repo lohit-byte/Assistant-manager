@@ -2,8 +2,8 @@
 
 A Discord bot and web dashboard for Monster Legends. Two products, one codebase:
 
-- **Team War** — a server dashboard for alliance staff: a 48-hour war board (24h defence, then
-  24h attack), missing/attack lists, warnings, aliases, teams and captains. Billed per server
+- **Team War** — a server dashboard for alliance staff: a war board (48h standard: 24h defence,
+  then 24h attack; Legendary League: 48h defence + 24h attack), missing/attack lists, warnings, aliases, teams and captains. Billed per server
   (14-day trial).
 - **Player Pass** — an individual plan for any player: maze discount DMs and Progressive
   Islands skip-time DMs, in their local timezone. **14 days free with full player access**, then
@@ -29,7 +29,7 @@ the pass on every command).
 # ✨ Features
 
 ### ⚔️ War Tracker
-* **Dynamic Timers:** 48-hour war clock (24h defence, then 24h attack) managed via Discord commands.
+* **Dynamic Timers:** war clock (48h standard, 72h in Legendary League; attack is always the last 24h) managed via Discord commands.
 * **Compulsory self-reporting (last 12h):** the bot cannot see in-game attacks. The missing list is
   deliberately **silent through defence and the first 12h of attack** — a fresh war no longer starts
   with the whole roster on it. Reporting counts **from the start of the attack phase**: a bare

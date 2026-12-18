@@ -168,23 +168,38 @@ export function Pips({
 
 export function PhaseRail({
   startMs,
+  endMs,
   nowMs,
   aligned = false,
 }: {
   startMs: number
+  endMs?: number | null
   nowMs: number
   aligned?: boolean
 }) {
+  // Attack is always the last 24h; the war can be 48h or 72h (Legendary).
+  const totalMs = Math.max(HOUR, (endMs ?? startMs + 48 * HOUR) - startMs)
+  const defenceMs = Math.max(0, totalMs - 24 * HOUR)
+  const defencePct = Math.min(100, Math.max(0, (defenceMs / totalMs) * 100))
   const elapsed = nowMs - startMs
-  const nowPct = Math.min(100, Math.max(0, (elapsed / (48 * HOUR)) * 100))
+  const nowPct = Math.min(100, Math.max(0, (elapsed / totalMs) * 100))
+  const totalHours = Math.round(totalMs / HOUR)
+  const defenceHours = Math.round(defenceMs / HOUR)
   return (
     <div className={aligned ? 'd2-rail-aligned' : undefined}>
-      <div className="d2-rail" role="img" aria-label="48 hour war: defence 24 h, attack 24 h">
+      <div
+        className="d2-rail"
+        role="img"
+        aria-label={`${totalHours} hour war: defence ${defenceHours} h, attack 24 h`}
+      >
         <span
           className="d2-rail-phase d2-rail-phase--defence"
-          style={{ left: 0, width: '50%' }}
+          style={{ left: 0, width: `${defencePct}%` }}
         />
-        <span className="d2-rail-phase d2-rail-phase--attack" style={{ left: '50%', right: 0 }} />
+        <span
+          className="d2-rail-phase d2-rail-phase--attack"
+          style={{ left: `${defencePct}%`, right: 0 }}
+        />
         {Array.from({ length: 7 }, (_, index) => (
           <span
             key={index}
@@ -196,12 +211,12 @@ export function PhaseRail({
       </div>
       <div className="d2-rail-labels">
         <span>0 h</span>
-        <span className="d2-rail-label-skip">12 h</span>
+        <span className="d2-rail-label-skip">{Math.round(totalHours / 4)} h</span>
         <span>
-          24 h<span className="d2-rail-label-hint"> · attack</span>
+          {defenceHours} h<span className="d2-rail-label-hint"> · attack</span>
         </span>
-        <span className="d2-rail-label-skip">36 h</span>
-        <span>48 h</span>
+        <span className="d2-rail-label-skip">{defenceHours + 12} h</span>
+        <span>{totalHours} h</span>
       </div>
     </div>
   )
@@ -475,7 +490,7 @@ export function MazeIcon() {
 /* ------------------------------------------------------------- live board */
 
 /**
- * The Live tab of the Overview: KPI band, then one war card with the 48 h phase rail and the
+ * The Live tab of the Overview: KPI band, then one war card with the phase rail and the
  * per-player attack list. The page owns data loading and renders the plan/roster row below.
  */
 export function LiveBoard({
@@ -506,6 +521,10 @@ export function LiveBoard({
   nextMoment: MazeMoment | null
 }) {
   const leftMs = warEndMs !== null ? Math.max(0, warEndMs - nowMs) : null
+  const warDefenceHours =
+    warStartMs !== null && warEndMs !== null
+      ? Math.max(1, Math.round((warEndMs - 24 * HOUR - warStartMs) / HOUR))
+      : 24
   const warTitle =
     phase === 'attack'
       ? 'War · attack phase'
@@ -536,8 +555,8 @@ export function LiveBoard({
                   warActive && leftMs !== null
                     ? `${formatDuration(leftMs)} left`
                     : 'war finished'
-                } · defence closed at 24 h`
-              : 'No 48 h window on record'
+                } · defence closed at ${warDefenceHours} h`
+              : 'No war window on record'
           }
           right={
             <Link href={`/dashboard/${guildId}/war`} className="d2-btn d2-btn--sm d2-btn--quiet">
@@ -549,7 +568,7 @@ export function LiveBoard({
         {warStartMs !== null ? (
           <>
             <div className="mt-4">
-              <PhaseRail startMs={warStartMs} nowMs={nowMs} aligned />
+              <PhaseRail startMs={warStartMs} endMs={warEndMs} nowMs={nowMs} aligned />
             </div>
             <div className="mt-6">
               <SectionHead

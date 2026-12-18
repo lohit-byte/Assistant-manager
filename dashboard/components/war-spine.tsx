@@ -9,7 +9,7 @@ import { RollingClock } from '@/components/rolling-clock'
 /**
  * The war board, as the overview's spine. Same surface, rail and counters as the sample board on
  * the landing page, but driven by this server's real war row. The clock ticks once a second; the
- * rail uses the whole 48h window so it agrees with the war page's total progress bar.
+ * rail uses the whole war window so it agrees with the war page's total progress bar.
  */
 export function WarSpine({
   guildId,
@@ -38,6 +38,15 @@ export function WarSpine({
   const phaseLeft = active && phaseEnd !== null && now !== null ? phaseEnd.getTime() - now : null
   const warLeft = active && warEnd !== null && now !== null ? warEnd.getTime() - now : null
 
+  const warTotalHours =
+    start && warEnd
+      ? Math.max(1, Math.round((warEnd.getTime() - start.getTime()) / 3_600_000))
+      : 48
+  const warDefenceHours =
+    start && war.defenceEnd
+      ? Math.max(1, Math.round((war.defenceEnd.getTime() - start.getTime()) / 3_600_000))
+      : 24
+
   let progress = 0
   if (start && warEnd && now !== null) {
     const total = warEnd.getTime() - start.getTime()
@@ -51,7 +60,7 @@ export function WarSpine({
           <span className={active ? 'live-dot' : 'live-dot opacity-40'} aria-hidden />
           <span className="mono-label whitespace-nowrap text-slate-400">War board</span>
           <span className="mono-label hidden truncate text-slate-600 sm:inline">
-            / 48h alliance war
+            / {warTotalHours}h alliance war
           </span>
         </div>
         <div className="flex items-center gap-3">
@@ -98,21 +107,27 @@ export function WarSpine({
               <span
                 className={`mono-label ${war.phase === 'defence' ? 'text-steel-300' : 'text-slate-600'}`}
               >
-                Defence / 24h
+                Defence / {warDefenceHours}h
               </span>
               <span
                 className={`mono-label ${war.phase === 'attack' ? 'text-accent-400' : 'text-slate-600'}`}
               >
-                Attack / 24h
+                Attack / {warTotalHours - warDefenceHours}h
               </span>
             </div>
-            <div className="rail" aria-hidden>
+            <div
+              className="rail"
+              style={{
+                gridTemplateColumns: `${warDefenceHours}fr ${warTotalHours - warDefenceHours}fr`,
+              }}
+              aria-hidden
+            >
               <span className="rail__seg rail__seg--defence" />
               <span className="rail__seg rail__seg--attack" />
               <span className="rail__marker" style={{ '--p': progress } as CSSProperties} />
             </div>
             <div className="mt-2 flex items-center justify-between">
-              <span className="mono-label text-slate-600">48h left</span>
+              <span className="mono-label text-slate-600">{warTotalHours}h left</span>
               <span className="mono-label text-slate-600">24h left</span>
               <span className="mono-label text-slate-600">0h</span>
             </div>

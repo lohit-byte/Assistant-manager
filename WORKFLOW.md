@@ -156,29 +156,31 @@ The setup checklist on the Overview measures: teams, staff appointments, Maze ch
 
 ### Timeline
 
-The war is a fixed 48-hour object:
+Attack is always the last 24 hours of a war. Standard wars are 48 hours (24h defence + 24h attack); Legendary League runs a 48-hour preparation (defence) day, so those wars are 72 hours. The real end is stored in `wars.war_end`; rows written before that column existed fall back to `war_start + 48h`.
+
+Write `W` for the war end (T+48h normally, T+72h in Legendary):
 
 | Moment | What happens |
 | --- | --- |
 | T+0 | Defence phase begins |
-| T+23h30m | Defence-ends reminder to the team |
-| T+24h | Attack phase begins; the bot posts the attack-start announcement with reporting instructions and the private "I attacked" flow |
-| T+36h | Last 12 hours begin; the missing list becomes visible and fills automatically |
-| T+42h | 6-hours-left attack reminder |
-| T+45h | 3-hours-left attack reminder |
-| T+47h30m | 30-minutes-left attack reminder |
-| T+48h | War ends: final list, per-team Lead/Co-lead notice (fallback War-feature staff, then team role/@here), then pending warning rows |
+| W−24h30m | Defence-ends reminder to the team |
+| W−24h | Attack phase begins; the bot posts the attack-start announcement with reporting instructions and the private "I attacked" flow |
+| W−12h | Last 12 hours begin; the missing list becomes visible and fills automatically |
+| W−6h | 6-hours-left attack reminder |
+| W−3h | 3-hours-left attack reminder |
+| W−30m | 30-minutes-left attack reminder |
+| W | War ends: final list, per-team Lead/Co-lead notice (fallback War-feature staff, then team role/@here), then pending warning rows |
 
-The clock is not wall-clock-dependent on the bot staying online: the war start timestamp is stored, and a restarted bot computes the phase from it.
+The clock is not wall-clock-dependent on the bot staying online: the war start and war end timestamps are stored, and a restarted bot computes the phase from them.
 
 ### Starting
 
-- Staff start in a team's war channel with the time left in the current phase, for example defence ends in a stated duration or attack ends in a stated duration.
-- The bot back-dates the war start from that phase duration. Starting during attack with a stated time left is supported.
+- Staff start in a team's war channel with the time left in the current phase, for example defence ends in a stated duration or attack ends in a stated duration. Times accept days, hours and minutes (`2d`, `1d1h`, `20h`); defence can be up to 48h and attack up to 24h.
+- The bot stores the real war end (`defence: now + time left + 24h`, `attack: now + time left`) and back-dates the war start for display. Starting during attack with a stated time left is supported.
 - Starting inside a phase that has already passed its missing-window opening leaves the missing list open immediately; reminders whose moment has already passed by more than the grace window are marked as sent rather than fired late.
 - Starting a war requires team staff permission in that channel and is subject to the plan's team cap. The cap counts **active war channels**, not rows in the team table. Trial and Team allow one active war channel, Alliance allows unlimited.
 - One war row exists per channel. A channel cannot be shared by two guilds; if another server owns the channel id, the start is refused.
-- If an old war row is still marked active but its 48 hours already elapsed, the bot closes it first (including its final list and warnings) before starting the new war.
+- If an old war row is still marked active but its war end already elapsed, the bot closes it first (including its final list and warnings) before starting the new war.
 - A newly started war never seeds the missing list with the whole roster. The list stays deliberately empty until the last 12 hours.
 
 ### Defence and attack phases
@@ -398,7 +400,7 @@ Startup order:
 3. Register the persistent attack buttons so buttons on old reminders still resolve after a restart.
 4. Wait for Discord readiness, test the database connection, and ensure a guild row exists for every installed server.
 5. Mirror members for every guild, then start the five-minute member-sync loop.
-6. Restore every active war from the database; close any whose 48 hours already elapsed; otherwise start a status worker for it.
+6. Restore every active war from the database; close any whose war end already elapsed; otherwise start a status worker for it.
 7. Re-arm maze timers from the shared event and each server's subscription; start the maze sync and queue workers.
 8. Start the player-alert worker for pass holders.
 9. Start the heartbeat writer: one upsert to the singleton heartbeat row now, then every 60 seconds, carrying the process start, the commit detected on the host (or `BOT_COMMIT_SHA`/`GIT_COMMIT`), guild count and write latency.
@@ -468,7 +470,7 @@ When changing any flow, keep these invariants or update this document deliberate
 
 1. **War identity** — one row per war channel; aliases are the player identity; a player can hold several aliases and counts must fold across them.
 2. **Missing list window** — silent before the last 12 hours; never add a player who met the requirement; never assume all attacks from a bare report; cap at the 1–6 requirement.
-3. **War clock** — 48 hours total, defence then attack; reminders are offsets from the end; a missed reminder is marked sent after the grace window.
+3. **War clock** — attack is always the last 24h; the war end is stored in `wars.war_end` (48h standard, 72h Legendary); reminders are offsets from the end; a missed reminder is marked sent after the grace window.
 4. **War end** — final reconcile, per-team Lead/Co-lead notice (fallback War-feature staff, then team role/`@here`; never a guild-wide role), then warning rows; cancellation forwards nothing; a transient failure must not strand an active war.
 5. **Absence** — only a currently running period excuses; future absence waits; delete/edit revokes/replaces; the exempt rule decides whether it actually removes the player.
 6. **Warnings** — pending rows come from war end; issuing marks warned and queues in one transaction; manual warnings are already warned; the delivery outcome is recorded; the queue deletes before sending.
