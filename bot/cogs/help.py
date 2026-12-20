@@ -84,7 +84,7 @@ def build_dm_topic(topic):
 
 TOPICS = (
     "war", "maze", "race", "team", "alias", "warning",
-    "ids", "pass", "island", "absence", "pings",
+    "setup", "ids", "pass", "island", "absence", "pings",
 )
 
 
@@ -134,7 +134,7 @@ def build_overview(is_staff):
         )
         e.add_field(
             name="🪪 Setup",
-            value="`!ids` · `!roles` · `!absence timezone`",
+            value="`!setup` · `!ids` · `!roles` · `!absence timezone`",
             inline=False,
         )
         e.add_field(
@@ -148,7 +148,7 @@ def build_overview(is_staff):
         )
     topics = ["war", "maze", "race", "team", "pass", "island", "pings"]
     if is_staff:
-        topics += ["alias", "warning", "ids", "absence"]
+        topics += ["alias", "warning", "setup", "ids", "absence"]
     e.set_footer(text="Topics: " + " · ".join(topics))
     return e
 
@@ -485,6 +485,44 @@ def build_topic(topic, is_staff):
                 ),
                 inline=False,
             )
+        return e
+
+    if topic == "setup":
+        if not is_staff:
+            return None
+        e = _embed(
+            "🪪 Setup",
+            discord.Color.blurple(),
+            "Open `!setup` for a live checklist and the next missing step. "
+            "Setup is saved on the dashboard's Server setup page.",
+        )
+        e.add_field(
+            name="Order",
+            value=(
+                "1. Dashboard → Server setup: create a team and link its war channel.\n"
+                "2. In Discord, run `!alias sync @Role` (or `!alias add @user <name>`).\n"
+                "3. Run `!team add @user <team>` for each player.\n"
+                "4. Optional: appoint staff, assign captains, link the Maze and "
+                "Absence channels.\n"
+                "5. When a war starts, run `!war defence ends <time>` in the "
+                "team war channel."
+            ),
+            inline=False,
+        )
+        e.add_field(
+            name="Helpful commands",
+            value="`!setup` · `!ids` · `!roles` · `!absence timezone <IANA>`",
+            inline=False,
+        )
+        e.add_field(
+            name="What `!setup` checks",
+            value=(
+                "Plan, teams and war channels (including whether the bot can post "
+                "there), aliases, roster, optional channels and staff. It only reads "
+                "the setup; it never changes it."
+            ),
+            inline=False,
+        )
         return e
 
     if topic in ("ping", "pings"):

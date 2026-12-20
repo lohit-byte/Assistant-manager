@@ -847,11 +847,12 @@ async def premium_gate(ctx):
     if ctx.author.id in DEVELOPER_IDS:
         return True
 
-    # Help must stay reachable when a trial expires so people can find support.
-    # That includes the per-cog help pages (`!war help`, `!maze help`).
+    # Help and the read-only setup checklist must stay reachable when a trial
+    # expires so people can find support or see what needs fixing. That includes
+    # the per-cog help pages (`!war help`, `!maze help`).
     if ctx.command is not None:
         name = ctx.command.name
-        if name in ("help", "pass"):
+        if name in ("help", "pass", "setup"):
             return True
         if name in ("war", "maze"):
             parts = (getattr(ctx.message, "content", "") or "").split()
