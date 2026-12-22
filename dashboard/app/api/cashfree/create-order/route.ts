@@ -91,12 +91,17 @@ export async function POST(request: Request) {
     }
 
     // Production by default; CASHFREE_ENV=sandbox makes test keys usable.
+    // Trailing false disables Cashfree's bundled Sentry analytics (on by default in v6).
     const cashfree = new Cashfree(
       process.env.CASHFREE_ENV === 'sandbox'
         ? CFEnvironment.SANDBOX
         : CFEnvironment.PRODUCTION,
       appId,
       secret,
+      undefined,
+      undefined,
+      undefined,
+      false,
     )
 
     // Cashfree is the INR rail only. The browser picks the currency for display;
