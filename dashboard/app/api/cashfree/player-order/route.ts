@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { Cashfree } from 'cashfree-pg'
+import { Cashfree, CFEnvironment } from 'cashfree-pg'
 import { getDiscordUserId } from '@/lib/discord'
 import { createClient, createServiceClient } from '@/lib/supabase/server'
 import { callerKey, rateLimit } from '@/lib/rate-limit'
@@ -50,7 +50,7 @@ export async function POST(request: Request) {
       )
     }
 
-    const supabase = createClient()
+    const supabase = await createClient()
     const {
       data: { user },
     } = await supabase.auth.getUser()
@@ -78,19 +78,20 @@ export async function POST(request: Request) {
       )
     }
 
-    Cashfree.XClientId = appId
-    Cashfree.XClientSecret = secret
     // Production by default; CASHFREE_ENV=sandbox makes test keys usable.
-    Cashfree.XEnvironment =
+    const cashfree = new Cashfree(
       process.env.CASHFREE_ENV === 'sandbox'
-        ? Cashfree.Environment.SANDBOX
-        : Cashfree.Environment.PRODUCTION
+        ? CFEnvironment.SANDBOX
+        : CFEnvironment.PRODUCTION,
+      appId,
+      secret,
+    )
 
     const key = planKey as PlayerPlanKey
     const orderId = playerOrderId(discordId, key)
     const origin = new URL(request.url).origin
 
-    const response = await Cashfree.PGCreateOrder('2023-08-01', {
+    const response = await cashfree.PGCreateOrder({
       order_amount: playerAmount(key, 'INR'),
       order_currency: 'INR',
       order_id: orderId,

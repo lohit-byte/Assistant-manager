@@ -15,7 +15,7 @@ export const dynamic = 'force-dynamic'
  * call hits the `(source, external_ref)` unique index and is treated the same.
  */
 export async function POST() {
-  const supabase = createClient()
+  const supabase = await createClient()
   const {
     data: { user },
   } = await supabase.auth.getUser()

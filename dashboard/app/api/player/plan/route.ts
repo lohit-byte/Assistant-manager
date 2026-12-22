@@ -44,7 +44,7 @@ function collectedFrom(value: unknown): Partial<Record<(typeof ITEMS)[number], n
  * `event_end - now`.
  */
 export async function POST(request: Request) {
-  const supabase = createClient()
+  const supabase = await createClient()
   const {
     data: { user },
   } = await supabase.auth.getUser()
@@ -178,7 +178,7 @@ export async function POST(request: Request) {
 
 /** Toggle the DMs for one existing plan. Body: `{ eventId, enabled }`. */
 export async function PATCH(request: Request) {
-  const supabase = createClient()
+  const supabase = await createClient()
   const {
     data: { user },
   } = await supabase.auth.getUser()

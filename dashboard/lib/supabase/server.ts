@@ -3,8 +3,8 @@ import { createClient as createSupabaseClient, type SupabaseClient } from '@supa
 import { cookies } from 'next/headers'
 import { safeFetch } from './safe-fetch'
 
-export function createClient(): SupabaseClient {
-  const cookieStore = cookies()
+export async function createClient(): Promise<SupabaseClient> {
+  const cookieStore = await cookies()
 
   return createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -20,7 +20,7 @@ export function createClient(): SupabaseClient {
               cookieStore.set(name, value, options)
             })
           } catch {
-            // Called from a Server Component: the middleware refreshes the cookie.
+            // Called from a Server Component: the proxy refreshes the cookie.
           }
         },
       },

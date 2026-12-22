@@ -41,6 +41,10 @@ const securityHeaders = [
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // Keep file tracing and Turbopack rooted at dashboard/ even when the repo is
+  // nested under a home directory with its own lockfile.
+  turbopack: { root: process.cwd() },
+  outputFileTracingRoot: process.cwd(),
   async headers() {
     return [
       {

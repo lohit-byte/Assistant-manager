@@ -32,7 +32,7 @@ import { formatDate } from '@/lib/format'
 export const dynamic = 'force-dynamic'
 
 export default async function PlayerLandingPage() {
-  const supabase = createClient()
+  const supabase = await createClient()
   const now = Date.now()
 
   let mazeEvent = null

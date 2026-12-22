@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { Cashfree } from 'cashfree-pg'
+import { Cashfree, CFEnvironment } from 'cashfree-pg'
 import { PRICING_PLANS } from '@/lib/pricing'
 import { CASHFREE_PLAN_CODE } from '@/lib/plans'
 import { getDiscordUserId } from '@/lib/discord'
@@ -43,7 +43,7 @@ export async function POST(request: Request) {
     }
 
     // 1. The caller must be signed in.
-    const supabase = createClient()
+    const supabase = await createClient()
     const {
       data: { user },
     } = await supabase.auth.getUser()
@@ -90,13 +90,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: COUPON_DEBT_BLOCK_MESSAGE, debtUsd: debt }, { status: 403 })
     }
 
-    Cashfree.XClientId = appId
-    Cashfree.XClientSecret = secret
     // Production by default; CASHFREE_ENV=sandbox makes test keys usable.
-    Cashfree.XEnvironment =
+    const cashfree = new Cashfree(
       process.env.CASHFREE_ENV === 'sandbox'
-        ? Cashfree.Environment.SANDBOX
-        : Cashfree.Environment.PRODUCTION
+        ? CFEnvironment.SANDBOX
+        : CFEnvironment.PRODUCTION,
+      appId,
+      secret,
+    )
 
     // Cashfree is the INR rail only. The browser picks the currency for display;
     // the order itself is always INR, exactly like the Player Pass order route.
@@ -110,7 +111,7 @@ export async function POST(request: Request) {
     const orderId = `g${guildId}_${CASHFREE_PLAN_CODE[plan.id]}_${Date.now().toString(36)}`
     const origin = new URL(request.url).origin
 
-    const response = await Cashfree.PGCreateOrder('2023-08-01', {
+    const response = await cashfree.PGCreateOrder({
       order_amount: plan.price[currency],
       order_currency: currency,
       order_id: orderId,

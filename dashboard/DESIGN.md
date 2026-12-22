@@ -16,7 +16,7 @@ passes stay consistent. The critic never sees this file.
 - **Audience.** Alliance leaders and staff. They play on a phone, coordinate in Discord, and
   currently keep the war in a spreadsheet, a pinned message or their head.
 - **The site's job.** Get a server admin to sign in with Discord and start the 14-day trial.
-- **Constraints.** Existing Next.js 14 App Router project with Supabase auth, Discord OAuth,
+- **Constraints.** Existing Next.js 16 App Router project with Supabase auth, Discord OAuth,
   Cashfree and Paddle billing. Keep every route, permission check and payment flow working.
   Scope for this pass: the public landing page plus the app shell (sidebar, top bars, page
   header, UI primitives and design tokens). Inner dashboard screens inherit the tokens.

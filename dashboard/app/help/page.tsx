@@ -22,11 +22,12 @@ function parseCategory(value: string | undefined) {
   return value && CATEGORY_IDS.has(value as never) ? (value as HelpCategoryId) : 'all'
 }
 
-export default function HelpHomePage({
+export default async function HelpHomePage({
   searchParams,
 }: {
-  searchParams?: { q?: string; category?: string }
+  searchParams?: Promise<{ q?: string; category?: string }>
 }) {
+  const sp = (await searchParams) ?? {}
   const startHere = START_HERE.map((slug) => guideBySlug(HELP_GUIDES, slug)).filter(
     (guide): guide is NonNullable<typeof guide> => Boolean(guide),
   )
@@ -90,8 +91,8 @@ export default function HelpHomePage({
 
         <div className="mt-10">
           <HelpLibrary
-            initialQuery={searchParams?.q ?? ''}
-            initialCategory={parseCategory(searchParams?.category)}
+            initialQuery={sp.q ?? ''}
+            initialCategory={parseCategory(sp.category)}
           />
         </div>
 

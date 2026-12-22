@@ -1,14 +1,15 @@
 import GuildShell from '@/components/guild-shell'
 
-export default function DashboardLayout({
+export default async function DashboardLayout({
   children,
   params,
 }: {
   children: React.ReactNode
-  params: { guildId: string }
+  params: Promise<{ guildId: string }>
 }) {
+  const { guildId } = await params
   return (
-    <GuildShell key={params.guildId} guildId={params.guildId}>
+    <GuildShell key={guildId} guildId={guildId}>
       {children}
     </GuildShell>
   )

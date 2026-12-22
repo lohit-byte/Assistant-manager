@@ -120,7 +120,7 @@ async function requireOwner(
   request: Request,
   guildId: string,
 ): Promise<OwnerContext | NextResponse> {
-  const supabase = createClient()
+  const supabase = await createClient()
   const {
     data: { user },
   } = await supabase.auth.getUser()
@@ -184,7 +184,7 @@ export async function POST(request: Request) {
     return fail(400, 'The action details are too large.')
   }
 
-  const supabase = createClient()
+  const supabase = await createClient()
   const {
     data: { user },
   } = await supabase.auth.getUser()

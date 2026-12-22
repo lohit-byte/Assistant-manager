@@ -30,7 +30,7 @@ interface GuildRow {
  * can never name another user.
  */
 export async function GET(request: Request) {
-  const supabase = createClient()
+  const supabase = await createClient()
   const {
     data: { user },
   } = await supabase.auth.getUser()

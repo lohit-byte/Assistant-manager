@@ -13,8 +13,12 @@ export function generateStaticParams() {
   return HELP_GUIDES.map((guide) => ({ slug: guide.slug }))
 }
 
-export function generateMetadata({ params }: { params: { slug: string } }): Metadata {
-  const guide = guideBySlug(HELP_GUIDES, params.slug)
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>
+}): Promise<Metadata> {
+  const guide = guideBySlug(HELP_GUIDES, (await params).slug)
   if (!guide) return { title: 'Guide not found' }
   return {
     title: `${guide.title} | Help`,
@@ -57,8 +61,12 @@ function GuideLinks({ guide }: { guide: HelpGuide }) {
   )
 }
 
-export default function HelpGuidePage({ params }: { params: { slug: string } }) {
-  const guide = guideBySlug(HELP_GUIDES, params.slug)
+export default async function HelpGuidePage({
+  params,
+}: {
+  params: Promise<{ slug: string }>
+}) {
+  const guide = guideBySlug(HELP_GUIDES, (await params).slug)
   if (!guide) notFound()
 
   const category = categoryById(guide.category)

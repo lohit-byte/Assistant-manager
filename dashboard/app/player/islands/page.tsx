@@ -27,7 +27,7 @@ const KIND_LABEL: Record<string, string> = {
 }
 
 export default async function PlayerIslandsPage() {
-  const supabase = createClient()
+  const supabase = await createClient()
   let events: Awaited<ReturnType<typeof listPublishedIslandEvents>> = []
   try {
     events = await listPublishedIslandEvents(supabase)

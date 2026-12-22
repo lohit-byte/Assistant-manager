@@ -18,12 +18,17 @@ const KIND_LABEL: Record<string, string> = {
   relics: 'Relics',
 }
 
-export default async function IslandEventPage({ params }: { params: { slug: string } }) {
-  const supabase = createClient()
+export default async function IslandEventPage({
+  params,
+}: {
+  params: Promise<{ slug: string }>
+}) {
+  const { slug } = await params
+  const supabase = await createClient()
 
   let event = null
   try {
-    event = await getIslandEventBySlug(supabase, params.slug)
+    event = await getIslandEventBySlug(supabase, slug)
   } catch {
     notFound()
   }

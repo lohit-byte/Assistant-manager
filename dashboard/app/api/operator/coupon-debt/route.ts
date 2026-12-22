@@ -3,6 +3,7 @@ import { settleCouponDebt } from '@/lib/coupon-debt'
 import { getDiscordUserId } from '@/lib/discord'
 import { isSnowflake } from '@/lib/format'
 import { callerKey, rateLimit } from '@/lib/rate-limit'
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/server'
 
 export const runtime = 'nodejs'
@@ -62,9 +63,9 @@ function serializeDebt(row: DebtRowRecord): DebtRow {
  * Same shape as the coupon routes: auth first, then the operator tier.
  */
 async function authorize(
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
 ): Promise<
-  | { ok: true; discordId: string; supabase: ReturnType<typeof createClient> }
+  | { ok: true; discordId: string; supabase: SupabaseClient }
   | { ok: false; response: NextResponse }
 > {
   const {
@@ -96,7 +97,7 @@ async function authorize(
 /** Open coupon debts, newest first. Read with the authenticated client so RLS applies. */
 export async function GET() {
   try {
-    const supabase = createClient()
+    const supabase = await createClient()
     const auth = await authorize(supabase)
     if (!auth.ok) return auth.response
 
@@ -142,7 +143,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Enter a valid Discord user ID (17–20 digits).' }, { status: 400 })
     }
 
-    const supabase = createClient()
+    const supabase = await createClient()
     const auth = await authorize(supabase)
     if (!auth.ok) return auth.response
 

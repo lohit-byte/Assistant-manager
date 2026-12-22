@@ -24,7 +24,7 @@ import {
 export const dynamic = 'force-dynamic'
 
 export default async function PlayerMazePage() {
-  const supabase = createClient()
+  const supabase = await createClient()
   let events: Awaited<ReturnType<typeof listPublishedMazeEvents>> = []
   let windows: MazeWindow[] = MAZE_WINDOWS
   try {

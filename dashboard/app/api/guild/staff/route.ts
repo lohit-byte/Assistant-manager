@@ -69,7 +69,7 @@ async function requireOwner(
   request: Request,
   guildId: string,
 ): Promise<OwnerContext | NextResponse> {
-  const supabase = createClient()
+  const supabase = await createClient()
   const {
     data: { user },
   } = await supabase.auth.getUser()

@@ -17,7 +17,7 @@ export async function GET(request: Request) {
     return NextResponse.redirect(`${origin}/auth/auth-code-error`)
   }
 
-  const cookieStore = cookies()
+  const cookieStore = await cookies()
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
@@ -32,7 +32,7 @@ export async function GET(request: Request) {
               cookieStore.set(name, value, options)
             })
           } catch {
-            // The middleware will refresh the session cookie.
+            // The proxy will refresh the session cookie.
           }
         },
       },

@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type JSX,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactElement,

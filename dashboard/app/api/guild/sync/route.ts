@@ -42,7 +42,7 @@ function isStaff(guild: DiscordGuildPayload): boolean {
  * The browser can never decide which guilds it may see.
  */
 export async function POST(request: Request) {
-  const supabase = createClient()
+  const supabase = await createClient()
   const {
     data: { user },
   } = await supabase.auth.getUser()

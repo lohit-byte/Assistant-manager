@@ -29,7 +29,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Invalid server id.' }, { status: 400, headers: NO_STORE })
   }
 
-  const supabase = createClient()
+  const supabase = await createClient()
   const {
     data: { user },
   } = await supabase.auth.getUser()
