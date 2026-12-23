@@ -347,3 +347,8 @@ signatures, trial helpers) run with Node's built-in test runner:
 ```bash
 cd dashboard && npm test && npx tsc --noEmit
 ```
+
+## 📜 License
+
+Licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**. See [LICENSE](LICENSE).
+Copyright (C) 2026 Lohit.
