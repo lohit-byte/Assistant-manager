@@ -6,6 +6,8 @@ import {
   isPaidPassRow,
   PLAN_CHANGE_CONFIRMATION_CODE,
   planChangeGuard,
+  passChangeGuard,
+  previewPassPurchase,
   previewGuildPlanChange,
   stackedGuildTerm,
   stackedPassWindow,
@@ -703,4 +705,64 @@ test('an expired term starts fresh with no change confirmation', () => {
   })
   assert.equal(preview.active, false)
   assert.equal(planChangeGuard(preview, false), null)
+})
+
+test('Yearly Player Pass switched to Monthly shortens the pass and needs confirmation', () => {
+  const input = {
+    activePasses: [
+      pass({ id: 1, kind: 'player_yearly', expires_at: new Date(NOW.getTime() + 365 * DAY_MS).toISOString() }),
+    ],
+    newPlan: 'player_monthly' as const,
+    currency: 'INR' as const,
+    now: NOW,
+  }
+  const preview = previewPassPurchase(input)
+  const days = (Date.parse(preview.window.expiresAt!) - NOW.getTime()) / DAY_MS
+  assert.ok(Math.abs(days - (699 + 99) / (99 / 30)) < 0.001)
+  assert.equal(preview.active, true)
+  assert.equal(preview.changesPlan, true)
+  assert.equal(preview.endsEarlier, true)
+  assert.equal(passChangeGuard(preview, false)?.code, PLAN_CHANGE_CONFIRMATION_CODE)
+  assert.equal(passChangeGuard(preview, true), null)
+})
+
+test('Monthly Player Pass switched to Yearly needs confirmation but ends later', () => {
+  const preview = previewPassPurchase({
+    activePasses: [
+      pass({ id: 1, kind: 'player_monthly', expires_at: new Date(NOW.getTime() + 30 * DAY_MS).toISOString() }),
+    ],
+    newPlan: 'player_yearly',
+    currency: 'INR',
+    now: NOW,
+  })
+  const days = (Date.parse(preview.window.expiresAt!) - NOW.getTime()) / DAY_MS
+  assert.ok(Math.abs(days - (99 + 699) / (699 / 365)) < 0.001)
+  assert.equal(preview.changesPlan, true)
+  assert.equal(preview.endsEarlier, false)
+  assert.equal(passChangeGuard(preview, false)?.code, PLAN_CHANGE_CONFIRMATION_CODE)
+})
+
+test('renewing the same Player Pass adds the period without a confirmation', () => {
+  const preview = previewPassPurchase({
+    activePasses: [
+      pass({ id: 1, kind: 'player_yearly', expires_at: new Date(NOW.getTime() + 10 * DAY_MS).toISOString() }),
+    ],
+    newPlan: 'player_yearly',
+    currency: 'INR',
+    now: NOW,
+  })
+  assert.equal(preview.changesPlan, false)
+  assert.equal(preview.endsEarlier, false)
+  assert.equal(passChangeGuard(preview, false), null)
+})
+
+test('a lifetime Player Pass purchase is blocked before payment', () => {
+  const preview = previewPassPurchase({
+    activePasses: [pass({ id: 1, kind: 'player_yearly', expires_at: null })],
+    newPlan: 'player_monthly',
+    currency: 'INR',
+    now: NOW,
+  })
+  assert.equal(preview.noChange, true)
+  assert.equal(passChangeGuard(preview, true)?.status, 409)
 })

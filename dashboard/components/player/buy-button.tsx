@@ -7,8 +7,20 @@ import { initializePaddle, type Paddle } from '@paddle/paddle-js'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui'
 import { sheetButtonClass } from '@/components/player/player-sheet'
-import type { PlayerPlanKey } from '@/lib/player-pricing'
+import { ConfirmDialog } from '@/components/overlays'
+import { formatDate } from '@/lib/format'
+import { PLAYER_PLANS, type PlayerPlanKey } from '@/lib/player-pricing'
 import type { Currency } from '@/lib/pricing'
+import { PLAN_CHANGE_CONFIRMATION_CODE } from '@/lib/stacking'
+
+interface PassChangeNotice {
+  currentPlan: PlayerPlanKey | null
+  currentExpiresAt: string | null
+  newPlan: PlayerPlanKey
+  newExpiresAt: string | null
+  changesPlan: boolean
+  endsEarlier: boolean
+}
 
 // Paddle is initialised once per page; every plan on the page shares it.
 let paddlePromise: Promise<Paddle | undefined> | null = null
@@ -46,6 +58,7 @@ export default function BuyButton({
 }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [confirmChange, setConfirmChange] = useState<PassChangeNotice | null>(null)
 
   const signIn = async () => {
     const supabase = createClient()
@@ -58,7 +71,7 @@ export default function BuyButton({
     })
   }
 
-  const start = async () => {
+  const start = async (confirmPlanChange = false) => {
     setLoading(true)
     setError(null)
 
@@ -68,7 +81,7 @@ export default function BuyButton({
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ planKey, currency }),
+          body: JSON.stringify({ planKey, currency, confirmPlanChange }),
         },
       )
 
@@ -82,8 +95,14 @@ export default function BuyButton({
         transaction_id?: string
         payment_session_id?: string
         error?: string
+        code?: string
+        preview?: PassChangeNotice
       }
       if (!response.ok) {
+        if (payload.code === PLAN_CHANGE_CONFIRMATION_CODE && payload.preview) {
+          setConfirmChange(payload.preview)
+          return
+        }
         setError(payload.error ?? 'Could not open checkout. Please try again.')
         return
       }
@@ -132,12 +151,32 @@ export default function BuyButton({
     }
   }
 
+  const confirmationText = (() => {
+    if (!confirmChange) return ''
+    const currentLabel = confirmChange.currentPlan
+      ? PLAYER_PLANS[confirmChange.currentPlan].label
+      : 'current'
+    const newLabel = PLAYER_PLANS[confirmChange.newPlan].label
+    const parts: string[] = [
+      confirmChange.currentExpiresAt
+        ? `Your ${currentLabel} pass runs until ${formatDate(confirmChange.currentExpiresAt)}.`
+        : `Your ${currentLabel} pass has no end date.`,
+      `Switching to ${newLabel} starts immediately and ends ${formatDate(confirmChange.newExpiresAt)}.`,
+    ]
+    if (confirmChange.endsEarlier) {
+      parts.push(
+        `This ends earlier than your current pass because the remaining value converts at the new plan's daily rate.`,
+      )
+    }
+    return parts.join(' ')
+  })()
+
   return (
     <div>
       {appearance === 'sheet' ? (
         <button
           type="button"
-          onClick={start}
+          onClick={() => void start()}
           disabled={loading}
           className={sheetButtonClass('quiet', 'md', className)}
         >
@@ -145,7 +184,7 @@ export default function BuyButton({
           {label}
         </button>
       ) : (
-        <Button onClick={start} loading={loading} className={className} variant={variant}>
+        <Button onClick={() => void start()} loading={loading} className={className} variant={variant}>
           {label}
         </Button>
       )}
@@ -154,6 +193,19 @@ export default function BuyButton({
           {error}
         </p>
       ) : null}
+      <ConfirmDialog
+        open={confirmChange !== null}
+        onClose={() => setConfirmChange(null)}
+        onConfirm={() => {
+          setConfirmChange(null)
+          void start(true)
+        }}
+        title={confirmChange?.endsEarlier ? 'This shortens your pass' : 'Change pass?'}
+        description={confirmationText}
+        confirmLabel="Switch pass"
+        tone={confirmChange?.endsEarlier ? 'danger' : 'primary'}
+        loading={loading}
+      />
     </div>
   )
 }

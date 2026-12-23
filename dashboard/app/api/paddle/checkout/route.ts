@@ -9,14 +9,16 @@ import {
   paddleConfig,
   type PlayerPlanKey,
 } from '@/lib/paddle'
+import { listMyPasses } from '@/lib/player-data'
+import { passChangeGuard, previewPassPurchase } from '@/lib/stacking'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 export async function POST(request: Request) {
-  let body: { planKey?: unknown }
+  let body: { planKey?: unknown; confirmPlanChange?: unknown }
   try {
-    body = (await request.json()) as { planKey?: unknown }
+    body = (await request.json()) as typeof body
   } catch {
     return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 })
   }
@@ -36,7 +38,8 @@ export async function POST(request: Request) {
   }
 
   // Lock the Door: an unpaid coupon balance blocks a new pass.
-  const debt = await couponDebtUsd(createServiceClient(), discordId)
+  const service = createServiceClient()
+  const debt = await couponDebtUsd(service, discordId)
   if (debt > 0) {
     return NextResponse.json({ error: COUPON_DEBT_BLOCK_MESSAGE, debtUsd: debt }, { status: 403 })
   }
@@ -56,6 +59,44 @@ export async function POST(request: Request) {
           'Sales are not configured yet. Contact support and we will activate your pass manually.',
       },
       { status: 503 },
+    )
+  }
+
+  let activePasses
+  try {
+    activePasses = await listMyPasses(service, discordId)
+  } catch (error) {
+    console.error(
+      'Could not read the current Player Pass for Paddle checkout:',
+      error instanceof Error ? error.message : error,
+    )
+    return NextResponse.json({ error: 'Could not check your current pass. Try again.' }, { status: 500 })
+  }
+  const preview = previewPassPurchase({
+    activePasses,
+    newPlan: planKey as PlayerPlanKey,
+    currency: 'USD',
+  })
+  const blocked = passChangeGuard(preview, body.confirmPlanChange)
+  if (blocked) {
+    return NextResponse.json(
+      {
+        error: blocked.error,
+        ...(blocked.code
+          ? {
+              code: blocked.code,
+              preview: {
+                currentPlan: preview.currentPlan,
+                currentExpiresAt: preview.currentExpiresAt,
+                newPlan: planKey,
+                newExpiresAt: preview.window.expiresAt,
+                changesPlan: preview.changesPlan,
+                endsEarlier: preview.endsEarlier,
+              },
+            }
+          : {}),
+      },
+      { status: blocked.status },
     )
   }
 

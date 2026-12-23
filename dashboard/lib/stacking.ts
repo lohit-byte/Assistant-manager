@@ -138,6 +138,83 @@ export function planChangeGuard(
   return null
 }
 
+export interface PassChangePreview {
+  window: PassWindow
+  active: boolean
+  currentPlan: PlayerPlanKey | null
+  currentExpiresAt: string | null
+  changesPlan: boolean
+  endsEarlier: boolean
+  /** A lifetime pass already covers everything, so paying adds nothing. */
+  noChange: boolean
+}
+
+/** What a Player Pass purchase would do to an active paid pass. */
+export function previewPassPurchase(input: {
+  activePasses: PassRowLike[]
+  newPlan: PlayerPlanKey
+  currency: Currency
+  now?: Date
+}): PassChangePreview {
+  const nowMs = (input.now ?? new Date()).getTime()
+  const paid = input.activePasses.filter(isPaidPassRow)
+  const window = stackedPassWindow(input)
+  const lifetime = paid.some((row) => row.expires_at === null)
+
+  let currentPlan: PlayerPlanKey | null = null
+  let currentExpiresAt: string | null = null
+  let currentEndMs: number | null = null
+  for (const row of paid) {
+    if (row.expires_at === null) {
+      currentPlan = row.kind as PlayerPlanKey
+      currentExpiresAt = null
+      currentEndMs = null
+      break
+    }
+    const expiresMs = parseTime(row.expires_at)
+    if (expiresMs === null || expiresMs <= nowMs) continue
+    if (currentEndMs === null || expiresMs > currentEndMs) {
+      currentEndMs = expiresMs
+      currentExpiresAt = row.expires_at
+      currentPlan = row.kind as PlayerPlanKey
+    }
+  }
+
+  const active = lifetime || currentEndMs !== null
+  const newEndMs = parseTime(window.expiresAt)
+  const changesPlan = active && !lifetime && currentPlan !== input.newPlan
+  const endsEarlier =
+    active && !lifetime && currentEndMs !== null && newEndMs !== null && newEndMs < currentEndMs
+
+  return {
+    window,
+    active,
+    currentPlan,
+    currentExpiresAt,
+    changesPlan,
+    endsEarlier,
+    noChange: lifetime,
+  }
+}
+
+/** Checkout guard for a Player Pass change on an already-active pass. */
+export function passChangeGuard(
+  preview: PassChangePreview,
+  confirmed: unknown,
+): { status: number; error: string; code?: string } | null {
+  if (preview.noChange) {
+    return { status: 409, error: 'Your lifetime Player Pass already covers everything; no payment is needed.' }
+  }
+  if (preview.active && (preview.changesPlan || preview.endsEarlier) && confirmed !== true) {
+    return {
+      status: 409,
+      error: 'You already have an active Player Pass. Confirm the pass change before paying.',
+      code: PLAN_CHANGE_CONFIRMATION_CODE,
+    }
+  }
+  return null
+}
+
 export function stackedGuildTerm(input: GuildStackInput): GuildTerm {
   const nowMs = (input.now ?? new Date()).getTime()
   const existingPlan = planForGuild({ plan: input.plan, max_teams: input.maxTeams })

@@ -9,6 +9,8 @@ import {
 } from '@/lib/player-cashfree'
 import { PLAYER_PLAN_KEYS, type PlayerPlanKey } from '@/lib/player-pricing'
 import { COUPON_DEBT_BLOCK_MESSAGE, couponDebtUsd } from '@/lib/coupon-debt'
+import { listMyPasses } from '@/lib/player-data'
+import { passChangeGuard, previewPassPurchase } from '@/lib/stacking'
 
 export const runtime = 'nodejs'
 
@@ -32,7 +34,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Payments are not configured yet.' }, { status: 503 })
     }
 
-    let body: { planKey?: unknown; currency?: unknown }
+    let body: { planKey?: unknown; currency?: unknown; confirmPlanChange?: unknown }
     try {
       body = (await request.json()) as typeof body
     } catch {
@@ -60,7 +62,8 @@ export async function POST(request: Request) {
     }
 
     // Lock the Door: an unpaid coupon balance blocks a new pass.
-    const debt = await couponDebtUsd(createServiceClient(), discordId)
+    const service = createServiceClient()
+    const debt = await couponDebtUsd(service, discordId)
     if (debt > 0) {
       return NextResponse.json({ error: COUPON_DEBT_BLOCK_MESSAGE, debtUsd: debt }, { status: 403 })
     }
@@ -75,6 +78,44 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: 'Too many checkout attempts. Please wait a minute.' },
         { status: 429, headers: { 'Retry-After': String(limit.retryAfterSeconds) } },
+      )
+    }
+
+    let activePasses
+    try {
+      activePasses = await listMyPasses(service, discordId)
+    } catch (error) {
+      console.error(
+        'Could not read the current Player Pass for Cashfree checkout:',
+        error instanceof Error ? error.message : error,
+      )
+      return NextResponse.json({ error: 'Could not check your current pass. Try again.' }, { status: 500 })
+    }
+    const preview = previewPassPurchase({
+      activePasses,
+      newPlan: planKey as PlayerPlanKey,
+      currency: 'INR',
+    })
+    const blocked = passChangeGuard(preview, body.confirmPlanChange)
+    if (blocked) {
+      return NextResponse.json(
+        {
+          error: blocked.error,
+          ...(blocked.code
+            ? {
+                code: blocked.code,
+                preview: {
+                  currentPlan: preview.currentPlan,
+                  currentExpiresAt: preview.currentExpiresAt,
+                  newPlan: planKey,
+                  newExpiresAt: preview.window.expiresAt,
+                  changesPlan: preview.changesPlan,
+                  endsEarlier: preview.endsEarlier,
+                },
+              }
+            : {}),
+        },
+        { status: blocked.status },
       )
     }
 
