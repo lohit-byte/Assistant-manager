@@ -6,6 +6,7 @@ import { getDiscordUserId } from '@/lib/discord'
 import { createClient, createServiceClient } from '@/lib/supabase/server'
 import { callerKey, rateLimit } from '@/lib/rate-limit'
 import { COUPON_DEBT_BLOCK_MESSAGE, couponDebtUsd } from '@/lib/coupon-debt'
+import { planChangeGuard, previewGuildPlanChange } from '@/lib/stacking'
 
 export const runtime = 'nodejs'
 
@@ -29,7 +30,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Payments are not configured yet.' }, { status: 503 })
     }
 
-    let body: { guildId?: unknown; planId?: unknown; currency?: unknown }
+    let body: { guildId?: unknown; planId?: unknown; currency?: unknown; confirmPlanChange?: unknown }
     try {
       body = (await request.json()) as typeof body
     } catch {
@@ -88,6 +89,31 @@ export async function POST(request: Request) {
     const debt = await couponDebtUsd(service, discordId)
     if (debt > 0) {
       return NextResponse.json({ error: COUPON_DEBT_BLOCK_MESSAGE, debtUsd: debt }, { status: 403 })
+    }
+
+    const { data: guild, error: guildError } = await service
+      .from('guilds')
+      .select('premium_status, premium_ends_at, plan, max_teams')
+      .eq('guild_id', guildId)
+      .maybeSingle()
+    if (guildError) {
+      console.error('Could not check the server plan for checkout:', guildError.message)
+      return NextResponse.json({ error: 'Could not check the server plan. Try again.' }, { status: 500 })
+    }
+    const preview = previewGuildPlanChange({
+      premiumStatus: guild?.premium_status,
+      premiumEndsAt: guild?.premium_ends_at,
+      plan: guild?.plan,
+      maxTeams: guild?.max_teams,
+      newPlan: plan.id,
+      currency: 'INR',
+    })
+    const blocked = planChangeGuard(preview, body.confirmPlanChange)
+    if (blocked) {
+      return NextResponse.json(
+        { error: blocked.error, ...(blocked.code ? { code: blocked.code } : {}) },
+        { status: blocked.status },
+      )
     }
 
     // Production by default; CASHFREE_ENV=sandbox makes test keys usable.

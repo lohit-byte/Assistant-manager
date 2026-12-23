@@ -4,10 +4,14 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   DAY_MS,
   isPaidPassRow,
+  PLAN_CHANGE_CONFIRMATION_CODE,
+  planChangeGuard,
+  previewGuildPlanChange,
   stackedGuildTerm,
   stackedPassWindow,
   type PassRowLike,
 } from '../lib/stacking.ts'
+import { UNLIMITED_TEAMS } from '../lib/plans.ts'
 import { applyGuildSubscription } from '../lib/subscription.ts'
 import { grantStackedPass, revokePlayerPassValue } from '../lib/player-data.ts'
 
@@ -602,4 +606,101 @@ test('a stale ledger write is retried against the new state', async () => {
   assert.equal(calls, 2)
   const active = (tables.player_passes ?? []).filter((row) => row.status === 'active')
   assert.equal(active.length, 1)
+})
+
+test('Team Yearly switched to Alliance Monthly converts value at the new daily rate', () => {
+  const input = {
+    premiumStatus: 'premium',
+    premiumEndsAt: new Date(NOW.getTime() + 365 * DAY_MS).toISOString(),
+    plan: 'team_yearly',
+    maxTeams: 1,
+    newPlan: 'alliance_monthly' as const,
+    currency: 'INR' as const,
+    now: NOW,
+  }
+  const term = stackedGuildTerm(input)
+  assert.equal(term.plan, 'alliance_monthly')
+  assert.equal(term.maxTeams, UNLIMITED_TEAMS)
+  const days = (Date.parse(term.premiumEndsAt!) - NOW.getTime()) / DAY_MS
+  assert.ok(Math.abs(days - (2499 + 449) / (449 / 30)) < 0.001)
+
+  const preview = previewGuildPlanChange(input)
+  assert.equal(preview.active, true)
+  assert.equal(preview.changesPlan, true)
+  assert.equal(preview.changesCapacity, true)
+  assert.equal(preview.endsEarlier, true)
+  assert.equal(preview.noChange, false)
+  assert.equal(planChangeGuard(preview, false)?.code, PLAN_CHANGE_CONFIRMATION_CODE)
+  assert.equal(planChangeGuard(preview, true), null)
+})
+
+test('Alliance Yearly switched to Team Monthly downgrades immediately and extends days', () => {
+  const input = {
+    premiumStatus: 'premium',
+    premiumEndsAt: new Date(NOW.getTime() + 365 * DAY_MS).toISOString(),
+    plan: 'alliance_yearly',
+    maxTeams: UNLIMITED_TEAMS,
+    newPlan: 'team_monthly' as const,
+    currency: 'INR' as const,
+    now: NOW,
+  }
+  const term = stackedGuildTerm(input)
+  assert.equal(term.plan, 'team_monthly')
+  assert.equal(term.maxTeams, 1)
+  const days = (Date.parse(term.premiumEndsAt!) - NOW.getTime()) / DAY_MS
+  assert.ok(Math.abs(days - (3499 + 299) / (299 / 30)) < 0.001)
+
+  const preview = previewGuildPlanChange(input)
+  assert.equal(preview.changesPlan, true)
+  assert.equal(preview.changesCapacity, true)
+  assert.equal(preview.endsEarlier, false)
+  assert.equal(planChangeGuard(preview, false)?.code, PLAN_CHANGE_CONFIRMATION_CODE)
+})
+
+test('renewing the current plan adds the full period without a change confirmation', () => {
+  const input = {
+    premiumStatus: 'premium',
+    premiumEndsAt: new Date(NOW.getTime() + 10 * DAY_MS).toISOString(),
+    plan: 'team_yearly' as const,
+    maxTeams: 1,
+    newPlan: 'team_yearly' as const,
+    currency: 'INR' as const,
+    now: NOW,
+  }
+  const term = stackedGuildTerm(input)
+  assert.equal(term.premiumEndsAt, new Date(NOW.getTime() + 375 * DAY_MS).toISOString())
+  const preview = previewGuildPlanChange(input)
+  assert.equal(preview.changesPlan, false)
+  assert.equal(preview.changesCapacity, false)
+  assert.equal(preview.endsEarlier, false)
+  assert.equal(planChangeGuard(preview, false), null)
+})
+
+test('a lifetime grant that already covers the chosen plan is never charged', () => {
+  const preview = previewGuildPlanChange({
+    premiumStatus: 'premium',
+    premiumEndsAt: null,
+    plan: 'elite_yearly',
+    maxTeams: UNLIMITED_TEAMS,
+    newPlan: 'team_monthly',
+    currency: 'INR',
+    now: NOW,
+  })
+  assert.equal(preview.term.lifetime, true)
+  assert.equal(preview.noChange, true)
+  assert.equal(planChangeGuard(preview, true)?.status, 409)
+})
+
+test('an expired term starts fresh with no change confirmation', () => {
+  const preview = previewGuildPlanChange({
+    premiumStatus: 'premium',
+    premiumEndsAt: new Date(NOW.getTime() - DAY_MS).toISOString(),
+    plan: 'alliance_yearly',
+    maxTeams: UNLIMITED_TEAMS,
+    newPlan: 'team_monthly',
+    currency: 'INR',
+    now: NOW,
+  })
+  assert.equal(preview.active, false)
+  assert.equal(planChangeGuard(preview, false), null)
 })

@@ -68,6 +68,76 @@ export interface GuildTerm {
   lifetime: boolean
 }
 
+export interface GuildPlanChangePreview {
+  term: GuildTerm
+  /** The server currently has an unexpired paid term (including lifetime). */
+  active: boolean
+  currentPlan: PlanId | null
+  currentMaxTeams: number | null
+  changesPlan: boolean
+  changesCapacity: boolean
+  endsEarlier: boolean
+  /** True when lifetime access already covers the chosen plan, so paying adds nothing. */
+  noChange: boolean
+}
+
+export const PLAN_CHANGE_CONFIRMATION_CODE = 'PLAN_CHANGE_CONFIRMATION_REQUIRED'
+
+/** What a purchase would do to an active term, for confirmation copy and route guards. */
+export function previewGuildPlanChange(input: GuildStackInput): GuildPlanChangePreview {
+  const nowMs = (input.now ?? new Date()).getTime()
+  const term = stackedGuildTerm(input)
+  const currentPlan = planForGuild({ plan: input.plan, max_teams: input.maxTeams })
+  const currentEndsAt = input.premiumStatus === 'premium' ? (input.premiumEndsAt ?? null) : null
+  const currentEndMs = parseTime(currentEndsAt)
+  const active =
+    input.premiumStatus === 'premium' &&
+    (currentEndsAt === null || (currentEndMs !== null && currentEndMs > nowMs))
+  const currentMaxTeams = currentPlan ? PLAN_TEAMS[currentPlan] : null
+  const termEndMs = parseTime(term.premiumEndsAt)
+  const changesPlan = active && term.plan !== currentPlan
+  const changesCapacity = active && currentMaxTeams !== null && term.maxTeams !== currentMaxTeams
+  const endsEarlier = active && currentEndMs !== null && termEndMs !== null && termEndMs < currentEndMs
+  const noChange =
+    active &&
+    !changesPlan &&
+    !changesCapacity &&
+    term.premiumEndsAt === currentEndsAt
+
+  return {
+    term,
+    active,
+    currentPlan,
+    currentMaxTeams,
+    changesPlan,
+    changesCapacity,
+    endsEarlier,
+    noChange,
+  }
+}
+
+/** Checkout guard for a plan change on an already-paid server. */
+export function planChangeGuard(
+  preview: GuildPlanChangePreview,
+  confirmed: unknown,
+): { status: number; error: string; code?: string } | null {
+  if (preview.noChange) {
+    return { status: 409, error: 'Lifetime access already covers this plan; no payment is needed.' }
+  }
+  if (
+    preview.active &&
+    (preview.changesPlan || preview.changesCapacity || preview.endsEarlier) &&
+    confirmed !== true
+  ) {
+    return {
+      status: 409,
+      error: 'This server already has an active plan. Confirm the plan change before paying.',
+      code: PLAN_CHANGE_CONFIRMATION_CODE,
+    }
+  }
+  return null
+}
+
 export function stackedGuildTerm(input: GuildStackInput): GuildTerm {
   const nowMs = (input.now ?? new Date()).getTime()
   const existingPlan = planForGuild({ plan: input.plan, max_teams: input.maxTeams })

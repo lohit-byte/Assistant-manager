@@ -41,9 +41,11 @@ import {
   UNLIMITED_TEAMS,
   effectiveTeamLimit,
   isPremiumActive,
+  planForGuild,
   planLabel,
   teamLimitLabel,
 } from '@/lib/plans'
+import { PLAN_CHANGE_CONFIRMATION_CODE, previewGuildPlanChange } from '@/lib/stacking'
 import { load as loadCashfree } from '@cashfreepayments/cashfree-js'
 import { initializePaddle, Paddle } from '@paddle/paddle-js'
 
@@ -125,6 +127,7 @@ function BillingContent() {
   const trialEnd = toDate(guild?.trial_ends_at)
   const teamLimit = effectiveTeamLimit(guild ?? {})
   const activePlanLabel = planLabel(guild ?? {})
+  const currentPlanId = planForGuild(guild ?? {})
 
   // Auto-polling for Cashfree webhook delay (only if returning from checkout)
   useEffect(() => {
@@ -267,7 +270,7 @@ function BillingContent() {
     </Alert>
   ) : null
 
-  const handlePayment = async (plan: PricingPlan) => {
+  const handlePayment = async (plan: PricingPlan, confirmPlanChange = false) => {
     setLoadingPlan(plan.id)
     setPaymentError(null)
     try {
@@ -276,11 +279,17 @@ function BillingContent() {
         const res = await fetch('/api/cashfree/create-order', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ guildId, planId: plan.id, currency }),
+          body: JSON.stringify({ guildId, planId: plan.id, currency, confirmPlanChange }),
         })
 
         const data = await res.json()
-        if (data.error) throw new Error(data.error)
+        if (data.error) {
+          if (data.code === PLAN_CHANGE_CONFIRMATION_CODE) {
+            refresh()
+            throw new Error('The server plan changed since this page opened. Review it and confirm again.')
+          }
+          throw new Error(data.error)
+        }
 
         const cashfree = await loadCashfree({
           mode: process.env.NEXT_PUBLIC_CASHFREE_ENV === 'sandbox' ? 'sandbox' : 'production',
@@ -299,10 +308,16 @@ function BillingContent() {
         const intentRes = await fetch('/api/paddle/guild-intent', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ guildId, planId: plan.id }),
+          body: JSON.stringify({ guildId, planId: plan.id, confirmPlanChange }),
         })
         const intent = await intentRes.json()
-        if (intent.error) throw new Error(intent.error)
+        if (intent.error) {
+          if (intent.code === PLAN_CHANGE_CONFIRMATION_CODE) {
+            refresh()
+            throw new Error('The server plan changed since this page opened. Review it and confirm again.')
+          }
+          throw new Error(intent.error)
+        }
 
         paddle.Checkout.open({
           items: [{ priceId: plan.paddlePriceId, quantity: 1 }],
@@ -319,14 +334,72 @@ function BillingContent() {
     }
   }
 
-  /** A plan with a lower team cap is a downgrade: confirm before money moves. */
+  /** Any purchase that changes an active term is previewed before money moves. */
   const requestPlan = (plan: PricingPlan) => {
-    if (isPremium && plan.max_teams < teamLimit) {
+    const preview = previewGuildPlanChange({
+      premiumStatus: guild?.premium_status,
+      premiumEndsAt: guild?.premium_ends_at,
+      plan: guild?.plan,
+      maxTeams: guild?.max_teams,
+      newPlan: plan.id,
+      currency,
+    })
+    if (preview.noChange) {
+      setPaymentError('This server has lifetime access that already covers this plan. No payment is needed.')
+      return
+    }
+    if (preview.active && (preview.changesPlan || preview.changesCapacity || preview.endsEarlier)) {
       setConfirmPlan(plan)
       return
     }
-    void handlePayment(plan)
+    void handlePayment(plan, false)
   }
+
+  const confirmPreview =
+    confirmPlan && guild
+      ? previewGuildPlanChange({
+          premiumStatus: guild.premium_status,
+          premiumEndsAt: guild.premium_ends_at,
+          plan: guild.plan,
+          maxTeams: guild.max_teams,
+          newPlan: confirmPlan.id,
+          currency,
+        })
+      : null
+
+  const confirmTitle = confirmPreview
+    ? confirmPreview.changesCapacity && confirmPlan && confirmPlan.max_teams < teamLimit
+      ? 'Lower the team cap?'
+      : confirmPreview.endsEarlier
+        ? 'This shortens your access'
+        : 'Change plan?'
+    : ''
+
+  const confirmDescription = (() => {
+    if (!confirmPlan || !confirmPreview) return ''
+    const parts: string[] = []
+    if (premiumEnd) parts.push(`Your current term runs until ${formatDate(premiumEnd)}.`)
+    else parts.push('This server has lifetime access.')
+
+    if (confirmPreview.term.lifetime) {
+      parts.push(`Buying ${confirmPlan.name} keeps lifetime access.`)
+    } else {
+      parts.push(
+        `${confirmPreview.changesPlan ? 'Switching to' : 'Renewing'} ${confirmPlan.name} starts immediately and ends ${formatDate(confirmPreview.term.premiumEndsAt)}.`,
+      )
+    }
+    if (confirmPreview.changesCapacity && confirmPreview.currentMaxTeams !== null) {
+      parts.push(
+        `Team cap changes from ${teamLimitLabel(confirmPreview.currentMaxTeams)} to ${teamLimitLabel(confirmPreview.term.maxTeams)} immediately.`,
+      )
+    }
+    if (confirmPreview.endsEarlier && premiumEnd) {
+      parts.push(
+        `This ends earlier than your current term (${formatDate(premiumEnd)}), because the remaining value converts at the new plan's daily rate.`,
+      )
+    }
+    return parts.join(' ')
+  })()
 
   const usedTeams = teams.length
   const capacityKnown = teamLimit < UNLIMITED_TEAMS
@@ -393,6 +466,7 @@ function BillingContent() {
                 plan={plan}
                 currency={currency}
                 isPremium={isPremium}
+                isCurrentPlan={isPremium && currentPlanId === plan.id}
                 trialActive={trialActive}
                 trialEnd={trialEnd}
                 loading={loadingPlan === plan.id}
@@ -553,18 +627,19 @@ function BillingContent() {
         onConfirm={() => {
           const plan = confirmPlan
           setConfirmPlan(null)
-          if (plan) void handlePayment(plan)
+          if (plan) void handlePayment(plan, true)
         }}
-        title="Lower the team cap?"
-        description={
-          confirmPlan
-            ? `Switching to ${confirmPlan.name} lowers this server to ${teamLimitLabel(
-                confirmPlan.max_teams,
-              )} team${confirmPlan.max_teams === 1 ? '' : 's'} immediately; the remaining value of your current term converts into extra days on the new term.`
-            : ''
+        title={confirmTitle}
+        description={confirmDescription}
+        confirmLabel={confirmPreview?.changesPlan ? 'Switch plan' : 'Confirm payment'}
+        tone={
+          confirmPreview?.endsEarlier ||
+          Boolean(
+            confirmPreview?.changesCapacity && confirmPlan && confirmPlan.max_teams < teamLimit,
+          )
+            ? 'danger'
+            : 'primary'
         }
-        confirmLabel="Switch plan"
-        tone="danger"
         loading={loadingPlan !== null}
       />
     </div>
@@ -575,6 +650,7 @@ function PlanCard({
   plan,
   currency,
   isPremium,
+  isCurrentPlan,
   trialActive,
   trialEnd,
   loading,
@@ -583,6 +659,7 @@ function PlanCard({
   plan: PricingPlan
   currency: Currency
   isPremium: boolean
+  isCurrentPlan: boolean
   trialActive: boolean
   trialEnd: Date | null
   loading: boolean
@@ -592,19 +669,33 @@ function PlanCard({
   const isYearly = plan.cadence === 'year'
   // Savings are computed from the real catalogue, never printed as a fixed claim.
   const savings = planYearlySavings(plan, currency)
-  const badge = isYearly ? (savings > 0 ? `Save ${savings}%` : plan.badge) : plan.badge
+  const badge = isCurrentPlan
+    ? 'Current plan'
+    : isYearly
+      ? savings > 0
+        ? `Save ${savings}%`
+        : plan.badge
+      : plan.badge
   const baselineMonthly = familyMonthly(plan)
 
   const ctaLabel = loading
     ? 'Starting checkout…'
     : isPremium
-      ? `Extend my plan · ${total}/${plan.cadence}`
+      ? isCurrentPlan
+        ? `Renew my plan · ${total}/${plan.cadence}`
+        : `Switch to ${plan.name} · ${total}/${plan.cadence}`
       : trialActive
         ? `Start my plan · ${total}/${plan.cadence}`
         : `Keep my war board · ${total}/${plan.cadence}`
 
   const reassurance = isPremium
-    ? ['Renewing early keeps your remaining days', 'Your history is kept', 'Card details stay with the provider']
+    ? isCurrentPlan
+      ? ['Renewing early adds the full period', 'Your history is kept', 'Card details stay with the provider']
+      : [
+          'Remaining value converts into extra days',
+          'The new plan starts immediately',
+          'Card details stay with the provider',
+        ]
     : trialActive && trialEnd
       ? [
           'No card needed during trial',
