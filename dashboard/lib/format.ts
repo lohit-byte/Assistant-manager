@@ -12,9 +12,9 @@ export function toDate(value: string | number | Date | null | undefined): Date |
 }
 
 /**
- * True while the server may save changes: an unexpired trial or paid plan that is not
- * blacklisted. Mirrors `guild_is_active()` in the database, which is what actually
- * enforces it; this copy only lets the UI explain why saving is locked.
+ * True while the server has full (trial or paid) access and is not blacklisted.
+ * Free servers may still save free-tier data (war tracking, setup, aliases);
+ * this helper gates paid automations.
  */
 export function isGuildActive(guild: Pick<Guild, 'premium_status' | 'premium_ends_at' | 'trial_ends_at'> & { is_blacklisted?: boolean | null }): boolean {
   if (guild.is_blacklisted) return false
