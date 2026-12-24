@@ -9,6 +9,7 @@ import { Alert, Spinner, buttonClass } from '@/components/ui'
 import { reconnectDiscord } from '@/lib/auth-actions'
 import { createClient } from '@/lib/supabase/client'
 import { getMyGuildsCached, syncGuildMembershipCached } from '@/lib/discord-session'
+import { readLastServer } from '@/lib/last-server'
 
 type Check = 'checking' | 'staff' | 'player' | 'unknown'
 
@@ -48,6 +49,7 @@ const DOORS = [
 export default function ChoosePage() {
   const router = useRouter()
   const [check, setCheck] = useState<Check>('checking')
+  const [serverHref, setServerHref] = useState('/dashboard')
 
   useEffect(() => {
     let cancelled = false
@@ -73,7 +75,20 @@ export default function ChoosePage() {
         if (providerToken) await syncGuildMembershipCached(providerToken, user.id)
 
         const guilds = await getMyGuildsCached(user.id)
-        if (!cancelled) setCheck(guilds.some((guild) => guild.is_staff) ? 'staff' : 'player')
+        const staffGuilds = guilds.filter((guild) => guild.is_staff)
+        if (cancelled) return
+        if (staffGuilds.length === 0) {
+          setCheck('player')
+          return
+        }
+        // Skip the picker when the destination is obvious: the server last
+        // worked in, or the only staff server. Multiple servers stay a choice.
+        const remembered = readLastServer()
+        const target =
+          staffGuilds.find((guild) => guild.id === remembered?.id) ??
+          (staffGuilds.length === 1 ? staffGuilds[0] : null)
+        setServerHref(target ? `/dashboard/${target.id}` : '/dashboard')
+        setCheck('staff')
       } catch (error) {
         console.error('Staff check failed', error instanceof Error ? error.message : error)
         if (!cancelled) setCheck('unknown')
@@ -147,7 +162,7 @@ export default function ChoosePage() {
               return (
                 <Link
                   key={door.id}
-                  href={door.href}
+                  href={door.id === 'server' ? serverHref : door.href}
                   className="surface surface-lift group flex h-full flex-col p-5 transition-colors hover:border-accent-500/40 focus:outline-none sm:p-6"
                 >
                   <div className="flex items-start justify-between gap-3">

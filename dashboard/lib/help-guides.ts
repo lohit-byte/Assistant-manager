@@ -1385,7 +1385,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'The server card under your profile opens the server picker. The profile menu holds `Settings`, `Player Hub`, `Support` and `Sign out`; the theme toggle is in the sidebar footer. The server dashboard sidebar also switches servers and offers the Light / Dark / Match device switch under `Settings`.',
+            text: 'The `Player Hub` link in the sidebar footer opens your individual console; the player console footer and profile menu open the server you last worked in, not the picker. The server card under your profile opens the server picker. The theme toggle is in the sidebar footer, and the Light / Dark / Match device switch is under `Settings`.',
           },
         ],
       },

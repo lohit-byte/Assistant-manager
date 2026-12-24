@@ -60,6 +60,7 @@ import {
 import { getGuild, getGuildAccess, isAliasMember, listTeamCaptains, listTeams } from '@/lib/data'
 import { buildGuildAccess, canUseFeature as featureAllowed, type Feature, type GuildAccess } from '@/lib/permissions'
 import { filterNavGroups, navViewer } from '@/lib/nav-access'
+import { rememberServer } from '@/lib/last-server'
 import { cn, toDate } from '@/lib/format'
 import type { Guild, Team } from '@/lib/types'
 import { Badge, Button, Card, CardBody, Spinner, buttonClass } from '@/components/ui'
@@ -328,6 +329,7 @@ export default function GuildShell({
 
       const enter = (staff: boolean, readOnlyAccess: boolean) => {
         setGuild(row)
+        rememberServer(String(guildId), row.name)
         setTeams(guildTeams)
         setCaptainTeamIds(myCaptainTeamIds)
         setIsStaff(staff)
@@ -970,6 +972,17 @@ export default function GuildShell({
 
             {/* Footer: rarely used links pushed to the bottom, plus the plan nudge. */}
             <div className="border-t border-white/[0.07] p-2.5">
+              <Link
+                href="/player/hub"
+                title="Player Hub — your individual pass, maze and island pings"
+                className={cn(
+                  'flex items-center gap-2.5 rounded-sm px-2 py-1.5 text-[12px] text-slate-400 transition-colors hover:bg-white/[0.03] hover:text-slate-100',
+                  collapsed && 'lg:justify-center lg:px-0',
+                )}
+              >
+                <Sparkles className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden />
+                <span className={cn('truncate', collapsed && 'lg:hidden')}>Player Hub</span>
+              </Link>
               {activeGuild.premium_status !== 'premium' ? (
                 <Link
                   href={`/dashboard/${guildId}/billing`}

@@ -14,6 +14,7 @@ import { Popover } from '@/components/overlays'
 import { boardButtonClass } from '@/components/player/player-sheet'
 import { Wordmark } from '@/components/brand'
 import { cn } from '@/lib/format'
+import { readLastServer, serverConsoleHref, type LastServer } from '@/lib/last-server'
 
 const LINKS = [
   { href: '/player', label: 'Overview' },
@@ -36,7 +37,12 @@ export default function PlayerNav() {
   const pathname = usePathname()
   const [signedIn, setSignedIn] = useState<boolean | null>(null)
   const [status, setStatus] = useState<PassStatus | null | undefined>(undefined)
+  const [lastServer, setLastServer] = useState<LastServer | null>(null)
   const { resolved, setTheme } = useTheme()
+
+  useEffect(() => {
+    setLastServer(readLastServer())
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -180,11 +186,16 @@ export default function PlayerNav() {
                       Player Hub
                     </Link>
                     <Link
-                      href="/dashboard"
+                      href={serverConsoleHref(lastServer)}
                       onClick={close}
-                      className="flex items-center px-3 py-2 text-[12.5px] text-slate-300 transition-colors hover:bg-white/[0.04] hover:text-slate-50 focus:outline-none focus-visible:bg-white/[0.04]"
+                      className="flex items-center justify-between gap-2 px-3 py-2 text-[12.5px] text-slate-300 transition-colors hover:bg-white/[0.04] hover:text-slate-50 focus:outline-none focus-visible:bg-white/[0.04]"
                     >
-                      Console
+                      <span>Server console</span>
+                      {lastServer?.name ? (
+                        <span className="max-w-[140px] truncate text-[11px] text-slate-500">
+                          {lastServer.name}
+                        </span>
+                      ) : null}
                     </Link>
                     <div className="my-1 h-px bg-white/[0.07]" aria-hidden />
                     <button

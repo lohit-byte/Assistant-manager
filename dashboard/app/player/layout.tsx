@@ -1,4 +1,5 @@
 import PlayerNav from '@/components/player/player-nav'
+import ConsoleLink from '@/components/player/console-link'
 import { ToastProvider } from '@/lib/toast'
 
 /**
@@ -29,9 +30,9 @@ export default function PlayerLayout({ children }: { children: React.ReactNode }
               <a href="/legal" className="inline-block py-2 hover:text-slate-200">
                 Terms and privacy
               </a>
-              <a href="/dashboard" className="inline-block py-2 hover:text-slate-200">
+              <ConsoleLink className="inline-block py-2 hover:text-slate-200">
                 Team dashboard
-              </a>
+              </ConsoleLink>
             </div>
           </div>
         </footer>
