@@ -165,7 +165,7 @@ export function TeamSetup({
       ? 'Free trial'
       : isPremiumActive(guild)
         ? planLabel(guild)
-        : 'Expired'
+        : 'Free'
   const atTeamLimit = teams.length >= maxTeams
   const detectedCount = detectedWarChannels.length
 

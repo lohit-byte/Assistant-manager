@@ -1380,3 +1380,38 @@ REVOKE ALL ON TABLE public.player_pass_coupon_events FROM anon, authenticated;
 REVOKE ALL ON TABLE public.player_pass_coupon_debt FROM anon, authenticated;
 GRANT SELECT ON TABLE public.player_pass_coupon_debt TO authenticated;
 GRANT ALL ON TABLE public.player_pass_coupon_debt TO service_role;
+
+
+-- ============================================================================
+-- 2026-12-24 · FREE-TIER DASHBOARD WRITES
+-- Source: shared/migrations/2026-12-24-free-tier-writes.sql
+-- ============================================================================
+
+CREATE OR REPLACE FUNCTION public.mla_can_write_guild(gid BIGINT)
+RETURNS BOOLEAN
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT COALESCE((
+    SELECT NOT COALESCE(g.is_blacklisted, FALSE)
+      FROM guilds g WHERE g.guild_id = gid
+  ), FALSE) AND (public.mla_is_guild_staff(gid) OR public.is_player_admin());
+$$;
+
+CREATE OR REPLACE FUNCTION public.mla_can_write_war_team(tid BIGINT)
+RETURNS BOOLEAN
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT COALESCE(
+    (SELECT NOT COALESCE(g.is_blacklisted, FALSE)
+       FROM guilds g WHERE g.guild_id = public.mla_team_guild_id(tid))
+    AND (public.mla_is_guild_staff(public.mla_team_guild_id(tid))
+         OR public.mla_is_team_captain(tid)
+         OR public.is_player_admin()),
+    FALSE
+  );
+$$;
+
+GRANT EXECUTE ON FUNCTION public.mla_can_write_guild(BIGINT),
+  public.mla_can_write_war_team(BIGINT) TO authenticated;

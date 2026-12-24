@@ -81,9 +81,9 @@ export const PLAN_META: Record<
     description: 'Premium is active for this server.',
   },
   expired: {
-    label: 'Expired',
-    tone: 'red',
-    description: 'The plan has ended and the bot is paused for this server.',
+    label: 'Free',
+    tone: 'slate',
+    description: 'War tracking, setup and one team are free. Paid plans add automations.',
   },
 }
 

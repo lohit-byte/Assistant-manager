@@ -824,6 +824,25 @@ async def premium_ok(guild_id):
                          lambda: asyncio.to_thread(check_premium_status, guild_id))
 
 
+async def require_premium(ctx):
+    """True when the server has a paid plan or trial; otherwise tells the channel.
+
+    War tracking stays free. This guards the paid war automations (absence
+    exemptions and the warning system) that sit inside the ``war`` command.
+    """
+    try:
+        ok = await asyncio.to_thread(check_premium_status, ctx.guild.id)
+    except Exception as e:
+        print(f"Premium check failed for {ctx.guild.id}: {e}")
+        await ctx.send("❌ I couldn't check this server's plan right now. Please try again in a minute.")
+        return False
+    if not ok:
+        await ctx.send(
+            "🔒 That war automation needs a paid server plan (or an active trial). "
+            f"War tracking and setup stay free. Upgrade: {upgrade_text(ctx.guild.id)}")
+    return ok
+
+
 async def get_settings(guild_id, channel_id=None):
     """War rules for a channel: the team's settings win over the server defaults."""
     return await _cached(
@@ -3067,12 +3086,6 @@ class WarTracker(commands.Cog):
                 return await self._reply_ephemeral(
                     interaction,
                     f"❌ A war only allows {MAX_REQUIRED_ATTACKS} attacks per player.")
-            if not await asyncio.to_thread(check_premium_status, guild.id):
-                return await self._reply_ephemeral(
-                    interaction,
-                    "🔒 This server's free trial has ended, so attack logging is locked. "
-                    f"Upgrade to unlock it: {upgrade_text(guild.id)}")
-
             # Premium, settings, team and alias checks are reads: do them before
             # taking the channel lock so a slow query never blocks other players'
             # reports for the whole (about eight query) write critical section.
@@ -3295,6 +3308,8 @@ class WarTracker(commands.Cog):
             return await ctx.send(_reply_lines(notes))
 
     async def war_absent(self, ctx, subaction, args):
+        if not await require_premium(ctx):
+            return
         sub = (subaction or "list").lower()
         if sub not in ("list", "add", "remove"):
             return await ctx.send("Usage: `!war absent list`, `!war absent add <alias>` or `!war absent remove <alias>`")
@@ -3484,6 +3499,7 @@ class WarTracker(commands.Cog):
         return results[0] if results else None
 
     async def warning_dispatch(self, ctx, action, target, reason):
+        if not await require_premium(ctx): return
         if not await has_feature(ctx.author, "war"): return await ctx.send(feature_denied("war"))
         action = (action or "").lower()
         if action in ("help", ""):
@@ -3682,10 +3698,6 @@ class WarTracker(commands.Cog):
         if (guild is None or user is None or channel_id is None
                 or getattr(user, "bot", False)):
             return False, "Try this from the server channel.", None
-        if not await asyncio.to_thread(check_premium_status, guild.id):
-            return False, (
-                "🔒 This server's free trial has ended, so attack logging is "
-                f"locked. Upgrade to unlock it: {upgrade_text(guild.id)}"), None
         war = await get_war(channel_id, guild.id)
         if not war:
             return False, ("ℹ️ No active war here — wait for staff to start the "
@@ -3865,19 +3877,6 @@ class WarTracker(commands.Cog):
         if message.author.bot or not message.guild: return
         text = (message.content or "").strip()
         if not DONE_ANY_RE.search(text): return
-        # This path bypasses the command-level premium gate in main.py.
-        if not await asyncio.to_thread(check_premium_status, message.guild.id):
-            # Only answer a clean report, so ordinary chat is never nagged.
-            if parse_done_report(text)[0]:
-                try:
-                    await message.reply(
-                        "🔒 This server's free trial has ended, so attack logging is locked. "
-                        f"Upgrade to unlock it: {upgrade_text(message.guild.id)}",
-                        mention_author=False)
-                except discord.HTTPException:
-                    pass
-            return
-
         plain, reported = parse_done_report(text)
         blocked = nudge = ended = False
         result = None
@@ -3981,7 +3980,6 @@ class WarTracker(commands.Cog):
         guild = self.bot.get_guild(payload.guild_id)
         reactor = guild.get_member(payload.user_id) if guild else None
         if not reactor or not await is_team_staff(reactor, payload.channel_id, "war"): return
-        if not await asyncio.to_thread(check_premium_status, guild.id): return
 
         async with self.locks[payload.channel_id]:
             war = await get_war(payload.channel_id, payload.guild_id)

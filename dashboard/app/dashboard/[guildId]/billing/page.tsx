@@ -233,8 +233,8 @@ function BillingContent() {
       : [
           {
             when: premiumEnd ? formatDate(premiumEnd) : 'Paused',
-            title: 'Tracking paused',
-            detail: 'War timers, roster edits and maze pings stopped on this date.',
+            title: 'Premium paused',
+            detail: 'Automations stop on this date. Free war tracking keeps running.',
             state: 'done' as const,
           },
           {
@@ -422,7 +422,7 @@ function BillingContent() {
             ? 'Your plan is active. Renewing or changing plan early converts the remaining value into extra days.'
             : trialActive
               ? `Trial running. ${daysLeft} day${daysLeft === 1 ? '' : 's'} left — no card needed.`
-              : 'Tracking is paused for this server. Your history and roster are kept.'
+              : 'Free plan: war tracking, setup and one team keep working. Automations need a paid plan.'
         }
         actions={
           <>
@@ -514,8 +514,8 @@ function BillingContent() {
                     : trialActive
                       ? `${teamLimitLabel(teamLimit)} team${teamLimit === 1 ? '' : 's'} · ends ${formatDate(trialEnd)}`
                       : premiumEnd
-                        ? `Tracking paused since ${formatDate(premiumEnd)}`
-                        : 'Tracking is paused for this server'}
+                        ? `Premium paused since ${formatDate(premiumEnd)}`
+                        : 'Free plan · war tracking stays on'}
                 </p>
               </div>
 

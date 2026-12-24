@@ -749,7 +749,7 @@ def test_command_error_handler_tells_the_user():
     assert all("secret internals" not in text for text in ctx.texts)
 
 
-def test_help_works_when_trial_expired(clean_db):
+def test_help_and_war_stay_free_when_trial_expired(clean_db):
     db = clean_db
     db.reset()
     db.seed("guilds", {"guild_id": GUILD, "premium_status": "expired",
@@ -761,6 +761,9 @@ def test_help_works_when_trial_expired(clean_db):
     assert run(botmain.premium_gate(ctx)) is True
 
     ctx.command = types.SimpleNamespace(name="war")
+    assert run(botmain.premium_gate(ctx)) is True
+
+    ctx.command = types.SimpleNamespace(name="maze")
     assert run(botmain.premium_gate(ctx)) is False
     assert any("Upgrade" in text and f"/dashboard/{GUILD}/billing" in text for text in ctx.texts)
 
@@ -2711,7 +2714,7 @@ def test_member_warning_list_keeps_long_reasons_inside_embed_limits(clean_db):
 
 # ------------------------- premium gate covers message/button attack logging
 
-def test_expired_server_does_not_log_attacks_from_a_message(clean_db):
+def test_free_server_logs_attacks_from_a_message(clean_db):
     db = clean_db
     db.reset()
     db.seed("guilds", {"guild_id": GUILD, "premium_status": "expired",
@@ -2719,16 +2722,16 @@ def test_expired_server_does_not_log_attacks_from_a_message(clean_db):
     seed_alias(db, 900, "sam")
     seed_war(db, missing_list=[{"name": "sam"}], attack_counts={})
     ctx = make_ctx(channel_id=CHANNEL, author_id=900, display_name="Sam")
-    message = FakeMessage(content="attacks done", author=ctx.author,
+    message = FakeMessage(content="attacks done 6", author=ctx.author,
                           guild=ctx.guild, channel=ctx.channel)
 
     run(war_cog().on_message(message))
 
-    assert db.one("wars", channel_id=CHANNEL)["attack_counts"] == {}
-    assert len(message.replies) == 1 and "Upgrade" in message.replies[0]
+    assert db.one("wars", channel_id=CHANNEL)["attack_counts"] == {"sam": 6}
+    assert not any("Upgrade" in reply for reply in message.replies)
 
 
-def test_expired_server_does_not_log_attacks_from_the_button(clean_db):
+def test_free_server_logs_attacks_from_the_button(clean_db):
     db = clean_db
     db.reset()
     db.seed("guilds", {"guild_id": GUILD, "premium_status": "expired",
@@ -2740,9 +2743,22 @@ def test_expired_server_does_not_log_attacks_from_the_button(clean_db):
 
     run(war_cog()._handle_attack_press(interaction))
 
-    assert db.one("wars", channel_id=CHANNEL)["attack_counts"] == {}
-    assert any("premium" in text.lower() or "trial" in text.lower()
-               for text in interaction.texts)
+    assert db.one("wars", channel_id=CHANNEL)["attack_counts"] == {"sam": 6}
+    assert not any("premium" in text.lower() or "trial" in text.lower()
+                   for text in interaction.texts)
+
+
+def test_free_server_cannot_use_paid_war_automations(clean_db):
+    db = clean_db
+    db.reset()
+    db.seed("guilds", {"guild_id": GUILD, "premium_status": "expired",
+                       "trial_ends_at": "2020-01-01T00:00:00+00:00"})
+    seed_alias(db, 900, "sam")
+    seed_war(db, missing_list=[{"name": "sam"}], attack_counts={})
+    ctx = make_ctx(channel_id=CHANNEL, author_id=900, display_name="Sam")
+
+    run(war_cog().war_absent(ctx, "list", None))
+    assert any("paid server plan" in text or "Upgrade" in text for text in ctx.texts)
 
 
 def test_maze_ping_accepts_a_space_before_the_percent(clean_db):

@@ -60,7 +60,7 @@ import {
 import { getGuild, getGuildAccess, isAliasMember, listTeamCaptains, listTeams } from '@/lib/data'
 import { buildGuildAccess, canUseFeature as featureAllowed, type Feature, type GuildAccess } from '@/lib/permissions'
 import { filterNavGroups, navViewer } from '@/lib/nav-access'
-import { cn, isGuildActive, toDate } from '@/lib/format'
+import { cn, toDate } from '@/lib/format'
 import type { Guild, Team } from '@/lib/types'
 import { Badge, Button, Card, CardBody, Spinner, buttonClass } from '@/components/ui'
 import { BrandMark } from '@/components/brand'
@@ -87,8 +87,8 @@ interface GuildContextValue {
    */
   readOnly: boolean
   /**
-   * True when the server has no active plan (trial ended / premium expired): everything is
-   * visible but saving is refused by the database. Staff can still reach Billing.
+   * True when the server is blocked (blacklisted). A server with no paid plan is not
+   * locked: war tracking, setup and one team stay free. Staff can still reach Billing.
    */
   locked: boolean
   /** The guild's teams, loaded once so every page can scope edits and links. */
@@ -334,10 +334,10 @@ export default function GuildShell({
         setReadOnly(readOnlyAccess)
       }
 
-      // Alias members of an active server (trial or paid) may view its dashboard
-      // read-only. Paid-only here would hide the trial's attendance from the team.
+      // Alias members of a server that is not blocked may view its dashboard
+      // read-only; the free tier keeps that visible.
       const allowReadOnly = async (): Promise<boolean> => {
-        if (!isGuildActive(row) || !discordId) return false
+        if (row.is_blacklisted || !discordId) return false
         return isAliasMember(supabase, guildId, discordId)
       }
 
@@ -557,7 +557,7 @@ export default function GuildShell({
     }
   }, [guildId])
 
-  const locked = guild ? !isGuildActive(guild) : false
+  const locked = Boolean(guild?.is_blacklisted)
 
   const canManageChannel = useCallback(
     (channelId: string | null | undefined): boolean => {
@@ -1141,9 +1141,9 @@ export default function GuildShell({
                 <div className="mb-4 flex items-start gap-2.5 border border-white/[0.08] border-l-2 border-l-danger-500/70 bg-white/[0.015] px-3.5 py-2.5">
                   <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-danger-300" aria-hidden />
                   <div className="min-w-0 flex-1">
-                    <p className="text-[12.5px] font-medium text-danger-300">View only</p>
+                    <p className="text-[12.5px] font-medium text-danger-300">Server blocked</p>
                     <p className="mt-0.5 text-[12.5px] leading-5 text-slate-400">
-                      The trial has ended. Data is visible, saving is locked and the bot is paused.
+                      This server is blocked. Data is visible, but saving is locked for now.
                     </p>
                     <Link
                       href={`/dashboard/${guildId}/billing`}

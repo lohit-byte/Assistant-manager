@@ -841,15 +841,19 @@ async def on_command_error(ctx, error):
     except discord.HTTPException:
         pass
 
+# Commands that need a paid server plan (or an active trial). Everything else is
+# free forever: war tracking, server setup, aliases, one team, help and the
+# player's own Player Pass commands.
+PREMIUM_COMMANDS = frozenset({"maze", "race", "absence", "warning"})
+
+
 @bot.check
 async def premium_gate(ctx):
     # Bypass all checks for the Developer
     if ctx.author.id in DEVELOPER_IDS:
         return True
 
-    # Help and the read-only setup checklist must stay reachable when a trial
-    # expires so people can find support or see what needs fixing. That includes
-    # the per-cog help pages (`!war help`, `!maze help`).
+    # Help and Player Pass commands are always reachable.
     if ctx.command is not None:
         name = ctx.command.name
         if name in ("help", "pass", "setup"):
@@ -864,9 +868,8 @@ async def premium_gate(ctx):
         # is answered in on_command_error (global checks run before those).
         return True
 
-    # `!island status` is a player command: a Player Pass holder does not need a
-    # paid server plan to check their own alerts, so it bypasses the guild gate.
-    if ctx.command is not None and getattr(ctx.command, "qualified_name", None) == "island":
+    # Free-forever commands never need a subscription lookup.
+    if ctx.command is not None and ctx.command.name not in PREMIUM_COMMANDS:
         return True
 
     try:
@@ -884,8 +887,8 @@ async def premium_gate(ctx):
         base = os.getenv("DASHBOARD_URL", "").rstrip("/")
         link = f"{base}/dashboard/{ctx.guild.id}/billing" if base else "the dashboard"
         await ctx.send(
-            "🔒 Commands are locked: this server's free trial has ended (or the server is "
-            f"blocked). Upgrade to unlock the bot: {link}")
+            "🔒 That feature needs a paid server plan (or an active trial). War tracking, "
+            f"setup and aliases stay free. Upgrade: {link}")
     return ok
 
 @bot.command(name="force")
