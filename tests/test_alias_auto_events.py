@@ -278,7 +278,7 @@ def test_multi_team_member_keeps_alias_after_losing_one_role(clean_db, monkeypat
 # ------------------------------------------------------------------ safety
 
 
-def test_non_premium_guild_skips_the_pass(clean_db, monkeypatch):
+def test_free_guild_runs_the_pass(clean_db, monkeypatch):
     db = clean_db
     db.rows("guilds")[0]["premium_status"] = "free"
     role = FakeRole(10, "Alpha")
@@ -295,8 +295,7 @@ def test_non_premium_guild_skips_the_pass(clean_db, monkeypatch):
 
     run(scenario())
 
-    assert _alias_names(db) == {"departed"}
-    assert channel.messages == []
+    assert _alias_names(db) == {"sam"}
 
 
 def test_incomplete_member_cache_skips_destructive_pass(clean_db, monkeypatch):

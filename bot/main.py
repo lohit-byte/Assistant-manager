@@ -449,7 +449,7 @@ async def _run_alias_sync(guild, notices=None) -> None:
     """Run one automatic alias pass for a guild, then post notice lines.
 
     Notices are only cleared after a pass that applied the removals they
-    describe: an early abort (cache, plan, scope) leaves them queued, and a
+    describe: an early abort (cache, scope) leaves them queued, and a
     sweep picks them up together with its own removals.
     """
     lock = _alias_locks.setdefault(guild.id, asyncio.Lock())
@@ -458,14 +458,8 @@ async def _run_alias_sync(guild, notices=None) -> None:
                    else list(_alias_notices.get(guild.id, [])))
         if not await _alias_member_cache_ready(guild):
             return
-        try:
-            premium = await asyncio.to_thread(check_premium_status, guild.id)
-        except Exception as e:
-            _alias_skip(guild.id, f"premium check failed ({e})")
-            return
-        if not premium:
-            _alias_skip(guild.id, "the server is not on an active plan")
-            return
+        # Aliases are part of the free plan, so automatic sync runs on every
+        # server with the bot; only the team scope below can disable it.
         try:
             scope = await asyncio.to_thread(get_team_member_scope, guild.id)
         except Exception as e:
