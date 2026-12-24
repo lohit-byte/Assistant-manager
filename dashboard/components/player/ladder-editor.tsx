@@ -159,7 +159,7 @@ export default function LadderEditor({
 
       <div className="overflow-x-auto">
         <table className="w-full min-w-[760px] text-left text-xs">
-          <thead className="text-[10px] uppercase tracking-wider text-slate-500">
+          <thead className="text-[10px] text-slate-500">
             <tr>
               <th className="px-2 py-2">Label</th>
               <th className="px-2 py-2">{rewardLabel}</th>

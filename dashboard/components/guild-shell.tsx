@@ -927,7 +927,7 @@ export default function GuildShell({
                 <div key={group.label}>
                   <p
                     className={cn(
-                      'mono-label mb-1 px-2 text-[10.5px] uppercase tracking-[0.08em] text-slate-600',
+                      'mono-label mb-1 px-2 text-[10.5px] text-slate-600',
                       collapsed && 'lg:mb-1.5 lg:h-px lg:overflow-hidden lg:bg-white/[0.07] lg:text-transparent',
                     )}
                     aria-hidden={collapsed && isDesktop ? true : undefined}

@@ -183,7 +183,7 @@ export default function ChoosePage() {
                     <span className="btn-paper btn-press inline-flex w-full items-center justify-between gap-3 rounded-sm border px-4 py-2.5 text-[13px] font-medium transition-colors">
                       {door.cta}
                       <ArrowRight
-                        className="h-4 w-4 shrink-0 opacity-60 transition-all duration-150 group-hover:translate-x-0.5 group-hover:text-accent-500 group-hover:opacity-100"
+                        className="h-4 w-4 shrink-0 opacity-60 transition-[transform,color,opacity] duration-150 group-hover:translate-x-0.5 group-hover:text-accent-500 group-hover:opacity-100"
                         aria-hidden
                       />
                     </span>

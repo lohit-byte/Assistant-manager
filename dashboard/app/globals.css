@@ -1196,9 +1196,9 @@ details > summary::-webkit-details-marker {
 
 .d2-display {
   font-size: clamp(30px, 3.3vw, 42px);
-  font-weight: 800;
-  letter-spacing: -0.035em;
-  line-height: 0.98;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.02;
 }
 
 .d2-meta {
@@ -1896,6 +1896,13 @@ a.d2-btn:hover {
   color: rgb(var(--c-slate-200));
 }
 
+/* Dark night only: a faint candle-gold wash over the warm-black ground. */
+[data-season='winter'][data-theme='dark'] body {
+  background-image:
+    radial-gradient(90% 55% at 50% -12%, rgba(245, 185, 74, 0.11) 0%, rgba(245, 185, 74, 0.03) 42%, transparent 72%),
+    linear-gradient(180deg, #100b07 0%, #0b0806 40%);
+}
+
 .winter-ambient {
   display: none;
 }
@@ -1911,6 +1918,39 @@ a.d2-btn:hover {
     radial-gradient(34% 26% at 16% 2%, var(--glow-gold-soft) 0%, transparent 74%),
     radial-gradient(30% 24% at 88% 6%, var(--glow-gold-soft) 0%, transparent 76%),
     linear-gradient(to bottom, transparent 0%, transparent 74%, var(--drift-bottom) 100%);
+}
+
+/* Slow drifting frost dust: three tiny radial-gradient dot layers, no images or JS. */
+.winter-snow {
+  display: none;
+}
+
+[data-season='winter'] .winter-snow {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+  opacity: 0.38;
+  background-image:
+    radial-gradient(1.5px 1.5px at 22% 24%, rgba(255, 248, 235, 0.6) 50%, transparent 52%),
+    radial-gradient(1px 1px at 68% 62%, rgba(255, 248, 235, 0.42) 50%, transparent 52%),
+    radial-gradient(1.8px 1.8px at 40% 82%, rgba(245, 185, 74, 0.3) 50%, transparent 52%);
+  background-size: 260px 260px, 190px 190px, 340px 340px;
+  animation: winter-snow-drift 80s linear infinite;
+}
+
+@keyframes winter-snow-drift {
+  0% { background-position: 0 0, 0 0, 0 0; }
+  50% { background-position: 12px 130px, -10px 95px, 8px 170px; }
+  100% { background-position: 0 260px, 0 190px, 0 340px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-season='winter'] .winter-snow {
+    animation: none;
+    opacity: 0.3;
+  }
 }
 
 /* Page roots set their own opaque bg-ink-950; let the body ground + ambient
@@ -2330,4 +2370,3 @@ a.d2-btn:hover {
 [data-season='winter'][data-light-skin='frost'][data-theme='light'] .btn-paper {
   border-color: transparent;
 }
-

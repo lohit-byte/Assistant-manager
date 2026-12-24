@@ -608,7 +608,7 @@ function RaceContent() {
                 <CardHeader
                   title={
                     <span className="flex items-center gap-2">
-                      <Flag className="h-4 w-4 text-orange-400" /> Current node
+                      <Flag className="h-4 w-4 text-accent-500" /> Current node
                     </span>
                   }
                   description="The node the bot is reminding about. Next node follows the sheet, five nodes per lap."

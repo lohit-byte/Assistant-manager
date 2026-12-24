@@ -79,6 +79,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <>
             {/* Top glow + bottom snow-drift edge (CSS only, behind content). */}
             <div className="winter-ambient" aria-hidden />
+            {/* Slow drifting frost dust, CSS only (fixed, below content). */}
+            <div className="winter-snow" aria-hidden />
           </>
         ) : null}
         <div className="winter-content relative z-10">{children}</div>

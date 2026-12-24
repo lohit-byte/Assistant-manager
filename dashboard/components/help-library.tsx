@@ -94,7 +94,7 @@ export default function HelpLibrary({
       </div>
 
       <div className="mt-6 flex items-baseline justify-between gap-4 border-b border-white/[0.08] pb-2">
-        <p className="text-[11.5px] uppercase tracking-[0.14em] text-slate-500" aria-live="polite">
+        <p className="text-[11.5px] text-slate-500" aria-live="polite">
           {searching
             ? `${results.length} ${results.length === 1 ? 'guide' : 'guides'} matching "${query.trim()}"`
             : `${results.length} ${results.length === 1 ? 'guide' : 'guides'}`}

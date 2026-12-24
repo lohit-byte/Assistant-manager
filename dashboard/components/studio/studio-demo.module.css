@@ -86,9 +86,8 @@
 .brandText small {
   margin-top: 2px;
   font-family: var(--font-mono), ui-monospace, monospace;
-  font-size: 9px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font-size: 11px;
+  letter-spacing: 0.01em;
   color: var(--d2-ink-3);
 }
 
@@ -104,10 +103,9 @@
 .navLabel {
   margin: 14px 10px 6px;
   font-family: var(--font-mono), ui-monospace, monospace;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 500;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
+  letter-spacing: 0.01em;
   color: var(--d2-ink-3);
 }
 
@@ -148,9 +146,9 @@
   margin-left: auto;
   padding: 1px 5px;
   border: 1px solid currentColor;
-  border-radius: 999px;
+  border-radius: 6px;
   font-family: var(--font-mono), ui-monospace, monospace;
-  font-size: 9px;
+  font-size: 11px;
   font-style: normal;
   opacity: 0.55;
 }
@@ -184,8 +182,8 @@
 
 .syncMeta {
   font-family: var(--font-mono), ui-monospace, monospace;
-  font-size: 9px;
-  letter-spacing: 0.04em;
+  font-size: 11px;
+  letter-spacing: 0.01em;
   color: var(--d2-ink-3);
 }
 
@@ -217,7 +215,7 @@
 
 .botLatency {
   margin-left: auto;
-  font-size: 9.5px;
+  font-size: 11px;
   color: var(--d2-ink-3);
 }
 
@@ -273,12 +271,11 @@
   margin-left: 6px;
   padding: 3px 7px;
   border: 1px dashed color-mix(in srgb, var(--d2-accent) 42%, transparent);
-  border-radius: 999px;
+  border-radius: 6px;
   color: var(--d2-accent);
   font-family: var(--font-mono), ui-monospace, monospace;
-  font-size: 8.5px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 11px;
+  letter-spacing: 0.01em;
   white-space: nowrap;
 }
 
@@ -294,11 +291,10 @@
   gap: 6px;
   padding: 5px 9px;
   border: 1px solid var(--d2-line);
-  border-radius: 999px;
+  border-radius: 6px;
   font-family: var(--font-mono), ui-monospace, monospace;
-  font-size: 9px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font-size: 11px;
+  letter-spacing: 0.01em;
   color: var(--d2-ink-2);
   white-space: nowrap;
 }
@@ -339,7 +335,7 @@
   border-radius: 4px;
   background: color-mix(in srgb, var(--d2-ink) 4%, transparent);
   font-family: var(--font-mono), ui-monospace, monospace;
-  font-size: 9px;
+  font-size: 10px;
   color: var(--d2-ink-3);
 }
 
@@ -403,9 +399,8 @@
   gap: 8px;
   padding: 9px 0 9px 30px;
   font-family: var(--font-mono), ui-monospace, monospace;
-  font-size: 9.5px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-size: 11px;
+  letter-spacing: 0.02em;
   white-space: nowrap;
   color: var(--d2-ink-3);
 }
@@ -449,9 +444,8 @@
   align-items: center;
   gap: 8px;
   font-family: var(--font-mono), ui-monospace, monospace;
-  font-size: 9px;
-  letter-spacing: 0.17em;
-  text-transform: uppercase;
+  font-size: 11px;
+  letter-spacing: 0.02em;
   color: var(--d2-ink-3);
 }
 
@@ -609,13 +603,12 @@
   gap: 5px;
   padding: 4px 8px;
   border: 1px solid color-mix(in srgb, var(--d2-accent) 30%, transparent);
-  border-radius: 999px;
+  border-radius: 6px;
   background: color-mix(in srgb, var(--d2-accent) 7%, transparent);
   color: var(--d2-accent);
   font-family: var(--font-mono), ui-monospace, monospace;
-  font-size: 8.5px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font-size: 11px;
+  letter-spacing: 0.01em;
 }
 
 .heroPill i {
@@ -668,8 +661,8 @@
   justify-content: space-between;
   gap: 10px;
   font-family: var(--font-mono), ui-monospace, monospace;
-  font-size: 9px;
-  letter-spacing: 0.06em;
+  font-size: 11px;
+  letter-spacing: 0.01em;
   color: var(--d2-ink-3);
 }
 
@@ -745,21 +738,19 @@
 
 .cardLabel {
   font-family: var(--font-mono), ui-monospace, monospace;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 500;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
+  letter-spacing: 0.01em;
   color: var(--d2-ink-3);
 }
 
 .cardTag {
   padding: 2px 7px;
   border: 1px solid var(--d2-line);
-  border-radius: 999px;
+  border-radius: 6px;
   font-family: var(--font-mono), ui-monospace, monospace;
-  font-size: 8.5px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 11px;
+  letter-spacing: 0.01em;
   color: var(--d2-ink-2);
 }
 
@@ -800,7 +791,7 @@
   justify-content: space-between;
   gap: 6px;
   font-family: var(--font-mono), ui-monospace, monospace;
-  font-size: 9px;
+  font-size: 11px;
   color: var(--d2-ink-3);
 }
 
@@ -855,9 +846,8 @@
   justify-content: space-between;
   gap: 10px;
   font-family: var(--font-mono), ui-monospace, monospace;
-  font-size: 9px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-size: 11px;
+  letter-spacing: 0.01em;
   color: var(--d2-ink-3);
 }
 
@@ -1026,10 +1016,9 @@
   border-bottom: 1px solid var(--d2-line);
   background: color-mix(in srgb, var(--d2-ink) 2.5%, transparent);
   font-family: var(--font-mono), ui-monospace, monospace;
-  font-size: 8.5px;
+  font-size: 11px;
   font-weight: 500;
-  letter-spacing: 0.13em;
-  text-transform: uppercase;
+  letter-spacing: 0.01em;
   color: var(--d2-ink-3);
   white-space: nowrap;
 }
@@ -1097,8 +1086,8 @@
 .playerText small {
   margin-top: 1px;
   font-family: var(--font-mono), ui-monospace, monospace;
-  font-size: 8.5px;
-  letter-spacing: 0.04em;
+  font-size: 11px;
+  letter-spacing: 0.01em;
   color: var(--d2-ink-3);
 }
 
@@ -1128,11 +1117,10 @@
   gap: 5px;
   padding: 2px 7px;
   border: 1px solid transparent;
-  border-radius: 999px;
+  border-radius: 6px;
   font-family: var(--font-mono), ui-monospace, monospace;
-  font-size: 8.5px;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  font-size: 11px;
+  letter-spacing: 0.01em;
   white-space: nowrap;
 }
 
@@ -1162,7 +1150,7 @@
   color: rgb(var(--c-danger-300));
 }
 
-.lastAction { font-size: 10px; color: var(--d2-ink-3); }
+.lastAction { font-size: 11px; color: var(--d2-ink-3); }
 
 .chevron {
   color: var(--d2-ink-3);
@@ -1276,7 +1264,7 @@
   gap: 8px;
   padding: 8px 16px;
   border-top: 1px solid var(--d2-line);
-  font-size: 9.5px;
+  font-size: 11px;
   color: var(--d2-ink-3);
 }
 
@@ -1291,7 +1279,7 @@
   border-radius: 4px;
   background: color-mix(in srgb, var(--d2-ink) 4%, transparent);
   font-family: var(--font-mono), ui-monospace, monospace;
-  font-size: 8px;
+  font-size: 10px;
   text-align: center;
   color: var(--d2-ink-3);
 }
@@ -1415,7 +1403,7 @@
   margin-top: 11px;
   padding-top: 9px;
   border-top: 1px solid var(--d2-line);
-  font-size: 9.5px;
+  font-size: 11px;
   color: var(--d2-ink-3);
 }
 
@@ -1426,8 +1414,8 @@
   align-items: center;
   gap: 5px;
   font-family: var(--font-mono), ui-monospace, monospace;
-  font-size: 8.5px;
-  letter-spacing: 0.08em;
+  font-size: 11px;
+  letter-spacing: 0.01em;
   color: var(--d2-accent);
 }
 
@@ -1520,9 +1508,8 @@
 
 .dayName {
   font-family: var(--font-mono), ui-monospace, monospace;
-  font-size: 8.5px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 11px;
+  letter-spacing: 0.01em;
   color: var(--d2-ink-3);
 }
 
@@ -1551,7 +1538,7 @@
   margin-top: 10px;
   padding-top: 8px;
   border-top: 1px solid var(--d2-line);
-  font-size: 9px;
+  font-size: 11px;
   color: var(--d2-ink-3);
 }
 
@@ -1572,7 +1559,7 @@
   flex-wrap: wrap;
   gap: 4px 12px;
   margin-top: 8px;
-  font-size: 8.5px;
+  font-size: 11px;
   color: var(--d2-ink-3);
 }
 
@@ -1614,7 +1601,7 @@
 
 .attendanceName {
   font-family: var(--font-mono), ui-monospace, monospace;
-  font-size: 8.5px;
+  font-size: 11px;
   color: var(--d2-ink-3);
 }
 
@@ -1641,8 +1628,8 @@
   padding-top: 10px;
   border-top: 1px solid var(--d2-line);
   font-family: var(--font-mono), ui-monospace, monospace;
-  font-size: 8.5px;
-  letter-spacing: 0.04em;
+  font-size: 11px;
+  letter-spacing: 0.02em;
   color: var(--d2-ink-3);
 }
 
@@ -1733,8 +1720,8 @@
 
 .commandHint {
   font-family: var(--font-mono), ui-monospace, monospace;
-  font-size: 8.5px;
-  letter-spacing: 0.04em;
+  font-size: 11px;
+  letter-spacing: 0.02em;
   color: var(--d2-ink-3);
 }
 
@@ -1748,7 +1735,7 @@
   padding: 8px 13px;
   border-top: 1px solid var(--d2-line);
   font-family: var(--font-mono), ui-monospace, monospace;
-  font-size: 8.5px;
+  font-size: 11px;
   color: var(--d2-ink-3);
 }
 
@@ -1945,4 +1932,3 @@
   .compactTable .attackCell { gap: 5px; }
   .compactTable .status { letter-spacing: 0; }
 }
-
