@@ -29,14 +29,15 @@ It is two products in one bot:
 | --- | --- | --- |
 | Who it's for | Server owners and their staff | Any individual player |
 | What you get | War board with live timers, missing-attack lists, attack reminders, attendance and warnings, race-node tracking, maze discount pings, team rosters and captains, a staff dashboard | Maze discount DMs and Progressive Islands collect-time DMs, in your own timezone |
-| Price | From $3.99 / ₹299 a month per server (after 14-day trial) | $1.99 / ₹99 a month (after 14-day trial) |
+| Price | From $3.99 / ₹299 a month per server (free plan after the 14-day trial) | $1.99 / ₹99 a month (after 14-day trial) |
 
 ## Get started in 3 steps
 
 1. **Add the bot to your Discord** — [one-click invite](https://discord.com/oauth2/authorize?client_id=1567228271915962499&permissions=224320&integration_type=0&scope=bot).
    No admin role, no game login, and the bot never reads your game account.
 2. **Sign in at [drlohithealth.com](https://drlohithealth.com)** and pick your team, war channel and staff.
-   The 14-day trial starts automatically — no card needed.
+   The 14-day trial starts automatically — no card needed. After it, the free plan keeps war
+   tracking, setup, aliases and one team; automations need a paid plan.
 3. **Run everything from Discord.** Players type `attacks done 4` (or tap the ✅ **I attacked**
    button); the bot keeps the board, reminders and missing list up to date. `!setup` in Discord
    shows a live checklist of anything still left to configure.

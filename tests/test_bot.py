@@ -1139,6 +1139,27 @@ def test_billing_reminders_deep_link_to_the_servers_billing_page(clean_db):
     assert billing_url in guild.owner.dms[-1][1].description
 
 
+def test_ended_trial_moves_the_server_to_the_free_plan(clean_db):
+    db = clean_db
+    bot, guild, _channel = _maze_bot()
+    manager = object.__new__(BillingManager)
+    manager.bot = bot
+    row = db.one("guilds", guild_id=GUILD)
+    row.update({
+        "premium_status": "trial",
+        "trial_ends_at": (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(),
+        "last_renewal_ping": 0,
+    })
+
+    run(manager._process_trial_guild(dict(row), datetime.now(timezone.utc)))
+
+    assert db.one("guilds", guild_id=GUILD)["premium_status"] == "expired"
+    notice = guild.owner.dms[-1][1]
+    assert "free plan" in notice.title.lower()
+    assert "war tracking" in notice.description.lower()
+    assert "paused" not in notice.description.lower()
+
+
 def test_war_board_stop_disables_auto_board(clean_db):
     db = clean_db
     now = datetime.now(timezone.utc)

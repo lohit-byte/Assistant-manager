@@ -77,6 +77,22 @@ export function hasActiveAccess(guild: GuildAccessFields, now: Date = new Date()
   return end !== null && end.getTime() > now.getTime()
 }
 
+/**
+ * The plan state the UI should show. A trial or paid term that has run out is
+ * the free plan, never a "paused" server; the stored status may lag by a sweep.
+ */
+export function effectivePlanStatus(
+  guild: GuildAccessFields,
+  now: Date = new Date(),
+): 'premium' | 'trial' | 'expired' {
+  if (isPremiumActive(guild, now)) return 'premium'
+  if (guild.premium_status === 'trial') {
+    const end = parseDate(guild.trial_ends_at)
+    if (end !== null && end.getTime() > now.getTime()) return 'trial'
+  }
+  return 'expired'
+}
+
 /** Plan capacity while access is active; an expired term falls back to the 1-team cap. */
 export function effectiveTeamLimit(guild: GuildAccessFields, now: Date = new Date()): number {
   if (!hasActiveAccess(guild, now)) return 1

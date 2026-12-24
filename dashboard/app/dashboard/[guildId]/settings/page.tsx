@@ -27,9 +27,9 @@ import {
 } from '@/components/ui'
 import { ConfirmDialog, SegmentedControl, Tabs } from '@/components/overlays'
 import { createClient, signOutToHome } from '@/lib/supabase/client'
-import { PLAN_META, SUPPORT_EMAIL, TRIAL_DAYS } from '@/lib/constants'
+import { SUPPORT_EMAIL, TRIAL_DAYS } from '@/lib/constants'
 import { formatDate, toDate } from '@/lib/format'
-import { effectiveTeamLimit, isPremiumActive, planLabel, teamLimitLabel } from '@/lib/plans'
+import { effectivePlanStatus, effectiveTeamLimit, planLabel, teamLimitLabel } from '@/lib/plans'
 
 const TABS = [
   { id: 'appearance', label: 'Appearance', icon: <Sun className="h-3.5 w-3.5" aria-hidden /> },
@@ -85,46 +85,43 @@ export default function SettingsPage() {
     }
   }, [])
 
-  const plan = PLAN_META[guild.premium_status ?? ''] ?? PLAN_META.expired
+  const planStatus = effectivePlanStatus(guild)
   const premiumEnd = toDate(guild.premium_ends_at)
   const trialEnd = toDate(guild.trial_ends_at)
-  const isPremium = isPremiumActive(guild)
+  const isPremium = planStatus === 'premium'
+  const isTrialActive = planStatus === 'trial'
   const teamLimit = effectiveTeamLimit(guild)
   const trialDaysLeft = useMemo(() => {
-    if (guild.premium_status !== 'trial') return null
-    if (!trialEnd) return 0
+    if (!isTrialActive || !trialEnd) return 0
     return Math.max(0, Math.ceil((trialEnd.getTime() - Date.now()) / 86_400_000))
-  }, [guild.premium_status, trialEnd])
+  }, [isTrialActive, trialEnd])
 
-  const trialEnded = trialDaysLeft !== null && trialDaysLeft <= 0
-  const planName = isPremium ? planLabel(guild) : trialEnded ? 'Expired' : plan.label
-  const statusText = isPremium ? 'Active' : trialDaysLeft !== null && !trialEnded ? 'Trial' : trialEnded ? 'Trial ended' : 'Expired'
-  const statusTone = isPremium ? 'green' : trialDaysLeft !== null && !trialEnded ? 'blue' : 'red'
+  const planName = isPremium ? planLabel(guild) : isTrialActive ? 'Free trial' : 'Free plan'
+  const statusText = isPremium ? 'Active' : isTrialActive ? 'Trial' : 'Free'
+  const statusTone = isPremium ? 'green' : isTrialActive ? 'blue' : 'slate'
   const planEndText = isPremium
     ? premiumEnd
       ? `Ends ${formatDate(premiumEnd)}`
       : 'Lifetime access, no end date'
-    : trialEnded
+    : isTrialActive
       ? trialEnd
-        ? `Trial ended ${formatDate(trialEnd)}`
+        ? `Trial ends ${formatDate(trialEnd)} · ${trialDaysLeft} of ${TRIAL_DAYS} days left`
         : 'Trial end date not set'
-      : trialDaysLeft !== null
-        ? trialEnd
-          ? `Trial ends ${formatDate(trialEnd)} · ${trialDaysLeft} of ${TRIAL_DAYS} days left`
-          : 'Trial end date not set'
-        : premiumEnd
-          ? `Expired on ${formatDate(premiumEnd)}`
-          : 'No paid term'
+      : 'Free plan — automations need a paid plan'
 
   const planReassurance = isPremium
     ? ['Your history is kept', 'Renewal reminders go to Discord', 'This plan covers every staff member']
-    : trialDaysLeft !== null && !trialEnded
+    : isTrialActive
       ? [
           'No card needed during trial',
           'Teams, aliases and history are kept',
           ...(trialEnd ? [`Trial ends ${formatDate(trialEnd)}`] : []),
         ]
-      : ['Your history and roster are kept', 'Tracking resumes as soon as a plan is active', 'Nothing else has to be set up again']
+      : [
+          'War tracking, setup and one team stay free',
+          'All history and roster are kept',
+          'Automations resume as soon as a plan is active',
+        ]
 
   const chooseTheme = (next: ThemePreference) => {
     if (next === preference) return
@@ -275,7 +272,7 @@ export default function SettingsPage() {
                 className={buttonClass('primary', 'md', 'w-full sm:w-auto')}
               >
                 <CreditCard className="h-4 w-4" aria-hidden />
-                {isPremium ? 'Manage my plan' : trialDaysLeft !== null && !trialEnded ? 'Keep my war board' : 'Restart tracking'}
+                {isPremium ? 'Manage my plan' : isTrialActive ? 'Keep my war board' : 'See plans'}
               </Link>
             </CardBody>
           </Card>

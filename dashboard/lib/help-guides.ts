@@ -249,7 +249,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'When a plan is inactive, scheduled activity pauses: phase announcements, attack reminders, live-board refreshes and queued pings do not post. Check `Billing` for the plan state and that the bot is online.',
+            text: 'Without a paid plan or active trial, server automations pause: phase announcements, attack reminders, live-board refreshes and queued pings do not post. War tracking, setup, aliases and one team stay free. Check `Billing` for the plan state and that the bot is online.',
           },
         ],
       },
@@ -1263,7 +1263,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'A new server starts with a 14-day free trial. No card is needed. The sidebar shows the days left. When the trial ends and no plan is paid, the server becomes view-only and scheduled bot activity pauses until a plan is active.',
+            text: 'A new server starts with a 14-day free trial of every feature. No card is needed. The sidebar shows the days left. When the trial ends and no plan is paid, the server moves to the Free plan: war tracking, setup, aliases and one team keep working, while paid automations pause until a plan is active.',
           },
         ],
       },
@@ -1294,7 +1294,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'Commands other than `!help`, `!pass`, `!war help`, `!maze help` and `!island` are locked, and the dashboard is view-only. A war that is already running still ends on schedule: the bot records the final list, posts the end notice and creates the pending warning rows.',
+            text: 'Paid automations (`!maze`, `!race`, `!absence`, `!warning`) are locked without a paid plan or active trial. War tracking, setup, aliases, one team, `!help`, `!pass`, `!war help`, `!maze help` and `!island` keep working. A war that is already running still ends on schedule: the bot records the final list, posts the end notice and creates the pending warning rows.',
           },
           {
             kind: 'text',
@@ -1376,7 +1376,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'Two banners explain a limited dashboard. `Read-only` means your alias is on the server and staff manage it. `View only` means the server plan is inactive: data stays visible, saving is locked and the bot is paused. Any member can open `Billing` from the banner to activate a plan.',
+            text: '`Read-only` means your alias is on the server and staff manage it. The Free plan still lets staff save war tracking, setup and aliases; only a blacklisted server locks saving. Any member can open `Billing` from the banner to add automations.',
           },
         ],
       },

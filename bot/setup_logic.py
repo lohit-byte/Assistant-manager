@@ -50,26 +50,30 @@ def _plural(count, word, plural=None):
 
 
 def plan_status(guild, now=None):
-    """Return {"active": bool, "label": str} for the server's plan state."""
+    """Return {"active": bool, "label": str} for the server's plan state.
+
+    Free is a real plan, not a lock: only a blacklisted server is inactive.
+    """
     guild = guild or {}
     if guild.get("is_blacklisted"):
         return {"active": False, "label": "Paused (server is blacklisted)"}
 
     now = now or datetime.now(timezone.utc)
     status = str(guild.get("premium_status") or "").strip().lower()
+    free = {"active": True, "label": "Free plan"}
 
     if status == "premium":
         ends = _parse_timestamp(guild.get("premium_ends_at"))
         if not ends:
             if guild.get("premium_ends_at"):
-                return {"active": False, "label": "Premium ended"}
+                return free
             return {"active": True, "label": "Premium (no expiry)"}
         if ends > now:
             return {
                 "active": True,
                 "label": f"Premium — {_plural(_days_left(ends, now), 'day')} left",
             }
-        return {"active": False, "label": "Premium ended"}
+        return free
 
     if status == "trial":
         ends = _parse_timestamp(guild.get("trial_ends_at"))
@@ -78,11 +82,9 @@ def plan_status(guild, now=None):
                 "active": True,
                 "label": f"Trial — {_plural(_days_left(ends, now), 'day')} left",
             }
-        return {"active": False, "label": "Trial ended"}
+        return free
 
-    if status == "expired":
-        return {"active": False, "label": "Expired"}
-    return {"active": False, "label": "No active plan"}
+    return free
 
 
 def _team_line(team):
@@ -185,17 +187,10 @@ def build_checklist(snapshot, now=None):
 
     next_steps = []
     if not plan["active"]:
-        # Every other setup command is behind the premium gate, so do not send
-        # the owner to a command that will be refused until the plan is active.
-        if guild.get("is_blacklisted"):
-            next_steps.append(
-                "This server is paused because it is blacklisted. Contact support "
-                "if you think that is a mistake."
-            )
-        else:
-            next_steps.append(
-                "Choose a plan on the dashboard's Billing page to switch the bot back on."
-            )
+        next_steps.append(
+            "This server is paused because it is blacklisted. Contact support "
+            "if you think that is a mistake."
+        )
     else:
         if not team_ready:
             unlinked = next(
@@ -291,7 +286,8 @@ def build_welcome_embed(guild_name, setup_url):
         name="1 · Open Server setup",
         value=(
             f"[Server setup]({setup_url}) is where you create a team and link "
-            "its war channel. If the trial has ended, choose a plan under Billing."
+            "its war channel. War tracking, setup and one team are free; "
+            "automations need a plan under Billing."
         ),
         inline=False,
     )

@@ -45,7 +45,10 @@ def test_plan_status_reports_trial_and_premium_windows():
     ended = plan_status(
         {"premium_status": "trial",
          "trial_ends_at": "2026-12-19T12:00:00+00:00"}, NOW)
-    assert ended == {"active": False, "label": "Trial ended"}
+    assert ended == {"active": True, "label": "Free plan"}
+
+    assert plan_status({"premium_status": "expired"}, NOW) == {
+        "active": True, "label": "Free plan"}
 
     premium = plan_status(
         {"premium_status": "premium",
@@ -124,15 +127,15 @@ def test_checklist_points_at_the_broken_war_channel():
     assert "no captains" in data["team_lines"][0]
 
 
-def test_checklist_only_offers_the_plan_step_when_plan_is_inactive():
+def test_checklist_keeps_setup_steps_on_the_free_plan():
     data = build_checklist(_snapshot(guild={"premium_status": "expired"}), NOW)
 
-    assert data["plan"] == {"active": False, "label": "Expired"}
+    assert data["plan"] == {"active": True, "label": "Free plan"}
     assert data["next_steps"] == [
-        "Choose a plan on the dashboard's Billing page to switch the bot back on."
+        "Create a team and link its war channel in Server setup.",
+        "In Discord, run `!alias sync @Role` (or `!alias add @user <name>`).",
+        "Roster players with `!team add @user <team>`.",
     ]
-    assert not any("!alias" in step or "!team add" in step
-                   for step in data["next_steps"])
 
 
 def test_checklist_does_not_send_a_blacklisted_server_to_billing():

@@ -13,8 +13,8 @@ DASHBOARD_URL = os.getenv("DASHBOARD_URL", "").rstrip("/")
 
 # Reminder copy follows the UX psychology guide: one exact, localized deadline, the loss
 # (what pauses) and the reassurance (what is kept), then a one-click action.
-PAUSES = "War timers, missing lists and maze pings pause"
-KEPT = "Nothing is deleted — teams, aliases, settings and war and maze history are kept."
+PAUSES = "War automations (attack reminders, absence exemptions, warnings) and maze pings stop"
+KEPT = "Nothing is deleted — war tracking, setup, aliases, one team and all history stay."
 
 
 def dashboard_link(guild_id, label: str) -> str:
@@ -202,7 +202,7 @@ class BillingManager(commands.Cog):
             if last_ping == -1:
                 return
             delivered = await self._send_notice(guild, guild_data, discord.Embed(
-                title="🚨 Tracking paused",
+                title="🚨 Premium ended",
                 description=(
                     f"The paid term ended on {_when(ends_at)}.\n"
                     f"{PAUSES}.\n{KEPT}\n"
@@ -222,7 +222,7 @@ class BillingManager(commands.Cog):
             delivered = await self._send_notice(guild, guild_data, discord.Embed(
                 title="⚠️ Last day of premium",
                 description=(
-                    f"Tracking pauses on {_when(ends_at)}.\n"
+                    f"Automations stop on {_when(ends_at)}.\n"
                     f"After that: {PAUSES.lower()}.\n{KEPT}\n"
                     f"{dashboard_link(guild_id, 'Extend now')} without a gap."
                 ),
@@ -236,7 +236,7 @@ class BillingManager(commands.Cog):
             delivered = await self._send_notice(guild, guild_data, discord.Embed(
                 title=f"⏳ Premium ends in {days_left} days",
                 description=(
-                    f"Tracking pauses on {_when(ends_at)}.\n"
+                    f"Automations stop on {_when(ends_at)}.\n"
                     f"After that: {PAUSES.lower()}.\n{KEPT}\n"
                     f"{dashboard_link(guild_id, 'Renew on the Dashboard')} to avoid interruption."
                 ),
@@ -267,16 +267,20 @@ class BillingManager(commands.Cog):
             if last_ping == -1:
                 return
             delivered = await self._send_notice(guild, guild_data, discord.Embed(
-                title="🚨 Free trial ended",
+                title="Free trial ended — you are on the free plan",
                 description=(
                     f"The free trial ended on {_when(ends_at)}.\n"
                     f"{PAUSES}.\n{KEPT}\n"
-                    f"{dashboard_link(guild_id, 'Pick a plan — one click, nothing to re-enter')}."
+                    f"{dashboard_link(guild_id, 'See plans — one click, nothing to re-enter')}."
                 ),
-                color=discord.Color.red()
+                color=discord.Color.blurple()
             ))
+            # Trial expiry is a plan change to Free, not a lock: war tracking,
+            # setup, aliases and one team keep working even if the notice fails.
+            payload = {"premium_status": "expired"}
             if delivered:
-                await self._update_trial_if_unchanged(guild_id, ends_at_str, {"last_renewal_ping": -1})
+                payload["last_renewal_ping"] = -1
+            await self._update_trial_if_unchanged(guild_id, ends_at_str, payload)
             return
 
         if total_hours <= 48 and last_ping not in (1, -1):
@@ -285,7 +289,7 @@ class BillingManager(commands.Cog):
                 description=(
                     f"Your free trial ends on {_when(ends_at)}.\n"
                     f"After that: {PAUSES.lower()}.\n{KEPT}\n"
-                    f"{dashboard_link(guild_id, 'Pick a plan')} to keep tracking without a gap."
+                    f"{dashboard_link(guild_id, 'See plans')} to keep automations without a gap."
                 ),
                 color=discord.Color.orange()
             ))

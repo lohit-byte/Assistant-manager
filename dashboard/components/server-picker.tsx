@@ -22,7 +22,8 @@ import { SessionExpiredError, type MyGuild } from '@/lib/guild-access'
 import { BOT_INVITE_URL, DISCORD_GUILD_ICON, PLAN_META, SUPPORT_EMAIL, botInviteUrl } from '@/lib/constants'
 import { Wordmark } from '@/components/brand'
 import { getGuildsByIds, isAliasMember, listCaptainTeams } from '@/lib/data'
-import { isGuildActive, toDate } from '@/lib/format'
+import { toDate } from '@/lib/format'
+import { effectivePlanStatus } from '@/lib/plans'
 import { useTheme } from '@/lib/theme'
 import type { Guild } from '@/lib/types'
 import { DataToolbar } from '@/components/data-table'
@@ -40,7 +41,7 @@ import {
 interface GuildCard {
   guild: MyGuild
   row: Guild | null
-  /** Alias member of an active server (trial or paid): dashboard opens in read-only mode. */
+  /** Alias member of a server with the bot: dashboard opens in read-only mode. */
   readOnly: boolean
   /** The viewer captains at least one team here: dashboard opens with team-scoped write. */
   captain: boolean
@@ -64,13 +65,16 @@ const SORT_OPTIONS: { value: SortMode; label: string }[] = [
 function planRank(card: GuildCard): number {
   if (!card.row) return 5
   if (card.row.is_blacklisted) return 4
-  if (card.row.premium_status === 'trial') return 1
-  if (card.row.premium_status === 'premium') return 0
+  const status = effectivePlanStatus(card.row)
+  if (status === 'trial') return 1
+  if (status === 'premium') return 0
   return 3
 }
 
 function daysLeftFor(card: GuildCard): number {
-  if (card.row?.premium_status !== 'trial' || !card.row.trial_ends_at) return Number.MAX_SAFE_INTEGER
+  if (!card.row || effectivePlanStatus(card.row) !== 'trial' || !card.row.trial_ends_at) {
+    return Number.MAX_SAFE_INTEGER
+  }
   return Math.max(
     0,
     Math.ceil(((toDate(card.row.trial_ends_at)?.getTime() ?? Date.now()) - Date.now()) / 86_400_000),
@@ -130,8 +134,8 @@ export default function ServerPicker() {
       // servers must show up even when the viewer cannot manage the server.
       const captainGuildIds = new Set(captainTeams.map((team) => String(team.guild_id)))
 
-      // Managers see their servers. Alias members of an active server (trial or
-      // paid) also see it, read-only — same rule as the guild dashboard itself.
+      // Managers see their servers. Alias members of any non-blacklisted server
+      // with the bot also see it, read-only — same rule as the guild dashboard.
       const visible: GuildCard[] = []
       for (const card of resolved) {
         if (card.guild.is_staff) {
@@ -142,7 +146,7 @@ export default function ServerPicker() {
           visible.push({ ...card, readOnly: false, captain: true })
           continue
         }
-        if (!discordId || !card.row || !isGuildActive(card.row)) continue
+        if (!discordId || !card.row || card.row.is_blacklisted) continue
         if (await isAliasMember(supabase, card.guild.id, discordId)) {
           visible.push({ ...card, readOnly: true, captain: false })
         }
@@ -179,7 +183,7 @@ export default function ServerPicker() {
           (card) =>
             card.guild.name.toLowerCase().includes(needle) ||
             card.guild.id.includes(needle) ||
-            (PLAN_META[card.row?.premium_status ?? '']?.label ?? '')
+            (card.row ? PLAN_META[effectivePlanStatus(card.row)]?.label ?? '' : '')
               .toLowerCase()
               .includes(needle),
         )
@@ -259,7 +263,7 @@ export default function ServerPicker() {
           />
 
           <p className="mb-5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] leading-4 text-slate-500">
-            <span>Managers, team captains and premium alias members appear here.</span>
+            <span>Managers, team captains and alias members appear here.</span>
             {memberViews ? (
               <span className="text-slate-500">· {memberViews} read-only</span>
             ) : null}
@@ -294,7 +298,7 @@ export default function ServerPicker() {
             <EmptyState
               icon={<Server className="h-7 w-7" aria-hidden />}
               title="No servers yet"
-              description="Manage Server on a server with the bot, a captain assignment, or a premium alias is needed to see one here. Invite the bot first, then refresh."
+              description="Manage Server on a server with the bot, a captain assignment, or an alias is needed to see one here. Invite the bot first, then refresh."
               action={
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   <a
@@ -358,9 +362,10 @@ export default function ServerPicker() {
               ) : (
                 <ul className="space-y-2" aria-label="Your servers">
                   {filtered.map(({ guild, row, readOnly, captain }) => {
-                    const meta = PLAN_META[row?.premium_status ?? ''] ?? null
+                    const status = row ? effectivePlanStatus(row) : null
+                    const meta = status ? PLAN_META[status] : null
                     const daysLeft =
-                      row?.premium_status === 'trial' && row.trial_ends_at
+                      status === 'trial' && row?.trial_ends_at
                         ? Math.max(
                             0,
                             Math.ceil(

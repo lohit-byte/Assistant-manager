@@ -39,11 +39,11 @@ import type { RaceIgnore, RacePing, RacePingState, RaceSheet, RaceSheetNode, Rac
 
 function throwIfError(error: { message: string; code?: string } | null, context: string): void {
   if (!error) return
-  // Postgres refuses writes from servers without an active plan (RLS policy
-  // `*_write_active`); explain that instead of showing a raw policy error.
+  // Postgres refused the write (RLS): the server or role is not allowed to make
+  // this change. Free-tier war tracking, setup and alias writes are allowed.
   if (error.code === '42501' || /row-level security/i.test(error.message)) {
     throw new Error(
-      `${context}: this server's trial has ended, so changes can't be saved. Activate a plan on Billing.`,
+      `${context}: this change isn't allowed for your server or role. Check Billing or ask a server admin.`,
     )
   }
   throw new Error(`${context}: ${error.message}`)

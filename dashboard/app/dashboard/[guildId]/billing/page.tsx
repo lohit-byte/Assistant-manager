@@ -39,6 +39,7 @@ import {
 import { TRIAL_DAYS, TRIAL_REMINDER_DAY } from '@/lib/constants'
 import {
   UNLIMITED_TEAMS,
+  effectivePlanStatus,
   effectiveTeamLimit,
   isPremiumActive,
   planForGuild,
@@ -120,7 +121,7 @@ function BillingContent() {
     }
   }, [searchParams, refresh])
 
-  const status = guild?.premium_status ?? 'expired'
+  const status = guild ? effectivePlanStatus(guild) : 'expired'
   const premiumEnd = toDate(guild?.premium_ends_at)
   const isPremium = isPremiumActive(guild ?? {})
   const isTrial = status === 'trial'
@@ -157,7 +158,7 @@ function BillingContent() {
 
   const daysLeft = isTrial ? daysUntil(trialEnd) : 0
   const trialActive = isTrial && daysLeft > 0
-  const paused = !isPremium && !trialActive
+  const free = !isPremium && !trialActive
 
   const trialStart = trialEnd ? beforeDate(trialEnd, TRIAL_DAYS) : null
   const trialReminder = trialEnd ? beforeDate(trialEnd, 2) : null
@@ -189,7 +190,7 @@ function BillingContent() {
               {
                 when: formatDate(premiumReminder1),
                 title: '1-day reminder',
-                detail: 'Last notice before tracking pauses.',
+                detail: 'Last notice before automations stop.',
                 state: (now >= (premiumReminder1?.getTime() ?? 0)
                   ? 'done'
                   : 'next') as 'done' | 'next',
@@ -200,7 +201,7 @@ function BillingContent() {
           when: premiumEnd ? formatDate(premiumEnd) : 'Lifetime',
           title: premiumEnd ? 'Renewal due' : 'Lifetime access',
           detail: premiumEnd
-            ? 'Pay before this date to keep tracking uninterrupted. History and roster are kept.'
+            ? 'Pay before this date to keep automations uninterrupted. War tracking, history and roster are kept.'
             : 'This server has premium with no end date; nothing expires.',
           state: (premiumEnd && now >= premiumEnd.getTime() ? 'done' : 'now') as
             | 'done'
@@ -226,20 +227,20 @@ function BillingContent() {
           {
             when: trialEnd ? formatDate(trialEnd) : `Day ${TRIAL_DAYS}`,
             title: 'Trial ends',
-            detail: 'Pick a plan to keep tracking. War history and roster are kept either way.',
+            detail: 'Automations end; war tracking, setup and one team stay free. Pick a plan to keep automations.',
             state: (daysLeft <= 2 ? 'now' : 'next') as 'now' | 'next',
           },
         ]
       : [
           {
-            when: premiumEnd ? formatDate(premiumEnd) : 'Paused',
-            title: 'Premium paused',
-            detail: 'Automations stop on this date. Free war tracking keeps running.',
+            when: 'Now',
+            title: 'Free plan is on',
+            detail: 'War tracking, setup, aliases and one team stay free. Automations need a paid plan.',
             state: 'done' as const,
           },
           {
-            when: 'Now',
-            title: 'Pick a plan and tracking resumes',
+            when: 'Next',
+            title: 'Pick a plan and automations resume',
             detail: 'Paid time starts immediately; nothing else has to be set up again.',
             state: 'now' as const,
           },
@@ -452,7 +453,8 @@ function BillingContent() {
           className="mb-4"
           title={`Trial ends in ${daysLeft} ${daysLeft === 1 ? 'day' : 'days'}`}
         >
-          Tracking and maze pings stop on {formatDate(trialEnd)}. War and maze history is kept.
+          Automations (maze, race, absences, warnings) stop on {formatDate(trialEnd)}. War
+          tracking, setup, aliases, one team and all history stay free.
         </Alert>
       ) : null}
 
@@ -485,7 +487,7 @@ function BillingContent() {
         <aside className="min-w-0 space-y-4 lg:sticky lg:top-16">
           <Card>
             <CardHeader
-              title={isPremium ? 'Plan' : trialActive ? 'Trial' : 'Paused'}
+              title={isPremium ? 'Plan' : trialActive ? 'Trial' : 'Free'}
               description={
                 isPremium
                   ? premiumEnd
@@ -493,17 +495,17 @@ function BillingContent() {
                     : 'Lifetime access'
                   : trialActive
                     ? `${daysLeft} of ${TRIAL_DAYS} days left`
-                    : 'Nothing deleted while paused'
+                    : 'War tracking, setup and one team are free'
               }
             />
             <CardBody className="space-y-4">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                   <p className="text-[13.5px] font-medium leading-5 text-slate-100">
-                    {isPremium ? activePlanLabel : trialActive ? 'Free trial' : 'Paused'}
+                    {isPremium ? activePlanLabel : trialActive ? 'Free trial' : 'Free plan'}
                   </p>
-                  <Badge dot tone={isPremium ? 'green' : trialActive ? 'blue' : 'red'}>
-                    {isPremium ? 'Active' : trialActive ? 'Trial' : 'Paused'}
+                  <Badge dot tone={isPremium ? 'green' : trialActive ? 'blue' : 'slate'}>
+                    {isPremium ? 'Active' : trialActive ? 'Trial' : 'Free'}
                   </Badge>
                 </div>
                 <p className="mt-1 text-[12.5px] leading-5 text-slate-500">
@@ -513,9 +515,7 @@ function BillingContent() {
                       }`
                     : trialActive
                       ? `${teamLimitLabel(teamLimit)} team${teamLimit === 1 ? '' : 's'} · ends ${formatDate(trialEnd)}`
-                      : premiumEnd
-                        ? `Premium paused since ${formatDate(premiumEnd)}`
-                        : 'Free plan · war tracking stays on'}
+                      : 'Free plan · war tracking, setup and one team stay on'}
                 </p>
               </div>
 
@@ -530,10 +530,10 @@ function BillingContent() {
                 />
               ) : null}
 
-              {paused ? (
-                <LossNotice title="What is on hold right now">
-                  No new war timers, no roster edits and no maze pings until a plan is active. War
-                  history, aliases and teams are kept — they are not deleted.
+              {free ? (
+                <LossNotice title="What needs a paid plan">
+                  Maze, race, absence and warning automations need a paid plan. War tracking,
+                  setup, aliases, one team and all history stay free — nothing is deleted.
                 </LossNotice>
               ) : null}
 
@@ -541,7 +541,7 @@ function BillingContent() {
 
               <MilestoneTimeline rows={timeline} />
 
-              {paused ? (
+              {free ? (
                 <button
                   type="button"
                   onClick={() =>

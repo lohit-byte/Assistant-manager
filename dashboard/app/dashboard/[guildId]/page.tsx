@@ -25,6 +25,7 @@ import { getGuildSummary, type GuildSummary } from '@/lib/data'
 import { buildSetupSummary } from '@/lib/setup'
 import { createClient } from '@/lib/supabase/client'
 import { PLAN_META, TRIAL_DAYS, trialReminderAt } from '@/lib/constants'
+import { effectivePlanStatus } from '@/lib/plans'
 import type { RaceEvent } from '@/lib/types'
 import {
   currentMazeMoment,
@@ -90,9 +91,10 @@ export default function OverviewPage() {
     void load()
   }, [load])
 
-  const plan = PLAN_META[guild.premium_status ?? ''] ?? PLAN_META.expired
-  const isTrial = guild.premium_status === 'trial'
-  const isPremium = guild.premium_status === 'premium'
+  const planStatus = effectivePlanStatus(guild)
+  const plan = PLAN_META[planStatus] ?? PLAN_META.expired
+  const isTrial = planStatus === 'trial'
+  const isPremium = planStatus === 'premium'
 
   const trialEnd = toDate(guild.trial_ends_at)
   const trialStart = trialEnd ? new Date(trialEnd.getTime() - TRIAL_DAYS * TRIAL_DAY_MS) : null
@@ -512,7 +514,7 @@ function PlanCard({
     <Card className="d2-pad" delay={280}>
       <SectionHead
         title="Plan"
-        meta={isTrial ? 'Free trial' : isPremium ? 'Premium' : 'Expired'}
+        meta={isTrial ? 'Free trial' : isPremium ? 'Premium' : 'Free'}
         right={
           <span className={`d2-chip ${isTrial ? 'd2-chip--accent' : ''}`}>{planLabel}</span>
         }
@@ -550,14 +552,14 @@ function PlanCard({
               <PlanRow
                 when={trialEnd ? formatDate(trialEnd) : '—'}
                 title="Trial ends"
-                detail="Tracking pauses; every record is kept"
+                detail="Automations stop; war tracking and setup stay free"
                 active={!trialReminder || nowMs < trialReminder.getTime()}
               />
             </div>
             {trialUrgent ? (
               <p className="rounded-[8px] border border-warn-400/25 bg-warn-400/[0.05] px-3 py-2 text-[11.5px] leading-4 text-warn-300">
-                New attacks stop being counted when the trial ends. Aliases, war history and
-                warnings stay exactly as they are.
+                Maze, race, absence and warning automations stop when the trial ends. War
+                tracking, setup, aliases, one team and all history stay.
               </p>
             ) : null}
             <Link
@@ -591,15 +593,15 @@ function PlanCard({
           </>
         ) : (
           <>
-            <p className="rounded-[8px] border border-danger-500/25 bg-danger-500/[0.05] px-3 py-2 text-[11.5px] leading-4 text-danger-300">
-              Changes cannot be saved and new attacks are not counted until a plan is active.
-              Existing history is kept.
+            <p className="rounded-[8px] border border-white/[0.08] bg-white/[0.02] px-3 py-2 text-[11.5px] leading-4 text-slate-400">
+              War tracking, setup, aliases and one team are free. Maze, race, absence and
+              warning automations need a paid plan.
             </p>
             <Link
               href={`/dashboard/${guildId}/billing`}
               className="d2-btn d2-btn--ghost d2-btn--sm w-full"
             >
-              Reactivate on Billing
+              See plans
               <ArrowUpRight size={14} strokeWidth={1.7} aria-hidden />
             </Link>
           </>

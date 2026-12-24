@@ -977,12 +977,16 @@ export default function GuildShell({
                     'mb-2 flex items-center justify-between gap-2 border border-white/[0.08] px-2.5 py-2 transition-colors hover:border-white/[0.16]',
                     collapsed && 'lg:justify-center lg:px-0',
                   )}
-                  title={`${trialDaysLeft(activeGuild)} of ${TRIAL_DAYS} trial days left`}
+                  title={
+                    activeGuild.premium_status === 'trial' && trialDaysLeft(activeGuild) > 0
+                      ? `${trialDaysLeft(activeGuild)} of ${TRIAL_DAYS} trial days left`
+                      : 'Free plan'
+                  }
                 >
                   <span className={cn('text-[11.5px] text-slate-400', collapsed && 'lg:hidden')}>
-                    {activeGuild.premium_status === 'trial'
+                    {activeGuild.premium_status === 'trial' && trialDaysLeft(activeGuild) > 0
                       ? `Free trial — ${trialDaysLeft(activeGuild)} of ${TRIAL_DAYS} days`
-                      : 'Plan expired'}
+                      : 'Free plan'}
                   </span>
                   <CreditCard className="hidden h-3.5 w-3.5 text-slate-500 lg:block" aria-hidden />
                   <span

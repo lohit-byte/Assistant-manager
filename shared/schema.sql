@@ -7,7 +7,7 @@
 CREATE TABLE guilds (
     guild_id BIGINT PRIMARY KEY,
     is_blacklisted BOOLEAN DEFAULT FALSE,
-    premium_status TEXT DEFAULT 'trial', -- 'trial', 'premium', 'expired'
+    premium_status TEXT DEFAULT 'trial', -- 'trial', 'premium', 'expired' (the free plan)
     trial_ends_at TIMESTAMP WITH TIME ZONE DEFAULT (NOW() + INTERVAL '14 days'),
     premium_ends_at TIMESTAMP WITH TIME ZONE, -- NULL = lifetime/manual premium
     max_teams INTEGER DEFAULT 1, -- war team channels allowed by the plan

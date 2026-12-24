@@ -7,8 +7,8 @@
 A Discord bot and web dashboard for Monster Legends. Two products, one codebase:
 
 - **Team War** — a server dashboard for alliance staff: a war board (48h standard: 24h defence,
-  then 24h attack; Legendary League: 48h defence + 24h attack), missing/attack lists, warnings, aliases, teams and captains. Billed per server
-  (14-day trial).
+  then 24h attack; Legendary League: 48h defence + 24h attack), missing/attack lists, warnings, aliases, teams and captains. Free plan with war
+  tracking, setup, aliases and one team; paid automations after the 14-day trial.
 - **Player Pass** — an individual plan for any player: maze discount DMs and Progressive
   Islands skip-time DMs, in their local timezone. **14 days free with full player access**, then
   $1.99/mo or $14.99/yr (₹99/₹699) to keep it. No server admin needed.
@@ -20,8 +20,9 @@ staff choose Server dashboard or Player Hub; everyone else goes to the Player Hu
 Pass trial starts from the **Start my free trial** button on `/player`, automatically on the
 first Player Hub visit with no pass history, or from an island-plan action. It needs no card,
 is one per Discord account, gives full player access for 14 days, then locks until a pass is
-paid for. A server trial starts when the bot joins and gives Team capacity (one team) for
-14 days.
+paid for. A server trial starts when the bot joins and gives every feature for 14 days; when
+it ends the server moves to the free plan (war tracking, setup, aliases, one team), and paid
+automations pause until a plan is active.
 
 **The bot also works in DMs.** Anyone can message it: first-time players are pointed at the
 dashboard to link their Discord (signing in with the same account lets you start the trial),
