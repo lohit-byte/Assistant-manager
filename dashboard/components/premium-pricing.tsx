@@ -59,7 +59,7 @@ const SERVER_CARDS = [
 ] as const
 
 type SelectedPlan = { tier: ServerTier; cadence: BillingCadence; planId: PlanId }
-type PendingChange = { guildId: string; planId: PlanId }
+type PendingChange = { guildId: string; guildName: string; planId: PlanId }
 
 function parseServerPlanParam(value: string | null): { tier: ServerTier; cadence: BillingCadence } | null {
   const match = value?.match(/^(team|alliance)_(monthly|yearly)$/)
@@ -289,7 +289,12 @@ export default function PremiumPricing({
         }
         if (!response.ok || data.error) {
           if (data.code === PLAN_CHANGE_CONFIRMATION_CODE) {
-            setConfirmChange({ guildId, planId })
+            setConfirmChange({
+              guildId,
+              guildName: guilds?.find((item) => item.id === guildId)?.name ?? 'This server',
+              planId,
+            })
+            setServerDialogOpen(false)
             return
           }
           throw new Error(data.error ?? 'Could not start checkout.')
@@ -322,7 +327,12 @@ export default function PremiumPricing({
       } & Record<string, unknown>
       if (!response.ok || intent.error) {
         if (intent.code === PLAN_CHANGE_CONFIRMATION_CODE) {
-          setConfirmChange({ guildId, planId })
+          setConfirmChange({
+            guildId,
+            guildName: guilds?.find((item) => item.id === guildId)?.name ?? 'This server',
+            planId,
+          })
+          setServerDialogOpen(false)
           return
         }
         throw new Error(intent.error ?? 'Could not start checkout.')
@@ -844,7 +854,11 @@ export default function PremiumPricing({
           void runCheckout(confirmChange.guildId, confirmChange.planId, true)
         }}
         title="Change this server's plan?"
-        description="This server already has an active plan. The new plan starts immediately; remaining paid time is converted into extra days on the new term, which can change when it ends."
+        description={
+          confirmChange
+            ? `${confirmChange.guildName} already has an active plan. The new plan starts immediately; remaining paid time is converted into extra days on the new term, which can change when it ends.`
+            : ''
+        }
         confirmLabel="Continue to payment"
         loading={Boolean(paying)}
       />
