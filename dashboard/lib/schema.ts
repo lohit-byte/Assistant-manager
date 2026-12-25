@@ -7,7 +7,7 @@
  * not match this constant. Bump this line in the same commit that adds a
  * migration file.
  */
-export const EXPECTED_SCHEMA_VERSION = '2026-12-26-trial-abuse-protection.sql'
+export const EXPECTED_SCHEMA_VERSION = '2026-12-26T00-50-lock-users-blacklist.sql'
 
 /** Result of reading `public.schema_version()` for the operator console. */
 export interface SchemaHealth {

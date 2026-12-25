@@ -334,6 +334,8 @@ ping and alert-setting controls. This keeps one server from changing every serve
 Subscription columns (`premium_status`, `plan`, `max_teams`, `premium_ends_at`, `trial_ends_at`,
 `last_order_id`, `last_renewal_ping`, `is_blacklisted`) are writable only by the service role;
 signed-in users keep UPDATE on the server-config columns and cannot INSERT/DELETE guild rows.
+The player blacklist (`users`) is service-role only as well: no browser policy and no
+anon/authenticated table grants (`2026-12-26T00-50-lock-users-blacklist.sql`).
 Player tables are keyed by the immutable Discord identity
 (`auth.identities.identity_data->>'sub'`), and Player Pass rows are written only by the service
 role (Paddle/Cashfree webhooks + trial bootstrap); `processed_orders` makes the payment webhooks

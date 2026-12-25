@@ -1440,3 +1440,15 @@ REVOKE ALL ON public.guild_trials FROM anon, authenticated;
 REVOKE ALL ON public.owner_trials FROM anon, authenticated;
 GRANT ALL ON public.guild_trials TO service_role;
 GRANT ALL ON public.owner_trials TO service_role;
+
+
+-- ============================================================================
+-- 2026-12-26 · LOCK PLAYER BLACKLIST
+-- Source: shared/migrations/2026-12-26T00-50-lock-users-blacklist.sql
+-- ============================================================================
+
+DROP POLICY IF EXISTS users_select ON public.users;
+DROP POLICY IF EXISTS users_insert ON public.users;
+ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.users FROM PUBLIC, anon, authenticated;
+GRANT ALL ON TABLE public.users TO service_role;
