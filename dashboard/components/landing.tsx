@@ -4,11 +4,12 @@ import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import Link from 'next/link'
 import gsap from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
-import { ArrowRight, ArrowUpRight, Menu, Moon, Sun, X } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, Check, Menu, Moon, Sun, X } from 'lucide-react'
 import { beginDiscordSignIn, type SignInMode } from '@/lib/auth-actions'
 import { useTheme } from '@/lib/theme'
 import { BOT_INVITE_URL, SUPPORT_EMAIL, TRIAL_DAYS } from '@/lib/constants'
 import { formatPrice } from '@/lib/pricing'
+import { FREE_PLAN } from '@/lib/plan-comparison'
 import { hero, heroPreview, howitworks, pricingNote, FAQ } from '@/lib/marketing'
 import { Wordmark } from '@/components/brand'
 import { WarTimerPreview } from '@/components/landing-war-timer'
@@ -428,6 +429,29 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
               >
                 {hero.lede}
               </p>
+              <div
+                data-hero
+                className="surface mt-6 border-l-2 border-l-accent-500 px-4 py-3"
+              >
+                <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <span className="mono-label text-accent-500">Free plan</span>
+                  <span className="data-mono text-[22px] leading-none text-slate-50">
+                    {FREE_PLAN.priceLabel}
+                  </span>
+                  <span className="text-[12.5px] text-slate-300">No card. No expiry.</span>
+                </p>
+                <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+                  {FREE_PLAN.bullets.map((item) => (
+                    <li
+                      key={item}
+                      className="flex items-baseline gap-1.5 text-[12.5px] leading-5 text-slate-300"
+                    >
+                      <Check className="h-3.5 w-3.5 shrink-0 text-accent-500" aria-hidden />
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+              </div>
               {error ? (
                 <p
                   role="alert"
@@ -443,27 +467,20 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
                     <ArrowRight className="h-4 w-4" aria-hidden />
                   </Link>
                 ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => signIn('server')}
-                      disabled={busy}
-                      className={PRIMARY_BUTTON}
-                    >
-                      {pending === 'server' ? 'Opening Discord…' : hero.primaryCta}
-                      <ArrowRight className="h-4 w-4" aria-hidden />
-                    </button>
-                    <a
-                      href={BOT_INVITE_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={TEXT_LINK}
-                    >
-                      Add to Discord
-                      <ArrowUpRight className="h-4 w-4" aria-hidden />
-                    </a>
-                  </>
+                  <a
+                    href={BOT_INVITE_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={PRIMARY_BUTTON}
+                  >
+                    {hero.primaryCta}
+                    <ArrowUpRight className="h-4 w-4" aria-hidden />
+                  </a>
                 )}
+                <Link href="/pricing" className={TEXT_LINK}>
+                  {hero.secondaryCta}
+                  <ArrowRight className="h-4 w-4" aria-hidden />
+                </Link>
               </div>
               <p data-hero className="mt-4 text-[12.5px] leading-5 text-slate-300">
                 {hero.trustStrip}
@@ -550,13 +567,57 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
             <div>
               <h2 className="display text-[clamp(2rem,4vw,3.2rem)] text-slate-50">Pricing</h2>
               <p className="mt-3 max-w-[52ch] text-[15px] leading-6 text-slate-300">
-                New servers and new Player Pass accounts start with a {TRIAL_DAYS}-day free trial. No card required.
+                War tracking is free for every server, forever. Automations and Player Pass start with a {TRIAL_DAYS}-day free trial — no card required.
               </p>
             </div>
             <p className="mono-label text-slate-400">USD and INR</p>
           </div>
 
-          <div className="mt-8 flex flex-wrap items-center justify-between gap-4">
+          <div className="surface mt-8 grid gap-5 border-l-2 border-l-accent-500 p-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
+            <div>
+              <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <span className="mono-label text-accent-500">Free plan · Always free</span>
+                <span className="data-mono text-[30px] leading-none text-slate-50">
+                  {FREE_PLAN.priceLabel}
+                </span>
+                <span className="text-[12.5px] text-slate-300">No card. No expiry.</span>
+              </p>
+              <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5">
+                {FREE_PLAN.bullets.map((item) => (
+                  <li
+                    key={item}
+                    className="flex items-baseline gap-1.5 text-[12.5px] leading-5 text-slate-300"
+                  >
+                    <Check className="h-3.5 w-3.5 shrink-0 text-accent-500" aria-hidden />
+                    {item}
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="flex flex-col gap-2 sm:flex-row lg:flex-col">
+              <a
+                href={BOT_INVITE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`${PRIMARY_BUTTON} w-full`}
+              >
+                Add to Discord — free
+                <ArrowUpRight className="h-4 w-4" aria-hidden />
+              </a>
+              <Link href="/pricing" className={`${SECONDARY_BUTTON} w-full`}>
+                Compare all plans
+                <ArrowRight className="h-4 w-4" aria-hidden />
+              </Link>
+            </div>
+          </div>
+
+          <div className="mt-10 flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <h3 className="text-[15px] font-medium text-slate-50">Need it on autopilot?</h3>
+              <p className="mt-1 max-w-[62ch] text-[13px] leading-5 text-slate-300">
+                Every paid plan includes the Free plan, then adds automatic pings, reminders and race or maze tracking.
+              </p>
+            </div>
             <div
               role="group"
               aria-label="Billing period"
@@ -614,16 +675,7 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
                   <p className="mt-1 text-[11.5px] leading-4 text-slate-400">{save}</p>
                 ) : null}
                 <div className="mt-auto pt-5">
-                  {card.usd === 0 ? (
-                    <Link
-                      href={BOT_INVITE_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={`${SECONDARY_BUTTON} w-full`}
-                    >
-                      {card.cta}
-                    </Link>
-                  ) : (
+                  {card.mode === 'player' ? (
                     <button
                       type="button"
                       onClick={() => signIn(card.mode)}
@@ -631,7 +683,16 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
                       className={`${card.primary ? PRIMARY_BUTTON : SECONDARY_BUTTON} w-full`}
                     >
                       {pending === card.mode ? 'Opening Discord…' : card.cta}
+                      <ArrowRight className="h-4 w-4" aria-hidden />
                     </button>
+                  ) : (
+                    <Link
+                      href={`/pricing?plan=${card.name.toLowerCase()}_${card.cadence === 'month' ? 'monthly' : 'yearly'}&cadence=${card.cadence}`}
+                      className={`${card.primary ? PRIMARY_BUTTON : SECONDARY_BUTTON} w-full`}
+                    >
+                      {card.cta}
+                      <ArrowRight className="h-4 w-4" aria-hidden />
+                    </Link>
                   )}
                 </div>
               </div>

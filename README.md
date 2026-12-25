@@ -89,11 +89,12 @@ Solo players: DM the bot `!pass` any time to see your pass, or start the individ
 
 | Plan | Who it's for | Monthly | Yearly |
 | --- | --- | --- | --- |
+| **Free** | Any server — war tracking, setup, aliases, 1 team | $0 | $0 |
 | **Player Pass** | Solo players (maze + island DMs) | $1.99 / ₹99 | $14.99 / ₹699 |
 | **Team** | 1 team on a server, all server features | $3.99 / ₹299 | $34 / ₹2,499 |
 | **Alliance** | Unlimited teams on a server | $5.99 / ₹449 | $49 / ₹3,499 |
 
-Every plan starts with a **14-day free trial, no card required**. Pay in USD or INR.
+Server paid plans and the Player Pass start with a **14-day free trial, no card required**. War tracking, setup, aliases and one team stay free on a server forever. Compare every feature and pay at [`/pricing`](https://drlohithealth.com/pricing).
 Questions or billing help: [warbot.support@gmail.com](mailto:warbot.support@gmail.com).
 
 ## Permissions — what the bot asks for and why

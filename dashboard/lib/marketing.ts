@@ -16,19 +16,19 @@ export const site = {
 } as const
 
 export const hero = {
-  stamp: 'Team War operations, tracked',
-  title: 'Run your team wars and mazes without spreadsheets.',
+  stamp: 'Free team war tracking',
+  title: 'War tracking is free. Automations are optional.',
   // Rendered in the accent colour inside the headline.
-  titleAccent: 'without spreadsheets.',
+  titleAccent: 'Automations are optional.',
   lede:
-    'War board with live timers, race node tracking, maze discount alerts and player aliases. Players report attacks in Discord; the bot keeps the board, timers and warnings in sync so staff can focus on strategy.',
-  primaryCta: 'Start 14-day free trial',
+    'War board with live timers, attack log, history, aliases and one team — free for every server, no card. Add automatic pings, race nodes and maze alerts only when you want them.',
+  primaryCta: 'Add to Discord — free',
   loginCta: 'Sign in',
   loginNote:
     'Already tracking a server? Sign in with Discord to open your dashboard — same account, same server, trial unchanged.',
-  secondaryCta: 'See features',
+  secondaryCta: 'Compare paid plans',
   trustStrip:
-    '14-day free trial • No card required • Team War, race and maze tracking in Discord.',
+    'Free war tracking forever • No card • Automations and Player Pass start with a 14-day trial.',
 } as const
 
 export const heroPreview = {
@@ -51,12 +51,12 @@ export const howitworks = {
 } as const
 
 export const pricingNote =
-  'Team and Alliance unlock every server feature and differ only in how many teams—and team war channels—a server can track. Player Pass is the individual plan for maze and island alerts.'
+  'Every server starts on the Free plan with war tracking, setup, aliases and one team. Team and Alliance add every automation and differ only in how many teams—and team war channels—a server can track. Player Pass is the individual plan for maze and island alerts.'
 
 export const FAQ = [
   {
     q: 'How does the 14-day free trial work?',
-    a: 'A new server gets a 14-day trial with every server feature, and no card is required. A Player Pass has its own 14-day trial, once per Discord account. When a trial ends, the dashboard and saved data stay available, but the bot pauses scheduled activity and commands until a Team or Alliance plan (for a server) or a Player Pass (for a player) is paid for.',
+    a: 'A new server gets a 14-day trial with every server feature, and no card is required. A Player Pass has its own 14-day trial, once per Discord account. When a server trial ends and no plan is paid, the server moves to the Free plan: war tracking, setup, aliases, one team and history keep working, while paid automations pause. A Player Pass needs a paid plan after its trial.',
   },
   {
     q: 'Can I pause my plan?',
@@ -182,7 +182,7 @@ export const faq = {
   items: [
     {
       q: 'Is it free?',
-      a: 'Every new server starts with a 14-day trial and every server feature, at Team capacity. No card is required. After the trial, the server keeps its board and history and needs an active Team or Alliance plan to run the bot.',
+      a: 'War tracking is free forever for every server: the war board, setup, aliases, history and one team. Every new server also gets a 14-day trial of the paid automations, and no card is required. After the trial, the server keeps the Free plan and adds Team or Alliance only when it wants automatic pings, reminders and race or maze alerts.',
     },
     {
       q: 'Which permissions does it ask for?',

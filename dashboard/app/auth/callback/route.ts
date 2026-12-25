@@ -48,6 +48,9 @@ export async function GET(request: Request) {
   // other entry) goes to the chooser, which reads the Discord roles in the
   // browser and decides between the dashboard and the Player Hub — the OAuth
   // provider token is not reliably available inside this server callback.
-  const destination = next?.startsWith('/player') ? next : '/choose'
+  // The Player door and the public pricing page are explicit destinations; every other
+  // sign-in goes through the chooser so staff and players land in the right place.
+  const destination =
+    next?.startsWith('/player') || next?.startsWith('/pricing') ? next : '/choose'
   return NextResponse.redirect(`${origin}${destination}`)
 }

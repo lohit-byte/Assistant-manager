@@ -176,10 +176,17 @@ the pass on every command).
   channel ping (works for a finished war too).
 * **Activity Rating:** One war score and grade (A+ … D) per player, visible to members; the raw attack log and undo trail stay staff/captain-only.
 * **Two sign-in paths:** the Individual Pass card's trial button signs in for the player page
-  (`/player`), where the trial starts; **Sign in** and the Team/Alliance trial buttons sign in for a
-  server and open the chooser (`/choose`). The server owner and appointed staff choose Server
-  dashboard or Player Hub; everyone else goes to the Player Hub. Server selection still lists
-  every server you administer.
+  (`/player`), where the trial starts; **Sign in** opens the chooser (`/choose`). Team and Alliance
+  cards go to `/pricing`, where a signed-out visitor signs in and returns to the plan with cadence
+  preserved. The server owner and appointed staff choose Server dashboard or Player Hub; everyone
+  else goes to the Player Hub. Server selection still lists every server you administer.
+* **Public pricing page** (`/pricing`): the landing hero and pricing summary put the free server
+  plan first (war tracking, setup, aliases, one team). `/pricing` compares Free, Team and Alliance
+  in one feature table plus the Player Pass section. The same page opens Paddle (USD) or Cashfree
+  (INR) checkout: signed-in visitors pick one of their servers from `/api/guild/mine`, and a
+  409 plan-change confirmation retries with `confirmPlanChange: true`. Prices come from
+  `lib/pricing.ts` and `lib/player-pricing.ts`; the comparison rows live in
+  `lib/plan-comparison.ts`.
 * **Light & Dark appearance:** a per-browser Light / Dark / Match device switch under **Settings**, applied before first paint (no flash) and remembered on that device.
 * **In-context help and confirmations:** every staff control explains what it changes, and every successful save, edit or delete shows a success notification so staff can see it worked.
 * **Paywall & Trials:** 14-Day Free Trial system integrated with Cashfree and Paddle subscriptions.

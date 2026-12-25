@@ -47,6 +47,7 @@ export default function BuyButton({
   className,
   variant = 'primary',
   appearance = 'board',
+  signInNext = '/player/hub',
 }: {
   planKey: PlayerPlanKey
   currency: Currency
@@ -55,6 +56,8 @@ export default function BuyButton({
   variant?: 'primary' | 'secondary'
   /** `board` is the dark console; `sheet` is the paper Player Pass surface. */
   appearance?: 'board' | 'sheet'
+  /** Where the visitor returns after the Discord sign-in this button triggers. */
+  signInNext?: string
 }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -65,7 +68,7 @@ export default function BuyButton({
     await supabase.auth.signInWithOAuth({
       provider: 'discord',
       options: {
-        redirectTo: `${window.location.origin}/auth/callback?next=/player/hub`,
+        redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(signInNext)}`,
         scopes: 'identify',
       },
     })

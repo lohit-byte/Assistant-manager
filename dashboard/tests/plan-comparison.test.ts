@@ -1,0 +1,54 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  FREE_PLAN,
+  SERVER_COMPARISON,
+  SERVER_PLAN_IDS,
+  serverPlan,
+  serverPlanId,
+} from '../lib/plan-comparison.ts'
+import { PRICING_PLANS } from '../lib/pricing.ts'
+
+test('free plan keeps tracking, setup, aliases and one team', () => {
+  const words = FREE_PLAN.bullets.join(' ').toLowerCase()
+  for (const term of ['war board', 'setup', 'aliases', '1 team']) {
+    assert.ok(words.includes(term), `missing ${term}`)
+  }
+})
+
+test('automations are paid-only and do not leak into the free column', () => {
+  const automations = SERVER_COMPARISON.find((group) => group.title === 'Automations')
+  assert.ok(automations)
+  for (const row of automations.rows) {
+    assert.equal(row.free, false, `${row.label} should not be free`)
+    assert.equal(row.team, true)
+    assert.equal(row.alliance, true)
+  }
+})
+
+test('team is one team and alliance is unlimited', () => {
+  const teams = SERVER_COMPARISON.flatMap((group) => group.rows).find(
+    (row) => row.label === 'Teams tracked',
+  )
+  assert.equal(teams?.free, '1')
+  assert.equal(teams?.team, '1')
+  assert.equal(teams?.alliance, 'Unlimited')
+})
+
+test('every server plan id resolves to a catalogue plan', () => {
+  for (const id of SERVER_PLAN_IDS) {
+    const plan = PRICING_PLANS.find((item) => item.id === id)
+    assert.ok(plan, `missing ${id}`)
+  }
+})
+
+test('billing cadences map to the catalogue monthly and yearly ids', () => {
+  assert.equal(serverPlanId('team', 'month'), 'team_monthly')
+  assert.equal(serverPlanId('team', 'year'), 'team_yearly')
+  assert.equal(serverPlanId('alliance', 'month'), 'alliance_monthly')
+  assert.equal(serverPlanId('alliance', 'year'), 'alliance_yearly')
+  assert.equal(
+    serverPlan('alliance', 'year').price.USD,
+    PRICING_PLANS.find((item) => item.id === 'alliance_yearly')?.price.USD,
+  )
+})
