@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDiscordUserId } from '@/lib/discord'
-import { buildTrialPass } from '@/lib/player-trial'
+import { ACCOUNT_BLACKLISTED_MESSAGE } from '@/lib/blacklist'
+import { ensurePlayerTrial } from '@/lib/player-trial-server'
 import { createClient, createServiceClient } from '@/lib/supabase/server'
 
 export const runtime = 'nodejs'
@@ -10,9 +11,8 @@ export const dynamic = 'force-dynamic'
  * Starts the one-time 14-day Player Pass trial for the signed-in player.
  *
  * The Discord id comes from the session only — never from the request body —
- * so this can only ever create a trial for the caller. Idempotent by design:
- * a player with any pass history gets `started: false`, and a concurrent second
- * call hits the `(source, external_ref)` unique index and is treated the same.
+ * so this can only ever create a trial for the caller. Blacklisted accounts
+ * are refused; the shared helper is idempotent and race-safe.
  */
 export async function POST() {
   const supabase = await createClient()
@@ -25,30 +25,20 @@ export async function POST() {
   }
 
   try {
-    const service = createServiceClient()
-    const { data: existing, error: readError } = await service
-      .from('player_passes')
-      .select('id')
-      .eq('discord_id', discordId)
-      .limit(1)
-    if (readError) throw new Error(readError.message)
-
-    if (existing && existing.length > 0) {
-      return NextResponse.json({ started: false, reason: 'pass_history' })
+    const result = await ensurePlayerTrial(createServiceClient(), discordId)
+    if (result.reason === 'blacklisted') {
+      return NextResponse.json(
+        { started: false, reason: 'blacklisted', error: ACCOUNT_BLACKLISTED_MESSAGE },
+        { status: 403 },
+      )
     }
-
-    const { error: insertError } = await service
-      .from('player_passes')
-      .insert(buildTrialPass(discordId, new Date()))
-    if (insertError) {
-      // 23505 = unique violation: another request started the same trial first.
-      if (insertError.code === '23505') {
-        return NextResponse.json({ started: false, reason: 'already_started' })
-      }
-      throw new Error(insertError.message)
+    if (result.reason === 'error') {
+      return NextResponse.json(
+        { started: false, reason: 'error', error: 'Could not start your free trial. Refresh to try again.' },
+        { status: 500 },
+      )
     }
-
-    return NextResponse.json({ started: true })
+    return NextResponse.json(result)
   } catch (error) {
     console.error(
       'Trial start failed',

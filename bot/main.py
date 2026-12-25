@@ -752,7 +752,7 @@ async def on_ready():
     for g in bot.guilds:
         # One bad guild must not abort the backfill for every later guild.
         try:
-            await asyncio.to_thread(get_or_create_guild, g.id)
+            await asyncio.to_thread(get_or_create_guild, g.id, getattr(g, "owner_id", None))
         except Exception as e:
             print(f"❌ Could not initialise guild {g.id}: {e}")
         await sync_guild_members(g, force=True)
@@ -800,7 +800,7 @@ async def on_ready():
 @bot.event
 async def on_guild_join(guild):
     try:
-        await asyncio.to_thread(get_or_create_guild, guild.id)
+        await asyncio.to_thread(get_or_create_guild, guild.id, getattr(guild, "owner_id", None))
     except Exception as e:
         print(f"❌ Could not initialise guild {guild.id}: {e}")
     await sync_guild_members(guild, force=True)
@@ -899,7 +899,7 @@ async def force_command(ctx, action: str = None, tier: str = None):
         try:
             # The developer bypass never ran get_or_create_guild; make sure the
             # row exists or the update silently matches nothing.
-            await asyncio.to_thread(get_or_create_guild, ctx.guild.id)
+            await asyncio.to_thread(get_or_create_guild, ctx.guild.id, getattr(ctx.guild, "owner_id", None))
             ends_at = datetime.now(timezone.utc) + timedelta(days=days)
             payload = {
                 "premium_status": "premium",

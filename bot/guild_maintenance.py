@@ -25,10 +25,11 @@ def plan_absent_guilds(rows, present_ids):
     rows are derived access data and a stale staff row would otherwise keep RLS
     write access for a server that removed the bot.
 
-    The server row itself is deleted too, except for a currently premium server:
-    that one keeps its row (and war history) in case the bot is re-added, while
-    the trial/free rows of dead servers are removed with their data. Payment
-    history is unaffected: orders are not owned by 'guilds'.
+    The server row itself is deleted too, except for a currently premium or
+    blacklisted server: those keep their row so history and the block survive
+    a re-add. Trial consumption is tracked in guild_trials/owner_trials, so a
+    deleted free row still cannot start a second trial. Payment history is
+    unaffected: orders are not owned by 'guilds'.
     """
     present = {int(guild_id) for guild_id in present_ids}
     purge, delete = [], []
@@ -38,6 +39,6 @@ def plan_absent_guilds(rows, present_ids):
             continue
         purge.append(guild_id)
         status = (row.get("premium_status") or "").strip().lower()
-        if status != "premium":
+        if status != "premium" and not bool(row.get("is_blacklisted")):
             delete.append(guild_id)
     return purge, delete

@@ -1415,3 +1415,28 @@ $$;
 
 GRANT EXECUTE ON FUNCTION public.mla_can_write_guild(BIGINT),
   public.mla_can_write_war_team(BIGINT) TO authenticated;
+
+
+-- ============================================================================
+-- 2026-12-26 · TRIAL ABUSE PROTECTION
+-- Source: shared/migrations/2026-12-26-trial-abuse-protection.sql
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS public.guild_trials (
+    guild_id BIGINT PRIMARY KEY,
+    owner_discord_id BIGINT,
+    claimed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.owner_trials (
+    owner_discord_id BIGINT PRIMARY KEY,
+    guild_id BIGINT,
+    claimed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.guild_trials ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.owner_trials ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.guild_trials FROM anon, authenticated;
+REVOKE ALL ON public.owner_trials FROM anon, authenticated;
+GRANT ALL ON public.guild_trials TO service_role;
+GRANT ALL ON public.owner_trials TO service_role;

@@ -51,9 +51,9 @@ export const ROADMAP: RoadmapItem[] = [
     title: 'Trial abuse protection',
     description:
       'Blacklisted servers and player accounts are blocked from new trials and upgrades.',
-    status: 'in-progress',
+    status: 'shipped',
     area: 'Billing',
-    eta: 'This week',
+    shippedAt: '2026-12-26',
   },
   {
     id: 'maintenance-notices',

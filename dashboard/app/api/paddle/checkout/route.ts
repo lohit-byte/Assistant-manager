@@ -3,6 +3,7 @@ import { createClient, createServiceClient } from '@/lib/supabase/server'
 import { getDiscordUserId } from '@/lib/discord'
 import { callerKey, rateLimit } from '@/lib/rate-limit'
 import { COUPON_DEBT_BLOCK_MESSAGE, couponDebtUsd } from '@/lib/coupon-debt'
+import { ACCOUNT_BLACKLISTED_MESSAGE, isUserBlacklisted } from '@/lib/blacklist'
 import {
   PADDLE_PLAN_KEYS,
   createPaddleCheckout,
@@ -37,8 +38,17 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Sign in with Discord to start a pass.' }, { status: 401 })
   }
 
-  // Lock the Door: an unpaid coupon balance blocks a new pass.
+  // Blacklisted accounts cannot buy or upgrade.
   const service = createServiceClient()
+  const blacklisted = await isUserBlacklisted(service, discordId)
+  if (blacklisted === null) {
+    return NextResponse.json({ error: 'Could not check this account. Try again.' }, { status: 500 })
+  }
+  if (blacklisted) {
+    return NextResponse.json({ error: ACCOUNT_BLACKLISTED_MESSAGE }, { status: 403 })
+  }
+
+  // Lock the Door: an unpaid coupon balance blocks a new pass.
   const debt = await couponDebtUsd(service, discordId)
   if (debt > 0) {
     return NextResponse.json({ error: COUPON_DEBT_BLOCK_MESSAGE, debtUsd: debt }, { status: 403 })

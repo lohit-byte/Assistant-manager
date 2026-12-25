@@ -1,7 +1,7 @@
 import asyncio
 import os
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from supabase import create_client, Client
 from dotenv import load_dotenv
 
@@ -26,6 +26,10 @@ if not SUPABASE_URL or not SUPABASE_KEY:
     raise RuntimeError("Missing SUPABASE_URL or SUPABASE_SECRET_KEY in environment variables.")
 
 supabase: Client = create_client(SUPABASE_URL.strip().rstrip('/'), SUPABASE_KEY.strip())
+
+# A server's one free trial. History lives in guild_trials/owner_trials so a
+# removed and re-added server can never start a second trial.
+GUILD_TRIAL_DAYS = 14
 
 
 def _parse_timestamp(value) -> datetime:
@@ -52,17 +56,57 @@ def ensure_user(discord_id: int) -> None:
     ).execute()
 
 
-def get_or_create_guild(guild_id: int) -> dict:
-    res = supabase.table("guilds").select("*").eq("guild_id", guild_id).execute()
-    if res.data:
-        return res.data[0]
-    
-    supabase.table("guilds").upsert(
-        {"guild_id": guild_id, "premium_status": "trial"},
+def _owner_blacklisted(owner_discord_id: int) -> bool:
+    """True when the Discord user is on the player blacklist."""
+    res = supabase.table("users").select("is_blacklisted").eq(
+        "discord_id", int(owner_discord_id)).limit(1).execute()
+    return bool(res.data and res.data[0].get("is_blacklisted"))
+
+
+def _claim_guild_trial(guild_id: int, owner_discord_id: int | None) -> bool:
+    """Claim the one trial for this guild and its owner (database-enforced)."""
+    guild_claim = supabase.table("guild_trials").upsert(
+        {"guild_id": int(guild_id),
+         "owner_discord_id": int(owner_discord_id) if owner_discord_id is not None else None},
         on_conflict="guild_id",
         ignore_duplicates=True,
     ).execute()
-    
+    if not guild_claim.data:
+        return False  # this guild already used its trial
+    if owner_discord_id is None:
+        return True
+    if _owner_blacklisted(owner_discord_id):
+        return False
+    owner_claim = supabase.table("owner_trials").upsert(
+        {"owner_discord_id": int(owner_discord_id), "guild_id": int(guild_id)},
+        on_conflict="owner_discord_id",
+        ignore_duplicates=True,
+    ).execute()
+    return bool(owner_claim.data)
+
+
+def get_or_create_guild(guild_id: int, owner_discord_id: int | None = None) -> dict:
+    res = supabase.table("guilds").select("*").eq("guild_id", guild_id).execute()
+    if res.data:
+        return res.data[0]
+
+    now = datetime.now(timezone.utc)
+    granted = _claim_guild_trial(guild_id, owner_discord_id)
+    payload = {
+        "guild_id": guild_id,
+        "premium_status": "trial" if granted else "expired",
+        "trial_ends_at": (
+            now + timedelta(days=GUILD_TRIAL_DAYS) if granted else now
+        ).isoformat(),
+    }
+    if owner_discord_id is not None:
+        payload["owner_discord_id"] = int(owner_discord_id)
+    supabase.table("guilds").upsert(
+        payload,
+        on_conflict="guild_id",
+        ignore_duplicates=True,
+    ).execute()
+
     return supabase.table("guilds").select("*").eq("guild_id", guild_id).execute().data[0]
 
 def check_premium_status(guild_id: int) -> bool:
@@ -118,7 +162,7 @@ def prune_absent_guilds(present_ids) -> dict:
     Returns {"members_purged": [ids], "guilds_removed": [ids]}.
     """
     res = supabase.table("guilds").select(
-        "guild_id, premium_status").execute()
+        "guild_id, premium_status, is_blacklisted").execute()
     purge, delete = plan_absent_guilds(res.data or [], present_ids)
     for guild_id in purge:
         try:

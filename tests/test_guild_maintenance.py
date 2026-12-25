@@ -29,6 +29,16 @@ def test_plan_keeps_a_premium_server_row_so_its_history_survives():
     assert delete == []
 
 
+def test_plan_keeps_a_blacklisted_server_row_so_the_block_survives():
+    purge, delete = plan_absent_guilds(
+        [{"guild_id": 400, "premium_status": "trial", "is_blacklisted": True}],
+        set(),
+    )
+
+    assert purge == [400]
+    assert delete == []
+
+
 def test_plan_skips_broken_and_missing_guild_ids():
     purge, delete = plan_absent_guilds(
         [

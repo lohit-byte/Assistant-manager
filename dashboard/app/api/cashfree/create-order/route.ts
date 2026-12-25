@@ -6,6 +6,11 @@ import { getDiscordUserId } from '@/lib/discord'
 import { createClient, createServiceClient } from '@/lib/supabase/server'
 import { callerKey, rateLimit } from '@/lib/rate-limit'
 import { COUPON_DEBT_BLOCK_MESSAGE, couponDebtUsd } from '@/lib/coupon-debt'
+import {
+  ACCOUNT_BLACKLISTED_MESSAGE,
+  SERVER_BLACKLISTED_MESSAGE,
+  isUserBlacklisted,
+} from '@/lib/blacklist'
 import { planChangeGuard, previewGuildPlanChange } from '@/lib/stacking'
 
 export const runtime = 'nodejs'
@@ -85,6 +90,15 @@ export async function POST(request: Request) {
       )
     }
 
+    // Blacklisted accounts cannot buy or upgrade a plan.
+    const blacklisted = await isUserBlacklisted(service, discordId)
+    if (blacklisted === null) {
+      return NextResponse.json({ error: 'Could not check this account. Try again.' }, { status: 500 })
+    }
+    if (blacklisted) {
+      return NextResponse.json({ error: ACCOUNT_BLACKLISTED_MESSAGE }, { status: 403 })
+    }
+
     // Lock the Door: an account with an unpaid coupon balance starts no new plan.
     const debt = await couponDebtUsd(service, discordId)
     if (debt > 0) {
@@ -93,12 +107,15 @@ export async function POST(request: Request) {
 
     const { data: guild, error: guildError } = await service
       .from('guilds')
-      .select('premium_status, premium_ends_at, plan, max_teams')
+      .select('premium_status, premium_ends_at, plan, max_teams, is_blacklisted')
       .eq('guild_id', guildId)
       .maybeSingle()
     if (guildError) {
       console.error('Could not check the server plan for checkout:', guildError.message)
       return NextResponse.json({ error: 'Could not check the server plan. Try again.' }, { status: 500 })
+    }
+    if (guild?.is_blacklisted) {
+      return NextResponse.json({ error: SERVER_BLACKLISTED_MESSAGE }, { status: 403 })
     }
     const preview = previewGuildPlanChange({
       premiumStatus: guild?.premium_status,
