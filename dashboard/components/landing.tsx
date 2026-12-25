@@ -429,29 +429,6 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
               >
                 {hero.lede}
               </p>
-              <div
-                data-hero
-                className="surface mt-6 border-l-2 border-l-accent-500 px-4 py-3"
-              >
-                <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  <span className="mono-label text-accent-500">Free plan</span>
-                  <span className="data-mono text-[22px] leading-none text-slate-50">
-                    {FREE_PLAN.priceLabel}
-                  </span>
-                  <span className="text-[12.5px] text-slate-300">No card. No expiry.</span>
-                </p>
-                <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
-                  {FREE_PLAN.bullets.map((item) => (
-                    <li
-                      key={item}
-                      className="flex items-baseline gap-1.5 text-[12.5px] leading-5 text-slate-300"
-                    >
-                      <Check className="h-3.5 w-3.5 shrink-0 text-accent-500" aria-hidden />
-                      {item}
-                    </li>
-                  ))}
-                </ul>
-              </div>
               {error ? (
                 <p
                   role="alert"
@@ -467,20 +444,27 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
                     <ArrowRight className="h-4 w-4" aria-hidden />
                   </Link>
                 ) : (
-                  <a
-                    href={BOT_INVITE_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={PRIMARY_BUTTON}
-                  >
-                    {hero.primaryCta}
-                    <ArrowUpRight className="h-4 w-4" aria-hidden />
-                  </a>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => signIn('server')}
+                      disabled={busy}
+                      className={PRIMARY_BUTTON}
+                    >
+                      {pending === 'server' ? 'Opening Discord…' : hero.primaryCta}
+                      <ArrowRight className="h-4 w-4" aria-hidden />
+                    </button>
+                    <a
+                      href={BOT_INVITE_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={TEXT_LINK}
+                    >
+                      Add to Discord
+                      <ArrowUpRight className="h-4 w-4" aria-hidden />
+                    </a>
+                  </>
                 )}
-                <Link href="/pricing" className={TEXT_LINK}>
-                  {hero.secondaryCta}
-                  <ArrowRight className="h-4 w-4" aria-hidden />
-                </Link>
               </div>
               <p data-hero className="mt-4 text-[12.5px] leading-5 text-slate-300">
                 {hero.trustStrip}
@@ -538,6 +522,8 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
           </div>
         </section>
 
+        <AudienceAndWalkthrough />
+
         {/* How it works: invite, trial or free, then automation. */}
         <section data-reveal className="frame border-t border-white/[0.12] py-16 sm:py-20">
           <p className="mono-label text-slate-400">{howitworks.stamp}</p>
@@ -554,8 +540,6 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
             ))}
           </ol>
         </section>
-
-        <AudienceAndWalkthrough />
 
         {/* Pricing: one billing toggle, one row of equal cards */}
         <section

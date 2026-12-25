@@ -1,71 +1,71 @@
-# Free-first pricing and premium plans page
+# Product-first landing and all-plan pricing page
 
-Date: 2026-12-25. Approved approach: plan B, extended with a dedicated premium page.
+Date: 2026-12-25. Revised after review: the hero stays product-first; the free plan is shown at the get-started stage.
 
 ## Goal
 
-Someone landing on drlohithealth.com should see that the server war tracker is free before they meet a price. All prices stay visible. Paid plans move behind a dedicated `/pricing` page where the features are compared in a table and the purchase can be completed without going to the server billing page.
+A visitor should learn what the bot is, what it can do, who it is for, and how to get it, in that order. The free plan is shown when the page explains how to get the bot, not in the hero. All premium plans and their full feature availability live on `/pricing`, where checkout happens on the same page.
 
 ## What is actually free (source of truth)
 
 - Free server plan, forever: war clock and war board, attack log and history, server setup and war channels, aliases, one team, dashboard access, basic commands (`!war`, `!help`, `!pass`, `!island`), and player-trial commands.
 - Paid server automations: automatic war phase pings, missing-attack reminders, live-board refreshes, absence exemptions, warnings, `!maze`, `!race`.
-- Team is a paid upgrade for one team; Alliance is a paid upgrade for unlimited teams. Both add every automations.
+- Team is a paid upgrade for one team; Alliance adds unlimited teams. Both add every automation.
 - Player Pass has no free tier. It starts with its own 14-day trial, then is paid monthly or yearly.
 
 ## Landing page (`components/landing.tsx`)
 
 ### Hero
 
-- Keep the interactive war timer / race / maze preview on the right; do not remove information.
-- New free-first headline (`War tracking is free. Automations are optional.`), lede naming what is free, and a compact `$0` Free plan strip with the four kept items (war board, setup, aliases, 1 team).
-- Primary CTA for signed-out visitors becomes `Add to Discord — free` (bot invite, no card). Secondary CTA is `Compare paid plans` -> `/pricing`. Signed-in visitors keep `Open dashboard` plus `Compare paid plans`.
-- Trust strip: free war tracking forever, no card, automations and Player Pass have a 14-day trial.
-- The three product stats and preview tabs stay.
+- Restore the original product-first hero: `Run your team wars and mazes without spreadsheets.`, the original lede, `Start 14-day free trial` primary, `Add to Discord` text link, and the original trust strip.
+- Remove the hero free-plan strip and free-first headline. Keep the interactive war timer / race / maze preview and the product stats.
+
+### Narrative order
+
+1. Hero: what the bot is, plus the live preview of what it does.
+2. `AudienceAndWalkthrough` (`#features`): capabilities and who it is for.
+3. How it works: the three steps for getting it.
+4. Pricing: the free tier first, then the paid summary cards that open `/pricing`.
+5. Questions, final CTA and footer stay where they are.
 
 ### Pricing section
 
-- Intro says war tracking is free forever; automations and Player Pass have a 14-day trial with no card.
-- A full-width Free baseline panel sits above the billing toggle: name, `$0`, `No card. No expiry.`, four features, and the primary `Add to Discord — free` CTA. It does not change when Monthly/Yearly is toggled.
-- Below it: `Need it on autopilot?` + short line, then the existing Monthly/Yearly toggle and three price cards with their prices, capacity lines and tags intact.
-- Every paid card CTA now links to `/pricing?plan=<id>&cadence=<month|year>` instead of starting sign-in on the landing page.
-- Add one quiet link from the free panel to `/pricing` (`Compare all plans`).
+- Keep the free baseline panel: `$0`, `No card. No expiry.`, the four free features, and the `Add to Discord — free` CTA. It sits at the get-started stage so a visitor can be satisfied before looking at prices.
+- Keep the paid summary cards with their prices, capacity lines, tags and Monthly/Yearly toggle. Server plan cards open `/pricing?plan=<id>&cadence=<month|year>`; the Individual Pass card keeps its direct trial sign-in.
+- Pricing intro states that war tracking is free and paid plans/trials start with a 14-day trial.
 
-### Everything else
+### Copy
 
-- Features, how-it-works, audience walkthrough, questions, final CTA and footer are unchanged.
-- Only stale copy that contradicts the free plan is corrected: the trial FAQ answer and the pricing note.
+- Only stale copy that contradicts the free plan is corrected: the trial FAQ answer and the pricing note. The rest of the page content is unchanged.
 
 ## Premium page `/pricing`
 
-- New public route `app/pricing/page.tsx` wrapping a client component `components/premium-pricing.tsx`.
-- Public header: Wordmark -> `/`, theme toggle, `Add to Discord`, Sign in / Open app.
-- Hero: `Free war tracking. Paid autopilot.` plus a short explanation and the free `Add to Discord — free` action.
-- Controls: Monthly/Yearly and USD/INR.
-- Server section: three plan columns (Free, Team, Alliance) at the top with price and CTA, followed by a comparison table grouped into Tracking and Automations. Free is marked as the baseline.
-  - Free CTA opens the bot invite.
-  - Team/Alliance CTA opens a `Which server?` dialog. Signed-out visitors are sent through Discord sign-in and return to `/pricing` with their plan and cadence preserved.
-  - Selecting a server starts the existing Paddle (USD) or Cashfree (INR) checkout. A 409 plan-change confirmation shows a confirm dialog and retries with `confirmPlanChange: true`. Errors appear inline.
-- Player section: Individual Pass features, both prices, `Start 14-day free trial` -> `/player`, and Buy buttons that use the existing Player Pass checkout (sign-in returns to `/pricing`).
-- No prices are hardcoded in the new page; they come from `PRICING_PLANS` and `PLAYER_PLANS`. The comparison rows live in one new data module shared by the landing panel and the premium page.
-- Mobile: plan columns stack above the table; the feature table scrolls horizontally with the feature column readable.
+- Public route `app/pricing/page.tsx` wrapping `components/premium-pricing.tsx`.
+- Public header: Wordmark -> `/`, theme toggle, Sign in / Open app.
+- Plan cards for Free, Team and Alliance with prices and CTAs, plus the Player Pass section with prices, trial and buy actions.
+- One comparison matrix with four plan columns: Free, Team, Alliance, Player Pass. Rows are grouped into Tracking, Automations and Player Pass. Every row is marked included or not included for every plan, so server-only features show as unavailable on Player Pass and personal DMs show as unavailable on server plans.
+- Free CTA opens the bot invite. Team/Alliance CTA opens a `Which server?` dialog; signed-out visitors go through Discord sign-in and return to `/pricing` with plan and cadence preserved. Cashfree (INR) or Paddle (USD) checkout opens on the same page. A 409 plan-change confirmation closes the server picker and asks for confirmation, then retries with `confirmPlanChange: true`.
+- Player Pass section keeps the trial link to `/player` and Buy buttons using the existing Player Pass checkout.
+- Mobile: instead of a clipped or horizontally scrolling table, each feature row shows its label and a four-column included/not-included row under it.
+- Prices come from `PRICING_PLANS` and `PLAYER_PLANS`; comparison rows live in `lib/plan-comparison.ts`.
 
 ## Billing constraints
 
-- Existing APIs stay the money boundary: `/api/paddle/guild-intent`, `/api/cashfree/create-order`, `/api/paddle/checkout`, `/api/cashfree/player-order`. No new checkout API.
-- The auth callback currently ignores `next` unless it starts with `/player`. It will allow safe `/pricing` paths and keep `/choose` as the default for everything else.
+- Existing APIs stay the money boundary: `/api/paddle/guild-intent`, `/api/cashfree/create-order`, `/api/paddle/checkout`, `/api/cashfree/player-order`.
+- The auth callback allows safe `/pricing` return paths and keeps `/choose` as the default.
 - The server picker uses `/api/guild/mine`; if the visitor has no server with the bot, the dialog offers the invite link.
-- Player Pass purchase buttons get an optional sign-in return path so the visitor stays on `/pricing`.
+- `BuyButton` accepts an optional sign-in return path so player purchases stay on `/pricing`.
 
 ## Non-goals
 
 - No new free tier for Player Pass.
 - No changes to plan prices, features, coupons, webhooks or stacking rules.
 - No redesign of the dashboard billing page.
+- The visual reference screenshots only informed the plan/comparison structure; the implementation uses this site's existing design system.
 
 ## Verification
 
-- `npm test` in `dashboard/` (new comparison data test).
+- `npm test` in `dashboard/`.
 - `npm run build` in `dashboard/`.
-- Browser smoke on `/` and `/pricing` in light and dark themes at mobile and desktop widths; pricing values match the billing page.
+- Browser smoke on `/` and `/pricing` in light and dark themes at mobile and desktop widths.
 - Ship through the repo release pipeline.

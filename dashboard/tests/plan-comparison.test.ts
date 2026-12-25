@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   FREE_PLAN,
+  PLAN_COMPARISON,
   SERVER_COMPARISON,
   SERVER_PLAN_IDS,
   serverPlan,
@@ -51,4 +52,18 @@ test('billing cadences map to the catalogue monthly and yearly ids', () => {
     serverPlan('alliance', 'year').price.USD,
     PRICING_PLANS.find((item) => item.id === 'alliance_yearly')?.price.USD,
   )
+})
+
+test('the all-plan matrix covers Player Pass and marks server-only rows unavailable to it', () => {
+  const rows = PLAN_COMPARISON.flatMap((group) => group.rows)
+  const playerRows = rows.filter((row) => row.player === true)
+  assert.ok(playerRows.length >= 4)
+  for (const row of playerRows) {
+    assert.equal(row.free, false, `${row.label} should not be free`)
+    assert.equal(row.team, false, `${row.label} should not be in Team`)
+    assert.equal(row.alliance, false, `${row.label} should not be in Alliance`)
+  }
+  const serverRows = rows.filter((row) => row.label === 'War phase announcements')
+  assert.equal(serverRows.length, 1)
+  assert.equal(serverRows[0].player, false)
 })

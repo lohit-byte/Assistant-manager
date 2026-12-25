@@ -9,7 +9,7 @@ import { PRICING_PLANS, UNLIMITED_TEAMS, type PlanId, type PricingPlan } from '.
 export type ServerTier = 'team' | 'alliance'
 export type BillingCadence = 'month' | 'year'
 
-/** The short free-plan pitch used in the hero and above the landing price cards. */
+/** The short free-plan pitch used on the landing pricing summary. */
 export const FREE_PLAN = {
   name: 'Free',
   tagline: 'For every server',
@@ -30,6 +30,7 @@ export interface ComparisonRow {
   free: ComparisonValue
   team: ComparisonValue
   alliance: ComparisonValue
+  player: ComparisonValue
 }
 
 export interface ComparisonGroup {
@@ -45,22 +46,22 @@ export const SERVER_COMPARISON: ComparisonGroup[] = [
   {
     title: 'Tracking, free forever',
     rows: [
-      { label: 'War clock, phases and attack log', free: true, team: true, alliance: true },
-      { label: 'War history and reports', free: true, team: true, alliance: true },
-      { label: 'Server setup and war channels', free: true, team: true, alliance: true },
-      { label: 'Player aliases', free: true, team: true, alliance: true },
-      { label: 'Teams tracked', free: '1', team: '1', alliance: 'Unlimited' },
+      { label: 'War clock, phases and attack log', free: true, team: true, alliance: true, player: false },
+      { label: 'War history and reports', free: true, team: true, alliance: true, player: false },
+      { label: 'Server setup and war channels', free: true, team: true, alliance: true, player: false },
+      { label: 'Player aliases', free: true, team: true, alliance: true, player: false },
+      { label: 'Teams tracked', free: '1', team: '1', alliance: 'Unlimited', player: false },
     ],
   },
   {
     title: 'Automations',
     rows: [
-      { label: 'War phase announcements', free: false, team: true, alliance: true },
-      { label: 'Missing-attack reminders', free: false, team: true, alliance: true },
-      { label: 'Live war board refreshes', free: false, team: true, alliance: true },
-      { label: 'Absence exemptions and warnings', free: false, team: true, alliance: true },
-      { label: 'Race node tracking and nudges', free: false, team: true, alliance: true },
-      { label: 'Maze discount alerts', free: false, team: true, alliance: true },
+      { label: 'War phase announcements', free: false, team: true, alliance: true, player: false },
+      { label: 'Missing-attack reminders', free: false, team: true, alliance: true, player: false },
+      { label: 'Live war board refreshes', free: false, team: true, alliance: true, player: false },
+      { label: 'Absence exemptions and warnings', free: false, team: true, alliance: true, player: false },
+      { label: 'Race node tracking and nudges', free: false, team: true, alliance: true, player: false },
+      { label: 'Maze discount alerts', free: false, team: true, alliance: true, player: false },
     ],
   },
 ]
@@ -72,6 +73,20 @@ export const PLAYER_PASS_FEATURES = [
   'Every live event while the pass is active',
   'Times in your own timezone',
 ] as const
+
+const PLAYER_COMPARISON: ComparisonGroup = {
+  title: 'Player Pass · solo players',
+  rows: PLAYER_PASS_FEATURES.map((label) => ({
+    label,
+    free: false,
+    team: false,
+    alliance: false,
+    player: true,
+  })),
+}
+
+/** Every sellable plan in one matrix, used by the /pricing comparison table. */
+export const PLAN_COMPARISON: ComparisonGroup[] = [...SERVER_COMPARISON, PLAYER_COMPARISON]
 
 /** The sellable catalogue id for a server tier and billing period. */
 export function serverPlanId(tier: ServerTier, cadence: BillingCadence): PlanId {

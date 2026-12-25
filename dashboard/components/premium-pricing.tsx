@@ -20,7 +20,7 @@ import { PRICING_PLANS, detectCurrency, formatPrice, type Currency, type PlanId 
 import { PLAN_CHANGE_CONFIRMATION_CODE } from '@/lib/stacking'
 import {
   PLAYER_PASS_FEATURES,
-  SERVER_COMPARISON,
+  PLAN_COMPARISON,
   comparisonCell,
   serverPlan,
   serverPlanId,
@@ -60,6 +60,13 @@ const SERVER_CARDS = [
 
 type SelectedPlan = { tier: ServerTier; cadence: BillingCadence; planId: PlanId }
 type PendingChange = { guildId: string; guildName: string; planId: PlanId }
+
+const COMPARISON_COLUMNS = [
+  { key: 'free', label: 'Free', highlight: true },
+  { key: 'team', label: 'Team', highlight: false },
+  { key: 'alliance', label: 'Alliance', highlight: false },
+  { key: 'player', label: 'Player Pass', highlight: false },
+] as const
 
 function parseServerPlanParam(value: string | null): { tier: ServerTier; cadence: BillingCadence } | null {
   const match = value?.match(/^(team|alliance)_(monthly|yearly)$/)
@@ -566,49 +573,49 @@ export default function PremiumPricing({
 
           <div
             role="region"
-            aria-label="Server plan comparison"
+            aria-label="Plan comparison"
             tabIndex={0}
-            className="surface mt-6 overflow-x-auto"
+            className="surface mt-6 hidden overflow-x-auto sm:block"
           >
-            <table className="w-full min-w-[340px] table-fixed border-collapse text-left sm:min-w-[560px]">
+            <table className="w-full min-w-[600px] table-fixed border-collapse text-left">
               <caption className="sr-only">
-                Server plan comparison: Free, Team and Alliance.
+                Plan comparison: Free, Team, Alliance and Player Pass.
               </caption>
               <colgroup>
-                <col className="w-[40%] sm:w-[44%]" />
-                <col className="w-[19%] sm:w-[18%]" />
-                <col className="w-[19%] sm:w-[18%]" />
-                <col className="w-[22%] sm:w-[20%]" />
+                <col className="w-[30%]" />
+                <col className="w-[17%]" />
+                <col className="w-[17%]" />
+                <col className="w-[17%]" />
+                <col className="w-[19%]" />
               </colgroup>
               <thead>
                 <tr>
                   <th
                     scope="col"
-                    className="px-2 py-3 text-[11.5px] font-medium text-slate-400 sm:px-4 sm:text-[12px]"
+                    className="px-4 py-3 text-[12px] font-medium text-slate-400"
                   >
                     Feature
                   </th>
-                  <th
-                    scope="col"
-                    className="bg-accent-500/[0.05] px-2 py-3 text-center text-[11.5px] font-medium text-slate-100 sm:px-4 sm:text-[12px]"
-                  >
-                    Free
-                  </th>
-                  <th scope="col" className="px-2 py-3 text-center text-[11.5px] font-medium text-slate-100 sm:px-4 sm:text-[12px]">
-                    Team
-                  </th>
-                  <th scope="col" className="px-2 py-3 text-center text-[11.5px] font-medium text-slate-100 sm:px-4 sm:text-[12px]">
-                    Alliance
-                  </th>
+                  {COMPARISON_COLUMNS.map((column) => (
+                    <th
+                      key={column.key}
+                      scope="col"
+                      className={`px-3 py-3 text-center text-[12px] font-medium text-slate-100 ${
+                        column.highlight ? 'bg-accent-500/[0.05]' : ''
+                      }`}
+                    >
+                      {column.label}
+                    </th>
+                  ))}
                 </tr>
               </thead>
-              {SERVER_COMPARISON.map((group) => (
+              {PLAN_COMPARISON.map((group) => (
                 <tbody key={group.title}>
                   <tr>
                     <th
-                      colSpan={4}
+                      colSpan={5}
                       scope="colgroup"
-                      className="border-t border-white/[0.12] px-2 pb-1 pt-5 text-left mono-label text-slate-400 sm:px-4"
+                      className="border-t border-white/[0.12] px-4 pb-1 pt-5 text-left mono-label text-slate-400"
                     >
                       {group.title}
                     </th>
@@ -617,27 +624,53 @@ export default function PremiumPricing({
                     <tr key={row.label} className="border-t border-white/[0.06]">
                       <th
                         scope="row"
-                        className="px-2 py-3 text-left text-[11.5px] font-normal leading-5 text-slate-200 sm:px-4 sm:text-[12.5px]"
+                        className="px-4 py-3 text-left text-[12.5px] font-normal leading-5 text-slate-200"
                       >
                         {row.label}
                       </th>
-                      {([row.free, row.team, row.alliance] as ComparisonValue[]).map(
-                        (value, index) => (
-                          <td
-                            key={index}
-                            className={`px-2 py-3 text-center sm:px-4 ${
-                              index === 0 ? 'bg-accent-500/[0.04]' : ''
-                            }`}
-                          >
-                            <ComparisonMark value={value} />
-                          </td>
-                        ),
-                      )}
+                      {COMPARISON_COLUMNS.map((column) => (
+                        <td
+                          key={column.key}
+                          className={`px-3 py-3 text-center ${
+                            column.highlight ? 'bg-accent-500/[0.04]' : ''
+                          }`}
+                        >
+                          <ComparisonMark value={row[column.key]} />
+                        </td>
+                      ))}
                     </tr>
                   ))}
                 </tbody>
               ))}
             </table>
+          </div>
+
+          <div className="surface mt-6 sm:hidden">
+            <p className="border-b border-white/[0.12] px-4 py-3 text-[12px] font-medium text-slate-300">
+              Compare all plans
+            </p>
+            {PLAN_COMPARISON.map((group) => (
+              <div key={group.title}>
+                <p className="mono-label px-4 pb-1 pt-4 text-slate-400">{group.title}</p>
+                {group.rows.map((row) => (
+                  <div key={row.label} className="border-t border-white/[0.06] px-4 py-3">
+                    <p className="text-[12px] leading-5 text-slate-200">{row.label}</p>
+                    <dl className="mt-2 grid grid-cols-4 gap-2 text-center">
+                      {COMPARISON_COLUMNS.map((column) => (
+                        <div key={column.key}>
+                          <dt className="mono-label text-[9.5px] leading-4 text-slate-400">
+                            {column.label}
+                          </dt>
+                          <dd className="mt-1 flex justify-center">
+                            <ComparisonMark value={row[column.key]} />
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+                ))}
+              </div>
+            ))}
           </div>
         </section>
 

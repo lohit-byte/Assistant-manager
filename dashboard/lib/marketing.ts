@@ -16,19 +16,19 @@ export const site = {
 } as const
 
 export const hero = {
-  stamp: 'Free team war tracking',
-  title: 'War tracking is free. Automations are optional.',
+  stamp: 'Team War operations, tracked',
+  title: 'Run your team wars and mazes without spreadsheets.',
   // Rendered in the accent colour inside the headline.
-  titleAccent: 'Automations are optional.',
+  titleAccent: 'without spreadsheets.',
   lede:
-    'War board with live timers, attack log, history, aliases and one team — free for every server, no card. Add automatic pings, race nodes and maze alerts only when you want them.',
-  primaryCta: 'Add to Discord — free',
+    'War board with live timers, race node tracking, maze discount alerts and player aliases. Players report attacks in Discord; the bot keeps the board, timers and warnings in sync so staff can focus on strategy.',
+  primaryCta: 'Start 14-day free trial',
   loginCta: 'Sign in',
   loginNote:
     'Already tracking a server? Sign in with Discord to open your dashboard — same account, same server, trial unchanged.',
-  secondaryCta: 'Compare paid plans',
+  secondaryCta: 'See features',
   trustStrip:
-    'Free war tracking forever • No card • Automations and Player Pass start with a 14-day trial.',
+    '14-day free trial • No card required • Team War, race and maze tracking in Discord.',
 } as const
 
 export const heroPreview = {
