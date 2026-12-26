@@ -89,7 +89,8 @@ interface GuildContextValue {
   readOnly: boolean
   /**
    * True when the server is blocked (blacklisted). A server with no paid plan is not
-   * locked: war tracking, setup and one team stay free. Staff can still reach Billing.
+ * locked: war tracking, setup and one team stay free. Staff can still reach Billing.
+ * locked: war tracking, reminders, setup and one team stay free. Staff can still reach Billing.
    */
   locked: boolean
   /** The guild's teams, loaded once so every page can scope edits and links. */

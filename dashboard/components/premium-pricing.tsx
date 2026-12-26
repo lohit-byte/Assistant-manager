@@ -429,8 +429,9 @@ export default function PremiumPricing({
               Free war tracking. <span className="text-accent-500">Paid autopilot.</span>
             </h1>
             <p className="mt-5 max-w-[62ch] text-[15px] leading-6 text-slate-300 sm:text-[16px]">
-              Every server gets the war board, setup, aliases and one team for free. Add automatic
-              pings, reminders and race or maze tracking when you want them. Player Pass covers
+              Every server gets the war board, war reminders, setup, aliases and one team for free.
+              Add live board refreshes, warnings and race or maze tracking when you want them;
+              Alliance adds unlimited teams. Player Pass covers
               solo maze and island alerts.
             </p>
             <div className="mt-7 flex flex-wrap items-center gap-3">
@@ -449,8 +450,8 @@ export default function PremiumPricing({
               </a>
             </div>
             <p className="mt-4 max-w-[70ch] text-[12.5px] leading-5 text-slate-300">
-              Free forever for every server: war board, setup, aliases and one team. Every server
-              gets a {TRIAL_DAYS}-day trial of the paid automations, and Player Pass starts with its
+              Free forever for every server: war board, war reminders, setup, aliases and one team.
+              Every server gets a {TRIAL_DAYS}-day trial of the paid automations, and Player Pass starts with its
               own {TRIAL_DAYS}-day trial. No card required.
             </p>
           </div>

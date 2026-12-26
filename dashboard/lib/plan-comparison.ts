@@ -15,9 +15,9 @@ export const FREE_PLAN = {
   tagline: 'For every server',
   priceLabel: '$0',
   bullets: [
+    'War reminders and missing-attack pings',
     'War board, timers and attack log',
-    'Server setup and war channels',
-    'Player aliases',
+    'Server setup and player aliases',
     '1 team and full war history',
   ],
 } as const
@@ -56,8 +56,8 @@ export const SERVER_COMPARISON: ComparisonGroup[] = [
   {
     title: 'Automations',
     rows: [
-      { label: 'War phase announcements', free: false, team: true, alliance: true, player: false },
-      { label: 'Missing-attack reminders', free: false, team: true, alliance: true, player: false },
+      { label: 'War phase announcements', free: true, team: true, alliance: true, player: false },
+      { label: 'Missing-attack reminders', free: true, team: true, alliance: true, player: false },
       { label: 'Live war board refreshes', free: false, team: true, alliance: true, player: false },
       { label: 'Absence exemptions and warnings', free: false, team: true, alliance: true, player: false },
       { label: 'Race node tracking and nudges', free: false, team: true, alliance: true, player: false },

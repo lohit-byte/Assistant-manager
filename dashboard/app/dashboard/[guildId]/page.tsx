@@ -552,14 +552,14 @@ function PlanCard({
               <PlanRow
                 when={trialEnd ? formatDate(trialEnd) : '—'}
                 title="Trial ends"
-                detail="Automations stop; war tracking and setup stay free"
+                detail="Paid automations stop; war tracking and reminders stay free"
                 active={!trialReminder || nowMs < trialReminder.getTime()}
               />
             </div>
             {trialUrgent ? (
               <p className="rounded-[8px] border border-warn-400/25 bg-warn-400/[0.05] px-3 py-2 text-[11.5px] leading-4 text-warn-300">
-                Maze, race, absence and warning automations stop when the trial ends. War
-                tracking, setup, aliases, one team and all history stay.
+                Live board refreshes, warnings, absence and race or maze stop when the trial
+                ends. War tracking, reminders, setup, aliases, one team and all history stay.
               </p>
             ) : null}
             <Link
@@ -594,8 +594,8 @@ function PlanCard({
         ) : (
           <>
             <p className="rounded-[8px] border border-white/[0.08] bg-white/[0.02] px-3 py-2 text-[11.5px] leading-4 text-slate-400">
-              War tracking, setup, aliases and one team are free. Maze, race, absence and
-              warning automations need a paid plan.
+              War tracking, reminders, setup, aliases and one team are free. Live board
+              refreshes, warnings, absence and race or maze need a paid plan.
             </p>
             <Link
               href={`/dashboard/${guildId}/billing`}

@@ -279,29 +279,31 @@ def build_welcome_embed(guild_name, setup_url):
     name = (guild_name or "your server").strip() or "your server"
     embed = discord.Embed(
         title=f"Set up {name}",
-        description="Here's how to get your server ready for war tracking:",
+        description="War reminders work right away — no dashboard needed.",
         color=discord.Color.blurple(),
     )
     embed.add_field(
-        name="1 · Open Server setup",
+        name="1 · Start war reminders",
         value=(
-            f"[Server setup]({setup_url}) is where you create a team and link "
-            "its war channel. War tracking, setup and one team are free; "
-            "automations need a plan under Billing."
+            "In your war channel run `!war defence ends 2d` or "
+            "`!war attack ends 24h`. Reminders are free."
         ),
         inline=False,
     )
     embed.add_field(
         name="2 · Import aliases",
         value=(
-            "In your server, run `!alias sync @Role` to import players, or "
-            "`!alias add @user <name>` for one player."
+            "Run `!alias sync @Role` to import players, or `!alias sync all` "
+            "if you do not use team roles. `!alias add @user <name>` adds one player."
         ),
         inline=False,
     )
     embed.add_field(
-        name="3 · Roster players",
-        value="Run `!team add @user <team>` for each player.",
+        name="3 · Optional dashboard",
+        value=(
+            f"[Server setup]({setup_url}) adds teams, live board refreshes, "
+            "warnings and race or maze tracking on a paid plan."
+        ),
         inline=False,
     )
     embed.add_field(

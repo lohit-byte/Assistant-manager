@@ -411,7 +411,7 @@ Background loops:
 | Loop | Interval | Purpose |
 | --- | --- | --- |
 | Member sync | 5 minutes, plus join/leave/role events | Keep the dashboard's guild-members mirror current |
-| War status | 20 seconds per active war | Phase switch, reminders, missing sync (once a minute), board refresh (~once a minute) |
+| War status | 20 seconds per active war | Phase switch, reminders, missing sync (once a minute); board refresh (~once a minute) is paid-only |
 | War warning queue | 20 seconds | Drain dashboard-issued warning pings |
 | Maze sync | 60 seconds | Re-arm timers after event/settings changes; recover after restart |
 | Maze manual-ping queue | 20 seconds | Drain dashboard "ping now" requests |

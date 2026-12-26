@@ -249,7 +249,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'Without a paid plan or active trial, server automations pause: phase announcements, attack reminders, live-board refreshes and queued pings do not post. War tracking, setup, aliases and one team stay free. Check `Billing` for the plan state and that the bot is online.',
+            text: 'Without a paid plan or active trial, live-board refreshes, absence exemptions, warnings, race and maze automations pause, and queued maze or warning pings do not post. War tracking, war reminders, setup, aliases and one team stay free. Check `Billing` for the plan state and that the bot is online.',
           },
         ],
       },
@@ -1263,7 +1263,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'A new server starts with a 14-day free trial of every feature. No card is needed. The sidebar shows the days left. When the trial ends and no plan is paid, the server moves to the Free plan: war tracking, setup, aliases and one team keep working, while paid automations pause until a plan is active.',
+            text: 'A new server starts with a 14-day free trial of every feature. No card is needed. The sidebar shows the days left. When the trial ends and no plan is paid, the server moves to the Free plan: war tracking, reminders, setup, aliases and one team keep working, while live board refreshes, warnings, absence, race and maze pause until a plan is active.',
           },
         ],
       },
@@ -1294,11 +1294,11 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: 'Paid automations (`!maze`, `!race`, `!absence`, `!warning`) are locked without a paid plan or active trial. War tracking, setup, aliases, one team, `!help`, `!pass`, `!war help`, `!maze help` and `!island` keep working. A war that is already running still ends on schedule: the bot records the final list, posts the end notice and creates the pending warning rows.',
+            text: 'Paid automations (`!maze`, `!race`, `!absence`, `!warning`), live-board refreshes and `!war board` are locked without a paid plan or active trial. War tracking, reminders, setup, aliases, one team, `!help`, `!pass`, `!war help`, `!maze help` and `!island` keep working. A war that is already running still ends on schedule: the bot records the final list, posts the end notice and creates the pending warning rows.',
           },
           {
             kind: 'text',
-            text: 'Phase announcements, reminders, live-board refreshes and queued maze or warning pings do not post. Nothing is marked as sent, so anything still in its window resumes after an upgrade.',
+            text: 'Live-board refreshes, absence exemptions, warnings and queued maze or warning pings do not post. Scheduled war reminders still post on the Free plan. Nothing is marked as sent for the paid features, so anything still in its window resumes after an upgrade.',
           },
         ],
       },
@@ -1376,7 +1376,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         blocks: [
           {
             kind: 'text',
-            text: '`Read-only` means your alias is on the server and staff manage it. The Free plan still lets staff save war tracking, setup and aliases; only a blacklisted server locks saving. Any member can open `Billing` from the banner to add automations.',
+            text: '`Read-only` means your alias is on the server and staff manage it. The Free plan still lets staff save war tracking, reminders, setup and aliases; only a blacklisted server locks saving. Any member can open `Billing` from the banner to add the paid automations.',
           },
         ],
       },

@@ -10,6 +10,7 @@ from collections import defaultdict
 from database import (
     supabase,
     check_premium_status,
+    check_guild_usable,
     feature_denied,
     has_feature,
     is_staff_member,
@@ -824,6 +825,16 @@ async def premium_ok(guild_id):
                          lambda: asyncio.to_thread(check_premium_status, guild_id))
 
 
+async def usable_ok(guild_id):
+    """True unless the server is blacklisted; free servers still get reminders."""
+    try:
+        return await _cached(("usable", guild_id), 60,
+                             lambda: asyncio.to_thread(check_guild_usable, guild_id))
+    except Exception as e:
+        print(f"Server check failed for {guild_id}: {e}")
+        return False
+
+
 async def require_premium(ctx):
     """True when the server has a paid plan or trial; otherwise tells the channel.
 
@@ -839,7 +850,7 @@ async def require_premium(ctx):
     if not ok:
         await ctx.send(
             "🔒 That war automation needs a paid server plan (or an active trial). "
-            f"War tracking and setup stay free. Upgrade: {upgrade_text(ctx.guild.id)}")
+            f"War tracking, reminders and aliases stay free. Upgrade: {upgrade_text(ctx.guild.id)}")
     return ok
 
 
@@ -1651,6 +1662,10 @@ class WarTracker(commands.Cog):
                 total_hours = int((war_end - war_start).total_seconds() // 3600)
                 attack_hours = int(ATTACK.total_seconds() // 3600)
                 phase_end = war_end - ATTACK if current_phase == "defence" else war_end
+                try:
+                    live_board = await premium_ok(ctx.guild.id)
+                except Exception:
+                    live_board = False
                 embed = discord.Embed(title="✅ War tracking started", color=discord.Color.blue())
                 embed.add_field(name="War clock", value=f"{fmt_td(war_end - now)} left ({total_hours}h → 0h)", inline=True)
                 embed.add_field(name=current_phase.title(), value=f"{fmt_td(phase_end - now)} left", inline=True)
@@ -1667,7 +1682,9 @@ class WarTracker(commands.Cog):
                                "missing entry was kept. To start a brand-new war instead, "
                                "run `!war cancel` first."),
                         inline=False)
-                embed.set_footer(text=f"Defence = {total_hours}h → {attack_hours}h left · Attack = {attack_hours}h → 0h left. Live board updates every minute.")
+                board_note = ("Live board updates every minute." if live_board
+                              else "Live board refreshes are paid; reminders post automatically.")
+                embed.set_footer(text=f"Defence = {total_hours}h → {attack_hours}h left · Attack = {attack_hours}h → 0h left. {board_note}")
                 await ctx.send(embed=embed)
                 war = await get_war(ctx.channel.id, ctx.guild.id)
                 if war:
@@ -1719,6 +1736,8 @@ class WarTracker(commands.Cog):
                         pass
             self.board_updated.pop(ctx.channel.id, None)
             return await ctx.send("🛑 Live war board stopped.")
+        if not await require_premium(ctx):
+            return
         if not war or not war.get("is_active"):
             return await ctx.send("ℹ️ No active war here. Start one with `!war defence ends <time>`.")
         # Force a fresh board (the old one keeps its last state).
@@ -2009,10 +2028,11 @@ class WarTracker(commands.Cog):
                     await asyncio.sleep(60)
                     continue
 
-                # Unpaid servers get no scheduled announcements or board edits.
-                # Nothing is marked as sent, so reminders resume once they upgrade.
+                # Blacklisted servers wait. Free servers still get the scheduled
+                # reminders; live-board refreshes stay paid.
                 guild_id = war.get("guild_id") or channel_guild_id
-                if guild_id and not await premium_ok(guild_id):
+                premium = await premium_ok(guild_id) if guild_id else True
+                if guild_id and not premium and not await usable_ok(guild_id):
                     await asyncio.sleep(60)
                     continue
 
@@ -2077,7 +2097,8 @@ class WarTracker(commands.Cog):
                 # well below Discord's edit rate limit.
                 last = self.board_updated.get(channel_id, 0.0)
                 board_disabled = war.get("status_message_id") == -1
-                if not board_disabled and (changed or time.monotonic() - last >= 55):
+                if (not board_disabled and premium
+                        and (changed or time.monotonic() - last >= 55)):
                     await self.upsert_board(channel_id, channel, war)
                     self.board_updated[channel_id] = time.monotonic()
 

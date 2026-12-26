@@ -35,9 +35,10 @@ It is two products in one bot:
 
 1. **Add the bot to your Discord** — [one-click invite](https://discord.com/oauth2/authorize?client_id=1567228271915962499&permissions=224320&integration_type=0&scope=bot).
    No admin role, no game login, and the bot never reads your game account.
-2. **Sign in at [drlohithealth.com](https://drlohithealth.com)** and pick your team, war channel and staff.
-   The 14-day trial starts automatically — no card needed. After it, the free plan keeps war
-   tracking, setup, aliases and one team; automations need a paid plan.
+2. **Start war reminders in Discord.** In your war channel run `!war defence ends 2d` (or
+   `!war attack ends 24h`), then `!alias sync @Role` (or `!alias sync all`) so reminders can ping
+   players. Free, no dashboard needed. The optional dashboard adds server setup, live board
+   refreshes, warnings, race or maze tracking and more teams; paid plans start with a 14-day trial.
 3. **Run everything from Discord.** Players type `attacks done 4` (or tap the ✅ **I attacked**
    button); the bot keeps the board, reminders and missing list up to date. `!setup` in Discord
    shows a live checklist of anything still left to configure.
@@ -89,12 +90,12 @@ Solo players: DM the bot `!pass` any time to see your pass, or start the individ
 
 | Plan | Who it's for | Monthly | Yearly |
 | --- | --- | --- | --- |
-| **Free** | Any server — war tracking, setup, aliases, 1 team | $0 | $0 |
+| **Free** | Any server — war tracking, reminders, setup, aliases, 1 team | $0 | $0 |
 | **Player Pass** | Solo players (maze + island DMs) | $1.99 / ₹99 | $14.99 / ₹699 |
 | **Team** | 1 team on a server, all server features | $3.99 / ₹299 | $34 / ₹2,499 |
 | **Alliance** | Unlimited teams on a server | $5.99 / ₹449 | $49 / ₹3,499 |
 
-Server paid plans and the Player Pass start with a **14-day free trial, no card required**. War tracking, setup, aliases and one team stay free on a server forever. Compare every feature and pay at [`/pricing`](https://drlohithealth.com/pricing).
+Server paid plans and the Player Pass start with a **14-day free trial, no card required**. War tracking, reminders, setup, aliases and one team stay free on a server forever. Compare every feature and pay at [`/pricing`](https://drlohithealth.com/pricing).
 Questions or billing help: [warbot.support@gmail.com](mailto:warbot.support@gmail.com).
 
 ## Permissions — what the bot asks for and why

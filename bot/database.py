@@ -131,6 +131,12 @@ def check_premium_status(guild_id: int) -> bool:
     return False
 
 
+def check_guild_usable(guild_id: int) -> bool:
+    """True unless the server is blacklisted; the Free plan is usable."""
+    guild = get_or_create_guild(guild_id)
+    return not bool(guild.get("is_blacklisted"))
+
+
 def replace_guild_members(guild_id: int, rows: list[dict]) -> None:
     """Mirror one guild's Discord membership into ``guild_members``.
 

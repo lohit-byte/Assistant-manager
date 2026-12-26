@@ -107,7 +107,7 @@ export default function SettingsPage() {
       ? trialEnd
         ? `Trial ends ${formatDate(trialEnd)} · ${trialDaysLeft} of ${TRIAL_DAYS} days left`
         : 'Trial end date not set'
-      : 'Free plan — automations need a paid plan'
+      : 'Free plan — war reminders included; paid automations need a plan'
 
   const planReassurance = isPremium
     ? ['Your history is kept', 'Renewal reminders go to Discord', 'This plan covers every staff member']

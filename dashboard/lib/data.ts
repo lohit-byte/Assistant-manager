@@ -40,7 +40,7 @@ import type { RaceIgnore, RacePing, RacePingState, RaceSheet, RaceSheetNode, Rac
 function throwIfError(error: { message: string; code?: string } | null, context: string): void {
   if (!error) return
   // Postgres refused the write (RLS): the server or role is not allowed to make
-  // this change. Free-tier war tracking, setup and alias writes are allowed.
+// this change. Free-tier war tracking, setup, alias and reminder reads are allowed.
   if (error.code === '42501' || /row-level security/i.test(error.message)) {
     throw new Error(
       `${context}: this change isn't allowed for your server or role. Check Billing or ask a server admin.`,

@@ -13,8 +13,8 @@ DASHBOARD_URL = os.getenv("DASHBOARD_URL", "").rstrip("/")
 
 # Reminder copy follows the UX psychology guide: one exact, localized deadline, the loss
 # (what pauses) and the reassurance (what is kept), then a one-click action.
-PAUSES = "War automations (attack reminders, absence exemptions, warnings) and maze pings stop"
-KEPT = "Nothing is deleted — war tracking, setup, aliases, one team and all history stay."
+PAUSES = "Live board refreshes, absence exemptions, warnings and maze/race pings stop"
+KEPT = "Nothing is deleted — war tracking, reminders, aliases, one team and all history stay."
 
 
 def dashboard_link(guild_id, label: str) -> str:

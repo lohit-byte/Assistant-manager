@@ -190,7 +190,7 @@ function BillingContent() {
               {
                 when: formatDate(premiumReminder1),
                 title: '1-day reminder',
-                detail: 'Last notice before automations stop.',
+                detail: 'Last notice before paid automations stop.',
                 state: (now >= (premiumReminder1?.getTime() ?? 0)
                   ? 'done'
                   : 'next') as 'done' | 'next',
@@ -201,7 +201,7 @@ function BillingContent() {
           when: premiumEnd ? formatDate(premiumEnd) : 'Lifetime',
           title: premiumEnd ? 'Renewal due' : 'Lifetime access',
           detail: premiumEnd
-            ? 'Pay before this date to keep automations uninterrupted. War tracking, history and roster are kept.'
+            ? 'Pay before this date to keep paid automations uninterrupted. War tracking, reminders, history and roster are kept.'
             : 'This server has premium with no end date; nothing expires.',
           state: (premiumEnd && now >= premiumEnd.getTime() ? 'done' : 'now') as
             | 'done'
@@ -227,7 +227,7 @@ function BillingContent() {
           {
             when: trialEnd ? formatDate(trialEnd) : `Day ${TRIAL_DAYS}`,
             title: 'Trial ends',
-            detail: 'Automations end; war tracking, setup and one team stay free. Pick a plan to keep automations.',
+            detail: 'Paid automations end; war tracking, reminders, setup and one team stay free. Pick a plan to keep the paid features.',
             state: (daysLeft <= 2 ? 'now' : 'next') as 'now' | 'next',
           },
         ]
@@ -235,12 +235,12 @@ function BillingContent() {
           {
             when: 'Now',
             title: 'Free plan is on',
-            detail: 'War tracking, setup, aliases and one team stay free. Automations need a paid plan.',
+            detail: 'War tracking, reminders, setup, aliases and one team stay free. Paid automations need a plan.',
             state: 'done' as const,
           },
           {
             when: 'Next',
-            title: 'Pick a plan and automations resume',
+            title: 'Pick a plan and paid automations resume',
             detail: 'Paid time starts immediately; nothing else has to be set up again.',
             state: 'now' as const,
           },
@@ -423,7 +423,7 @@ function BillingContent() {
             ? 'Your plan is active. Renewing or changing plan early converts the remaining value into extra days.'
             : trialActive
               ? `Trial running. ${daysLeft} day${daysLeft === 1 ? '' : 's'} left — no card needed.`
-              : 'Free plan: war tracking, setup and one team keep working. Automations need a paid plan.'
+              : 'Free plan: war tracking, reminders, setup and one team keep working. Paid automations need a plan.'
         }
         actions={
           <>
@@ -515,7 +515,7 @@ function BillingContent() {
                       }`
                     : trialActive
                       ? `${teamLimitLabel(teamLimit)} team${teamLimit === 1 ? '' : 's'} · ends ${formatDate(trialEnd)}`
-                      : 'Free plan · war tracking, setup and one team stay on'}
+                      : 'Free plan · war tracking, reminders, setup and one team stay on'}
                 </p>
               </div>
 
@@ -532,8 +532,9 @@ function BillingContent() {
 
               {free ? (
                 <LossNotice title="What needs a paid plan">
-                  Maze, race, absence and warning automations need a paid plan. War tracking,
-                  setup, aliases, one team and all history stay free — nothing is deleted.
+                  Live board refreshes, warnings, absence and race or maze need a paid plan.
+                  War tracking, reminders, setup, aliases, one team and all history stay free —
+                  nothing is deleted.
                 </LossNotice>
               ) : null}
 

@@ -599,7 +599,7 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
             <div>
               <h3 className="text-[15px] font-medium text-slate-50">Need it on autopilot?</h3>
               <p className="mt-1 max-w-[62ch] text-[13px] leading-5 text-slate-300">
-                Every paid plan includes the Free plan, then adds automatic pings, reminders and race or maze tracking.
+          Every paid plan includes the Free plan, then adds live board refreshes, warning automations and race or maze tracking; Alliance adds unlimited teams.
               </p>
             </div>
             <div

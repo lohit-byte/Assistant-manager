@@ -83,7 +83,7 @@ export const PLAN_META: Record<
   expired: {
     label: 'Free',
     tone: 'slate',
-    description: 'War tracking, setup and one team are free. Paid plans add automations.',
+    description: 'War tracking, reminders, setup, aliases and one team are free. Paid plans add live board refreshes and race/maze alerts.',
   },
 }
 

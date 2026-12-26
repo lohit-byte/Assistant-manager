@@ -215,8 +215,9 @@ def test_welcome_embed_contains_the_setup_link_and_steps():
     embed = build_welcome_embed("Test Guild", SETUP_URL)
 
     assert embed.title == "Set up Test Guild"
-    assert SETUP_URL in embed.fields[0].value
+    assert "!war defence ends" in embed.fields[0].value
     assert "aliases" in embed.fields[1].name.lower()
+    assert SETUP_URL in embed.fields[2].value
     assert "!setup" in embed.footer.text
 
 
@@ -377,7 +378,7 @@ def test_join_welcome_dms_the_owner(clean_db):
 
     assert guild.owner.dms, "the owner should get the setup DM"
     embed = guild.owner.dms[0][1]
-    assert SETUP_URL in embed.fields[0].value
+    assert any(SETUP_URL in field.value for field in embed.fields)
 
 
 def test_join_welcome_falls_back_to_the_system_channel(clean_db, monkeypatch):
@@ -396,7 +397,7 @@ def test_join_welcome_falls_back_to_the_system_channel(clean_db, monkeypatch):
     assert channel.messages, "the setup guide should fall back to a channel post"
     content, embed = channel.messages[0]
     assert guild.owner.mention in content
-    assert SETUP_URL in embed.fields[0].value
+    assert any(SETUP_URL in field.value for field in embed.fields)
     assert channel.sent_kwargs[0]["allowed_mentions"].users is True
 
 

@@ -10,18 +10,24 @@ import {
 } from '../lib/plan-comparison.ts'
 import { PRICING_PLANS } from '../lib/pricing.ts'
 
-test('free plan keeps tracking, setup, aliases and one team', () => {
+test('free plan keeps tracking, reminders, setup, aliases and one team', () => {
   const words = FREE_PLAN.bullets.join(' ').toLowerCase()
-  for (const term of ['war board', 'setup', 'aliases', '1 team']) {
+  for (const term of ['war board', 'setup', 'aliases', '1 team', 'reminders']) {
     assert.ok(words.includes(term), `missing ${term}`)
   }
 })
 
-test('automations are paid-only and do not leak into the free column', () => {
+test('war reminders are free while live board and other automations stay paid', () => {
   const automations = SERVER_COMPARISON.find((group) => group.title === 'Automations')
   assert.ok(automations)
+  const rows = new Map(automations.rows.map((row) => [row.label, row]))
+  for (const label of ['War phase announcements', 'Missing-attack reminders']) {
+    assert.equal(rows.get(label)?.free, true, `${label} should be free`)
+  }
+  for (const label of ['Live war board refreshes', 'Absence exemptions and warnings', 'Race node tracking and nudges', 'Maze discount alerts']) {
+    assert.equal(rows.get(label)?.free, false, `${label} should stay paid`)
+  }
   for (const row of automations.rows) {
-    assert.equal(row.free, false, `${row.label} should not be free`)
     assert.equal(row.team, true)
     assert.equal(row.alliance, true)
   }
