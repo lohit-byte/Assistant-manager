@@ -227,7 +227,7 @@ function BillingContent() {
           {
             when: trialEnd ? formatDate(trialEnd) : `Day ${TRIAL_DAYS}`,
             title: 'Trial ends',
-            detail: 'Paid automations end; war tracking, reminders, setup and one team stay free. Pick a plan to keep the paid features.',
+            detail: 'Paid automations end; war tracking, reminders and aliases stay free in Discord. Pick a plan to keep the dashboard and paid features.',
             state: (daysLeft <= 2 ? 'now' : 'next') as 'now' | 'next',
           },
         ]
@@ -235,7 +235,7 @@ function BillingContent() {
           {
             when: 'Now',
             title: 'Free plan is on',
-            detail: 'War tracking, reminders, setup, aliases and one team stay free. Paid automations need a plan.',
+            detail: 'War tracking, reminders, aliases and one team stay free in Discord. The dashboard and paid automations need a plan.',
             state: 'done' as const,
           },
           {
@@ -423,7 +423,7 @@ function BillingContent() {
             ? 'Your plan is active. Renewing or changing plan early converts the remaining value into extra days.'
             : trialActive
               ? `Trial running. ${daysLeft} day${daysLeft === 1 ? '' : 's'} left — no card needed.`
-              : 'Free plan: war tracking, reminders, setup and one team keep working. Paid automations need a plan.'
+              : 'Free plan: war tracking, reminders, aliases and one team keep working in Discord. The dashboard and paid automations need a plan.'
         }
         actions={
           <>
@@ -453,8 +453,8 @@ function BillingContent() {
           className="mb-4"
           title={`Trial ends in ${daysLeft} ${daysLeft === 1 ? 'day' : 'days'}`}
         >
-          Automations (maze, race, absences, warnings) stop on {formatDate(trialEnd)}. War
-          tracking, setup, aliases, one team and all history stay free.
+          The dashboard and automations (maze, race, absences, warnings) stop on {formatDate(trialEnd)}.
+          War tracking, reminders, aliases, one team and all history stay free in Discord.
         </Alert>
       ) : null}
 
@@ -495,7 +495,7 @@ function BillingContent() {
                     : 'Lifetime access'
                   : trialActive
                     ? `${daysLeft} of ${TRIAL_DAYS} days left`
-                    : 'War tracking, setup and one team are free'
+                    : 'War tracking, reminders and aliases are free in Discord'
               }
             />
             <CardBody className="space-y-4">
@@ -515,7 +515,7 @@ function BillingContent() {
                       }`
                     : trialActive
                       ? `${teamLimitLabel(teamLimit)} team${teamLimit === 1 ? '' : 's'} · ends ${formatDate(trialEnd)}`
-                      : 'Free plan · war tracking, reminders, setup and one team stay on'}
+                      : 'Free plan · war tracking, reminders, aliases and one team stay on in Discord'}
                 </p>
               </div>
 
@@ -533,7 +533,7 @@ function BillingContent() {
               {free ? (
                 <LossNotice title="What needs a paid plan">
                   Live board refreshes, warnings, absence and race or maze need a paid plan.
-                  War tracking, reminders, setup, aliases, one team and all history stay free —
+                  War tracking, reminders, aliases, one team and all history stay free in Discord —
                   nothing is deleted.
                 </LossNotice>
               ) : null}

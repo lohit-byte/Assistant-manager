@@ -13,7 +13,7 @@ export function toDate(value: string | number | Date | null | undefined): Date |
 
 /**
  * True while the server has full (trial or paid) access and is not blacklisted.
- * Free servers may still save free-tier data (war tracking, setup, aliases) and get reminders;
+ * Free servers still get war reminders and aliases in Discord; the dashboard is paid.
  * this helper gates paid automations.
  */
 export function isGuildActive(guild: Pick<Guild, 'premium_status' | 'premium_ends_at' | 'trial_ends_at'> & { is_blacklisted?: boolean | null }): boolean {

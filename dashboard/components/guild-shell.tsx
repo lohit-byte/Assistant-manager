@@ -62,6 +62,7 @@ import { buildGuildAccess, canUseFeature as featureAllowed, type Feature, type G
 import { filterNavGroups, navViewer } from '@/lib/nav-access'
 import { rememberServer } from '@/lib/last-server'
 import { cn, toDate } from '@/lib/format'
+import { effectivePlanStatus } from '@/lib/plans'
 import type { Guild, Team } from '@/lib/types'
 import { Badge, Button, Card, CardBody, Spinner, buttonClass } from '@/components/ui'
 import { BrandMark } from '@/components/brand'
@@ -89,8 +90,7 @@ interface GuildContextValue {
   readOnly: boolean
   /**
    * True when the server is blocked (blacklisted). A server with no paid plan is not
- * locked: war tracking, setup and one team stay free. Staff can still reach Billing.
- * locked: war tracking, reminders, setup and one team stay free. Staff can still reach Billing.
+   * locked: war tracking, reminders, aliases and one team stay free in Discord; Billing stays open.
    */
   locked: boolean
   /** The guild's teams, loaded once so every page can scope edits and links. */
@@ -664,6 +664,9 @@ export default function GuildShell({
 
   const activeGuild = context.guild
   const meta = planMeta(activeGuild.premium_status)
+  const freeDashboard = effectivePlanStatus(activeGuild) === 'expired'
+    && !activeGuild.is_blacklisted
+  const billingPage = pathname === `/dashboard/${guildId}/billing`
   const iconUrl =
     discordGuild?.icon && discordGuild.id
       ? DISCORD_GUILD_ICON(discordGuild.id, discordGuild.icon)
@@ -1193,7 +1196,26 @@ export default function GuildShell({
                   </div>
                 </div>
               ) : null}
-              <div className="rise-in">{children}</div>
+              {freeDashboard && !billingPage ? (
+                <section className="surface mx-auto mt-6 max-w-xl p-6 text-center">
+                  <p className="mono-label text-accent-500">Paid dashboard</p>
+                  <h1 className="mt-2 text-[22px] font-semibold text-slate-50">
+                    The dashboard is part of the paid plan.
+                  </h1>
+                  <p className="mt-2 text-[13px] leading-6 text-slate-400">
+                    Free war reminders keep working in Discord. Upgrade to configure teams,
+                    see the live war board, warnings and race or maze tracking here.
+                  </p>
+                  <Link
+                    href={`/dashboard/${guildId}/billing`}
+                    className="d2-btn d2-btn--primary mt-4 inline-flex"
+                  >
+                    See plans
+                  </Link>
+                </section>
+              ) : (
+                <div className="rise-in">{children}</div>
+              )}
             </main>
           </div>
 

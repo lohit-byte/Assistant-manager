@@ -17,7 +17,7 @@ export const FREE_PLAN = {
   bullets: [
     'War reminders and missing-attack pings',
     'War board, timers and attack log',
-    'Server setup and player aliases',
+    'Player aliases via `!alias sync`',
     '1 team and full war history',
   ],
 } as const
@@ -48,7 +48,7 @@ export const SERVER_COMPARISON: ComparisonGroup[] = [
     rows: [
       { label: 'War clock, phases and attack log', free: true, team: true, alliance: true, player: false },
       { label: 'War history and reports', free: true, team: true, alliance: true, player: false },
-      { label: 'Server setup and war channels', free: true, team: true, alliance: true, player: false },
+      { label: 'Server setup and war channels', free: false, team: true, alliance: true, player: false },
       { label: 'Player aliases', free: true, team: true, alliance: true, player: false },
       { label: 'Teams tracked', free: '1', team: '1', alliance: 'Unlimited', player: false },
     ],

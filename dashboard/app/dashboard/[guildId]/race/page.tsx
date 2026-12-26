@@ -530,7 +530,7 @@ function RaceContent() {
       {!premium ? (
         <Alert tone="amber" title="Race is part of the paid plan" className="mb-4">
           Race reminders and saves need a paid plan or an active trial. War tracking, reminders,
-          setup and one team stay free.{' '}
+          aliases and one team stay free.{' '}
           <Link href={'/dashboard/' + guildId + '/billing'} className="underline">
             See plans
           </Link>

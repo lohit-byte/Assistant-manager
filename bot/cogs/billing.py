@@ -276,7 +276,7 @@ class BillingManager(commands.Cog):
                 color=discord.Color.blurple()
             ))
             # Trial expiry is a plan change to Free, not a lock: war tracking,
-            # setup, aliases and one team keep working even if the notice fails.
+            # reminders, aliases and one team keep working even if the notice fails.
             payload = {"premium_status": "expired"}
             if delivered:
                 payload["last_renewal_ping"] = -1

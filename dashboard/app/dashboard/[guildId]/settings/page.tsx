@@ -118,7 +118,7 @@ export default function SettingsPage() {
           ...(trialEnd ? [`Trial ends ${formatDate(trialEnd)}`] : []),
         ]
       : [
-          'War tracking, setup and one team stay free',
+          'War tracking, reminders and aliases stay free',
           'All history and roster are kept',
           'Automations resume as soon as a plan is active',
         ]

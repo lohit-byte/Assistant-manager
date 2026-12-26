@@ -10,9 +10,9 @@ import {
 } from '../lib/plan-comparison.ts'
 import { PRICING_PLANS } from '../lib/pricing.ts'
 
-test('free plan keeps tracking, reminders, setup, aliases and one team', () => {
+test('free plan keeps tracking, reminders, aliases and one team', () => {
   const words = FREE_PLAN.bullets.join(' ').toLowerCase()
-  for (const term of ['war board', 'setup', 'aliases', '1 team', 'reminders']) {
+  for (const term of ['war board', 'aliases', '1 team', 'reminders', '!alias sync']) {
     assert.ok(words.includes(term), `missing ${term}`)
   }
 })

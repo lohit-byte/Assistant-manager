@@ -51,12 +51,12 @@ export const howitworks = {
 } as const
 
 export const pricingNote =
-  'Every server starts on the Free plan with war tracking, reminders, setup, aliases and one team. Team and Alliance add live board refreshes, absence and warning automations, and race or maze tracking; Alliance adds unlimited teams. Player Pass is the individual plan for maze and island alerts.'
+  'Every server starts on the Free plan with war tracking, reminders, aliases and one team. The paid dashboard adds server setup, live board refreshes, absence and warning automations, and race or maze tracking; Alliance adds unlimited teams. Player Pass is the individual plan for maze and island alerts.'
 
 export const FAQ = [
   {
     q: 'How does the 14-day free trial work?',
-    a: 'A new server gets a 14-day trial with every server feature, and no card is required. A Player Pass has its own 14-day trial, once per Discord account. When a server trial ends and no plan is paid, the server moves to the Free plan: war tracking, reminders, setup, aliases, one team and history keep working, while live board refreshes, warnings, absence exemptions, race and maze pause. A Player Pass needs a paid plan after its trial.',
+    a: 'A new server gets a 14-day trial with every server feature, and no card is required. A Player Pass has its own 14-day trial, once per Discord account. When a server trial ends and no plan is paid, the server moves to the Free plan: war tracking, reminders, aliases, one team and history keep working, while the dashboard, live board refreshes, warnings, absence exemptions, race and maze pause. A Player Pass needs a paid plan after its trial.',
   },
   {
     q: 'Can I pause my plan?',
@@ -182,7 +182,7 @@ export const faq = {
   items: [
     {
       q: 'Is it free?',
-      a: 'War tracking and reminders are free forever for every server: the war board, setup, aliases, history and one team. Every new server also gets a 14-day trial of the remaining paid automations, and no card is required. After the trial, the server keeps the Free plan and adds Team or Alliance only when it wants live board refreshes, warnings, race or maze alerts, or more teams.',
+      a: 'War tracking and reminders are free forever for every server: the war board, aliases, history and one team. The dashboard and other automations start with a 14-day trial, and no card is required. After the trial, the server keeps the Free plan and adds Team or Alliance only when it wants the dashboard, live board refreshes, warnings, race or maze alerts, or more teams.',
     },
     {
       q: 'Which permissions does it ask for?',

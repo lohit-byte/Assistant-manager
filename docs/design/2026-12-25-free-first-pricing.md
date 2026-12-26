@@ -8,9 +8,9 @@ A visitor should learn what the bot is, what it can do, who it is for, and how t
 
 ## What is actually free (source of truth)
 
-- Free server plan, forever: war clock and war board, scheduled war reminders (phase and missing-attack pings), attack log and history, server setup and war channels, aliases, one team, dashboard access, basic commands (`!war`, `!help`, `!pass`, `!island`), and player-trial commands. Free reminders need only `!war defence ends`/`!war attack ends` and `!alias sync` (no dashboard).
-- Paid server automations: live-board refreshes, absence exemptions, warnings, `!maze`, `!race`.
-- Team is a paid upgrade for one team; Alliance adds unlimited teams. Both add every automation.
+- Free server plan, forever: war clock and war board, scheduled war reminders (phase and missing-attack pings), attack log and history, aliases, one team, basic commands (`!war`, `!help`, `!pass`, `!island`), and player-trial commands. Free reminders need only `!war defence ends`/`!war attack ends` and `!alias sync` (no dashboard).
+- Paid server plan: dashboard, server setup and war channels, live-board refreshes, absence exemptions, warnings, `!maze`, `!race`, extra teams on Alliance.
+- Team is a paid upgrade for one team; Alliance adds unlimited teams. Both add the paid dashboard and automations.
 - Player Pass has no free tier. It starts with its own 14-day trial, then is paid monthly or yearly.
 
 ## Landing page (`components/landing.tsx`)

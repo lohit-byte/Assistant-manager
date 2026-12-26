@@ -83,7 +83,7 @@ export const PLAN_META: Record<
   expired: {
     label: 'Free',
     tone: 'slate',
-    description: 'War tracking, reminders, setup, aliases and one team are free. Paid plans add live board refreshes and race/maze alerts.',
+    description: 'War tracking, reminders, aliases and one team are free in Discord. Paid plans add the dashboard, live board refreshes and race/maze alerts.',
   },
 }
 

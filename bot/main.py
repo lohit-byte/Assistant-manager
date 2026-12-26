@@ -836,7 +836,7 @@ async def on_command_error(ctx, error):
         pass
 
 # Commands that need a paid server plan (or an active trial). Everything else is
-# free forever: war tracking, server setup, aliases, one team, help and the
+# free forever: war tracking, reminders, aliases, one team, help and the
 # player's own Player Pass commands.
 PREMIUM_COMMANDS = frozenset({"maze", "race", "absence", "warning"})
 
@@ -882,7 +882,7 @@ async def premium_gate(ctx):
         link = f"{base}/dashboard/{ctx.guild.id}/billing" if base else "the dashboard"
         await ctx.send(
             "🔒 That feature needs a paid server plan (or an active trial). War tracking, "
-            f"setup and aliases stay free. Upgrade: {link}")
+            f"reminders and aliases stay free. Upgrade: {link}")
     return ok
 
 @bot.command(name="force")

@@ -559,7 +559,7 @@ function PlanCard({
             {trialUrgent ? (
               <p className="rounded-[8px] border border-warn-400/25 bg-warn-400/[0.05] px-3 py-2 text-[11.5px] leading-4 text-warn-300">
                 Live board refreshes, warnings, absence and race or maze stop when the trial
-                ends. War tracking, reminders, setup, aliases, one team and all history stay.
+                ends. War tracking, reminders, aliases, one team and all history stay in Discord.
               </p>
             ) : null}
             <Link
@@ -594,7 +594,7 @@ function PlanCard({
         ) : (
           <>
             <p className="rounded-[8px] border border-white/[0.08] bg-white/[0.02] px-3 py-2 text-[11.5px] leading-4 text-slate-400">
-              War tracking, reminders, setup, aliases and one team are free. Live board
+              War tracking, reminders, aliases and one team are free in Discord. The dashboard, live board
               refreshes, warnings, absence and race or maze need a paid plan.
             </p>
             <Link
